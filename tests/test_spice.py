@@ -192,3 +192,60 @@ def test_generate_spice_rejects_invalid_device_calibration(tmp_path):
     }
     with pytest.raises(ValueError, match="distinct"):
         generate_spice(graph, np.zeros(3), device_calibration=calibration)
+
+
+
+def test_sky130_high_poly_resistor_geometry_matches_nominal_model():
+    from n2s.backend.sky130_analog import sky130_res_high_po_geometry
+
+    geometry = sky130_res_high_po_geometry(10_000.0)
+    assert geometry["width_um"] == 0.69
+    assert geometry["length_um"] > 0
+    assert geometry["length_um"] < 300
+    assert abs(geometry["nominal_zero_bias_resistance_ohm"] - 10_000.0) < 1e-6
+
+
+def test_sky130_high_poly_resistor_geometry_rejects_unrealizable_targets():
+    from n2s.backend.sky130_analog import sky130_res_high_po_geometry
+
+    with pytest.raises(ValueError, match="below the minimum"):
+        sky130_res_high_po_geometry(100.0)
+    with pytest.raises(ValueError, match="above the configured"):
+        sky130_res_high_po_geometry(1_000_000.0, max_length_um=100.0)
+    with pytest.raises(ValueError, match="documented values"):
+        sky130_res_high_po_geometry(10_000.0, width_um=0.5)
+
+
+def test_generate_sky130_resistor_crossbar_uses_pdk_model(tmp_path):
+    from n2s.backend.sky130_analog import generate_sky130_resistor_crossbar
+
+    model = nn.Sequential(nn.Linear(3, 4), nn.ReLU(), nn.Linear(4, 2)).eval()
+    graph = from_pytorch(model, torch.randn(1, 3))
+    ngspice_dir = tmp_path / "sky130A" / "libs.tech" / "ngspice"
+    ngspice_dir.mkdir(parents=True)
+    library = ngspice_dir / "sky130.lib.spice"
+    library.write_text(".lib tt\n.endl tt\n", encoding="utf-8")
+
+    deck, report = generate_sky130_resistor_crossbar(
+        graph,
+        np.asarray([[0.1, -0.2, 0.3]], dtype=np.float64),
+        pdk_root=tmp_path,
+    )
+    assert f'.lib "{library.resolve()}" tt' in deck
+    assert "sky130_fd_pr__res_high_po" in deck
+    assert "w=0.6900 l=" in deck
+    assert report["resistor_model"] == "sky130_fd_pr__res_high_po"
+    assert report["resistor_count"] == 2 * (3 * 4 + 4 * 2)
+    assert report["simulation_performed"] is False
+    assert "behavioral transimpedance amplifiers" in report["idealized_components"]
+
+
+def test_generate_sky130_resistor_crossbar_rejects_missing_pdk(tmp_path):
+    from n2s.backend.sky130_analog import generate_sky130_resistor_crossbar
+
+    model = nn.Sequential(nn.Linear(3, 2)).eval()
+    graph = from_pytorch(model, torch.randn(1, 3))
+    with pytest.raises(FileNotFoundError, match="SKY130 ngspice model library"):
+        generate_sky130_resistor_crossbar(
+            graph, np.zeros((1, 3)), pdk_root=tmp_path
+        )

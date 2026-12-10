@@ -167,6 +167,23 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 4. Physical-design honesty: GDSII is meaningful only when generated against a compatible PDK and verified with its design rules.
 5. Reproducibility: outputs record framework, shapes, dtypes and transformation settings.
 
+### SKY130 PDK-aware analog resistor backend
+
+The optional n2s.backend.sky130_analog backend generates a single-sample
+differential crossbar deck using the foundry P+ poly precision resistor
+subcircuit sky130_fd_pr__res_high_po. It solves nominal resistor geometry
+from the PDK model's zero-bias sheet/contact resistance equation, then includes
+the installed sky130.lib.spice model at a selected process corner. The PDK
+subcircuit retains voltage dependence, capacitance, matching and corner
+behavior. The TIA, virtual-ground clamps, bias current sources and ReLU remain
+ideal behavioral elements; this is a PDK-aware passive crossbar, not a
+transistor-level complete analog processor. Generic resistor devices are
+not used for this analog path. Use a PDK installation containing
+sky130A/libs.tech/ngspice/sky130.lib.spice and install ngspice to simulate
+the generated deck. The P+ poly model's published operating range is up to 5 V
+across the device and 500 µA/µm, with preferred current density at or below
+100 µA/µm.
+
 ## Roadmap
 
 - [x] Repository and project skeleton
@@ -184,6 +201,7 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 - [ ] OpenLane floorplan, placement, clock-tree synthesis and routing
 - [ ] Timing/DRC/LVS/antenna report review and GDSII inspection
 - [x] Initial ideal differential-conductance mapping and SPICE deck generation
+- [x] Initial SKY130 P+ poly resistor crossbar deck generation (TIA/ReLU remain ideal)
 - [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
 - [ ] Transistor-level TIA/ReLU, extracted parasitics, variability and corner characterization
 
