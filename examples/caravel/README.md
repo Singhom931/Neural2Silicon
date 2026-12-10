@@ -43,8 +43,8 @@ The macro config expects the generated files under `examples/caravel/build/n2s_g
 
 ## Harden and integrate
 
-1. Initialize the pinned harness with `git submodule update --init --recursive`; the repository pins `third_party/caravel` to a known upstream Caravel commit. Install a compatible SKY130A PDK/toolchain and pin the actual shuttle/PDK versions before submission.
-2. Copy the exact fixed wrapper DEF and canonical pin order from that pinned harness:
+1. Install a compatible SKY130A PDK/toolchain and pin the actual shuttle/PDK versions before submission. The repository vendors the two required Caravel fixed-geometry files from pinned upstream commit `27cbe49c90ba5362ad52c9968dd98e035c30c74f`; their source blob hashes are recorded in `vendor/caravel-harness.lock.json`.
+2. Validate and copy the exact fixed wrapper DEF and canonical pin order from the hash-pinned vendor snapshot:
 
    ~~~bash
    python examples/caravel/scripts/setup_caravel.py
