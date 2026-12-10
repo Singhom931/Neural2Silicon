@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import subprocess
 import time
 from pathlib import Path
@@ -137,6 +138,9 @@ def _run_stage(
     spinner = "|/-\\"
     tick = 0
     completed = False
+    interactive = sys.stdout.isatty()
+    terminal_width = max(40, shutil.get_terminal_size(fallback=(100, 20)).columns)
+    last_plain_status = 0.0
 
     try:
         while process.poll() is None:
@@ -154,14 +158,25 @@ def _run_stage(
 
             elapsed = time.monotonic() - started
             bar = "#" * phase_index + "-" * (len(_PHASES) - phase_index)
-            detail = latest[-88:]
-            print(
-                f"\rN2S Yosys [{bar}] {phase_index}/{len(_PHASES)} "
+            prefix = (
+                f"N2S Yosys [{bar}] {phase_index}/{len(_PHASES)} "
                 f"{_PHASE_LABELS[stage]} {spinner[tick % len(spinner)]} "
-                f"{elapsed:,.0f}s | {detail:<88}",
-                end="",
-                flush=True,
+                f"{elapsed:,.0f}s | "
             )
+            available = max(0, terminal_width - len(prefix) - 1)
+            line = prefix + latest[-available:] if available else prefix[:terminal_width - 1]
+
+            if interactive:
+                # Keep the whole status inside the terminal width. A wrapped
+                # line defeats carriage-return updates and looks like log spam.
+                print("\r" + line[:terminal_width - 1].ljust(terminal_width - 1),
+                      end="", flush=True)
+            elif elapsed - last_plain_status >= 15:
+                # No cursor is available when stdout is redirected; emit a
+                # heartbeat every 15 seconds instead of half-second spam.
+                print(line, flush=True)
+                last_plain_status = elapsed
+
             tick += 1
             time.sleep(0.5)
 
@@ -169,11 +184,15 @@ def _run_stage(
         elapsed = time.monotonic() - started
         if return_code == 0:
             completed = True
-            print(
-                f"\rN2S Yosys [{'#' * phase_index}{'-' * (len(_PHASES) - phase_index)}] "
+            final_line = (
+                f"N2S Yosys [{'#' * phase_index}{'-' * (len(_PHASES) - phase_index)}] "
                 f"{phase_index}/{len(_PHASES)} {_PHASE_LABELS[stage]} "
-                f"completed in {elapsed:,.1f}s.{' ' * 90}"
+                f"completed in {elapsed:,.1f}s."
             )
+            if interactive:
+                print("\r" + final_line[:terminal_width - 1].ljust(terminal_width - 1))
+            else:
+                print(final_line, flush=True)
             return elapsed, affinity_applied
 
         tail = ""
