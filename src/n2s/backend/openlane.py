@@ -235,8 +235,9 @@ def prepare_sky130_design(
         ],
         "CLOCK_PORT": "clk",
         "CLOCK_PERIOD": float(clock_period_ns),
-        # Revert the aggressive CTS settings that correlated with more fanout/slew failures.
-        "CTS_SINK_CLUSTERING_SIZE": 3,
+        # The latest CTS run still had four leaf clock buffers over fanout 6.
+        # Tighten sink clustering to encourage a deeper, lower-fanout tree.
+        "CTS_SINK_CLUSTERING_SIZE": 1,
         "CTS_SINK_CLUSTERING_MAX_DIAMETER": 10,
         # OpenLane Classic disables post-GRT repair by default. Enable it
         # with bounded wire-length and slew/capacitance repair margins.
@@ -250,6 +251,10 @@ def prepare_sky130_design(
         "RUN_HEURISTIC_DIODE_INSERTION": False,
         "GRT_ANTENNA_ITERS": 10,
         "GRT_ANTENNA_MARGIN": 15,
+        # Final DRT introduced three residual met1 antenna violations after GRT repair.
+        # Enable the DRT repair loop to repair and reroute post-route antenna violations.
+        "DRT_ANTENNA_REPAIR_ITERS": 3,
+        "DRT_ANTENNA_MARGIN": 15,
         # Keep clock-tree metal off the lowest signal layer where practical.
         "RT_CLOCK_MIN_LAYER": "met2",
         "pdk::sky130A": {
@@ -289,7 +294,10 @@ Clock period constraint: {float(clock_period_ns)} ns (initial conservative targe
 ## Timing assumptions
 
 The generated PNR and signoff SDC files are `constraints.sdc` and
-`signoff_constraints.sdc`, respectively. Both constrain a {float(clock_period_ns):.4f} ns clock,
+`signoff_constraints.sdc`, respectively. CTS sink clustering is set to one sink
+per cluster for the current low-fanout experiment. Detailed routing performs up
+to three antenna-repair/reroute iterations with a 15% margin, targeting residual
+antenna violations that remained after the global-route repair stage. Both constrain a {float(clock_period_ns):.4f} ns clock,
 {float(io_delay_ns):.4f} ns input/output delays, {float(output_load_pf):.6f} pF output loads,
 0.15 ns clock transition, 0.25 ns clock uncertainty, 1.5 ns max transition,
 and 0.2 pF max capacitance. The PNR SDC uses max fanout 4 to leave room for
@@ -348,8 +356,10 @@ antenna and final-view reports.
         },
         "physical_optimization": {
             "max_fanout_constraint": 6,
-            "cts_sink_clustering_size": 3,
+            "cts_sink_clustering_size": 1,
             "cts_sink_clustering_max_diameter_um": 10,
+            "detailed_route_antenna_repair_iterations": 3,
+            "detailed_route_antenna_margin_percent": 15,
             "pnr_sdc_max_fanout_target": 4,
             "signoff_sdc_max_fanout": 6,
             "grt_design_repair_max_wire_length_um": 250,
