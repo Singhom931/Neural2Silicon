@@ -515,7 +515,10 @@ def main() -> None:
     sky130_analog_parser.add_argument("--corner", default="tt", choices=["tt", "ss", "ff", "sf", "fs"])
     sky130_analog_parser.add_argument("--g-min", type=float, default=10e-6)
     sky130_analog_parser.add_argument("--g-max", type=float, default=100e-6)
-    sky130_analog_parser.add_argument("--v-ref", type=float, default=0.1)
+    sky130_analog_parser.add_argument(
+        "--v-ref", type=float, default=1.0,
+        help="input voltage scale in volts (default: 1.0 V; obey PDK device limits)",
+    )
     sky130_analog_parser.add_argument("--resistor-width-um", type=float, default=0.69)
     sky130_analog_parser.add_argument("--max-resistor-length-um", type=float, default=300.0)
     sky130_analog_parser.add_argument("--output", default="output/sky130-analog")

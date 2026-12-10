@@ -182,7 +182,10 @@ not used for this analog path. Use a PDK installation containing
 sky130A/libs.tech/ngspice/sky130.lib.spice and install ngspice to simulate
 the generated deck. The P+ poly model's published operating range is up to 5 V
 across the device and 500 µA/µm, with preferred current density at or below
-100 µA/µm.
+100 µA/µm. The SKY130 resistor-crossbar backend defaults to a 1 V input
+reference so the current-density guard is exercised at a nominal drive level;
+reduce it with `--v-ref` for lower-voltage interfaces. It rejects generated
+resistor conditions above the absolute device voltage or current-density limit.
 
 ### SKY130 analog simulation command
 

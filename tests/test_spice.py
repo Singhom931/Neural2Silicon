@@ -298,6 +298,7 @@ def test_sky130_crossbar_reports_when_preferred_current_density_is_exceeded(tmp_
         np.asarray([[10.0, 0.0, 0.0]]),
         pdk_root=tmp_path,
     )
+    assert report["v_ref"] == pytest.approx(1.0)
     assert report["max_resistor_current_density_ua_per_um"] > 100.0
     assert report["max_resistor_current_density_ua_per_um"] < 500.0
     assert report["preferred_current_density_exceeded"] is True
