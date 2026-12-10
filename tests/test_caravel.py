@@ -56,11 +56,17 @@ def test_caravel_macro_uses_openlane2_pnr_signoff_and_power_config():
     assert config["SIGNOFF_SDC_FILE"] == "dir::base_n2s_caravel_user_project.sdc"
     assert config["FP_PIN_ORDER_CFG"] == "dir::pin_order.cfg"
     assert config["FP_PDN_ENABLE_RAILS"] is True
+    assert config["FP_PDN_MULTILAYER"] is False
     assert config["VDD_NETS"] == ["vccd1"]
     assert config["GND_NETS"] == ["vssd1"]
     assert config["SYNTH_USE_PG_PINS_DEFINES"] == "USE_POWER_PINS"
     assert "BASE_SDC_FILE" not in config
     assert "PL_TARGET_DENSITY" not in config
+    wrapper_config = json.loads(
+        (CARAVEL / "openlane" / "user_project_wrapper" / "config.json").read_text(encoding="utf-8")
+    )
+    assert "lib" not in wrapper_config["MACROS"]["n2s_caravel_user_project"]
+    assert set(wrapper_config["MACROS"]["n2s_caravel_user_project"]["spef"]) == {"min_*", "nom_*", "max_*"}
 
 
 def test_caravel_macro_exposes_wishbone_bist_and_irq_registers():
