@@ -1,11 +1,13 @@
 """SKY130/OpenLane 2 physical-design project generation and execution."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -164,8 +166,8 @@ registers for a clocked ASIC interface.
 Install OpenLane 2 using its official installation guide. With Docker available:
 
     python -m pip install openlane
-    openlane --dockerized --smoke-test
-    openlane --dockerized --flow Classic config.json
+    python -m openlane --dockerized --smoke-test
+    python -m openlane --dockerized --flow Classic config.json
 
 To use an existing PDK root, set PDK_ROOT before running OpenLane. OpenLane's
 Volare integration can otherwise manage a compatible PDK installation.
@@ -206,11 +208,11 @@ def run_openlane(
     flow: str = "Classic",
 ) -> dict[str, Any]:
     """Run OpenLane 2 on a prepared design directory."""
-    executable = shutil.which("openlane")
-    if executable is None:
+    if importlib.util.find_spec("openlane") is None:
         raise RuntimeError(
-            "OpenLane 2 was not found. Install it with 'python -m pip install openlane' "
-            "and run 'openlane --dockerized --smoke-test' first."
+            "OpenLane 2 was not found in the active Python environment. "
+            "Install it with 'python -m pip install openlane' and run "
+            "'python -m openlane --dockerized --smoke-test' first."
         )
     if flow != "Classic":
         raise ValueError("This N2S integration currently supports the OpenLane 'Classic' flow only.")
@@ -223,7 +225,7 @@ def run_openlane(
         if not (design / relative).is_file():
             raise FileNotFoundError(f"Prepared SKY130 source file is missing: {design / relative}")
 
-    command = [executable]
+    command = [sys.executable, "-m", "openlane"]
     if dockerized:
         command.append("--dockerized")
     command.extend(["--flow", flow, str(config)])

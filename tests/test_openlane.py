@@ -8,7 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 from torch import nn
 
-from n2s.backend.openlane import generate_clocked_wrapper, prepare_sky130_design
+from n2s.backend.openlane import generate_clocked_wrapper, prepare_sky130_design, run_openlane
 from n2s.backend.verilog import export_verilog, generate_verilog
 from n2s.fixedpoint import compile_fixed_point
 from n2s.frontend.pytorch import from_pytorch
@@ -139,3 +139,30 @@ endmodule
         if "N2S:" in line
     ]
     assert observed == [packed_output]
+
+
+
+def test_run_openlane_uses_active_python_module_and_writes_log(tmp_path, monkeypatch):
+    design_dir = tmp_path / "design"
+    source_dir = design_dir / "src"
+    source_dir.mkdir(parents=True)
+    (design_dir / "config.json").write_text("{}", encoding="utf-8")
+    (source_dir / "n2s_core.sv").write_text("module n2s_core; endmodule\n", encoding="utf-8")
+    (source_dir / "n2s_sky130_top.sv").write_text("module n2s_sky130_top; endmodule\n", encoding="utf-8")
+
+    monkeypatch.setattr("n2s.backend.openlane.importlib.util.find_spec", lambda name: object())
+    observed = {}
+
+    def fake_run(command, *, cwd, env, capture_output, text, check):
+        observed["command"] = command
+        observed["cwd"] = cwd
+        return subprocess.CompletedProcess(command, 0, "OpenLane completed", "")
+
+    monkeypatch.setattr("n2s.backend.openlane.subprocess.run", fake_run)
+    report = run_openlane(design_dir, dockerized=True)
+
+    assert observed["command"][1:4] == ["-m", "openlane", "--dockerized"]
+    assert observed["command"][-2:] == ["Classic", str((design_dir / "config.json").resolve())]
+    assert report["physical_design_run"] is True
+    assert report["signoff_verified"] is False
+    assert (design_dir / "openlane.log").read_text(encoding="utf-8") == "OpenLane completed"

@@ -37,7 +37,7 @@ Yosys is required for generic logic synthesis. Icarus Verilog is used for RTL si
 The optional physical-design handoff requires OpenLane 2 and its supported EDA tools. The documented Docker-based setup is:
 
     python -m pip install openlane
-    openlane --dockerized --smoke-test
+    python -m openlane --dockerized --smoke-test
 
 OpenLane's Volare integration can manage compatible open PDK installations. For an existing PDK root, set PDK_ROOT or pass it to the N2S command.
 
@@ -85,7 +85,7 @@ The synthesis command writes:
 
 The physical-design command invokes OpenLane 2 Classic, captures its console output in openlane.log and returns the tool exit status. A successful process exit is not a substitute for inspecting timing, DRC, LVS, antenna, routing and final-view reports.
 
-The GitHub Actions workflow builds a deterministic demo MLP, generates and synthesizes its RTL, and uploads the generic hardware artifact. It verifies the clocked wrapper with Icarus simulation; it does not run OpenLane physical design in CI.
+The standard GitHub Actions workflow builds a deterministic demo MLP, verifies the RTL and clocked wrapper with Icarus, synthesizes the generic netlist with Yosys, and uploads the hardware artifact. A separate SKY130 workflow diagnoses Docker/OpenLane, generates a fresh demo design, attempts the OpenLane 2 Classic physical flow, and uploads logs/results even when the tool exits unsuccessfully. A failed run is not a physical-design result; review the uploaded diagnostics before treating the flow as operational.
 
 ## Quantization and hardware limitations
 
@@ -125,7 +125,7 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 
 ## Continuous integration
 
-GitHub Actions installs development, PyTorch and ONNX extras, installs Icarus Verilog and Yosys, runs pytest (including core, wrapper and generic-synthesis tests), compiles Python modules, and builds/uploads a reproducible example RTL and generic netlist artifact.
+The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog and Yosys, runs pytest, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow also runs Docker/OpenLane diagnostics and attempts the physical flow, preserving logs and generated design files for inspection.
 
 ## Safety
 

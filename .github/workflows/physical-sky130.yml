@@ -29,8 +29,20 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[pytorch]"
           python -m pip install openlane
-      - name: Verify Dockerized OpenLane installation
-        run: openlane --dockerized --smoke-test
+      - name: Diagnose Docker and smoke-test OpenLane
+        id: smoke_test
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts/diagnostics
+          docker version > artifacts/diagnostics/docker-version.log 2>&1 || true
+          docker info > artifacts/diagnostics/docker-info.log 2>&1 || true
+          python -m pip show openlane > artifacts/diagnostics/openlane-package.log 2>&1 || true
+          set +e
+          python -m openlane --dockerized --smoke-test 2>&1 | tee artifacts/diagnostics/openlane-smoke-test.log
+          smoke_status=${PIPESTATUS[0]}
+          printf '%s\\n' "$smoke_status" > artifacts/diagnostics/openlane-smoke-test.exit-code
+          echo "OpenLane smoke-test exit code: $smoke_status"
+          exit "$smoke_status"
       - name: Generate demo model and calibration data
         run: |
           mkdir -p artifacts
