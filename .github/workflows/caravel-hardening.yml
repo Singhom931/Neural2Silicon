@@ -102,9 +102,16 @@ jobs:
         run: |
           python -m openlane --docker-no-tty --dockerized --flow Classic \
             examples/caravel/openlane/n2s_caravel_user_project/config.json
+      - name: Check Caravel macro physical result
+        id: check_macro
+        if: steps.harden_macro.outcome == 'success'
+        run: |
+          python examples/caravel/scripts/check_caravel_physical.py \
+            --design-dir examples/caravel/openlane/n2s_caravel_user_project \
+            --output examples/caravel/build/macro_physical_gate.json
       - name: Package hardened macro GDS, LEF, netlist and corner SPEFs
         id: package_macro
-        if: steps.harden_macro.outcome == 'success'
+        if: steps.check_macro.outcome == 'success'
         run: python examples/caravel/scripts/package_caravel_macro.py
       - name: Harden Caravel fixed-geometry user project wrapper
         id: harden_wrapper
@@ -113,12 +120,6 @@ jobs:
         run: |
           python -m openlane --docker-no-tty --dockerized --flow Classic \
             examples/caravel/openlane/user_project_wrapper/config.json
-      - name: Check Caravel macro physical result
-        if: steps.harden_macro.outcome == 'success'
-        run: |
-          python examples/caravel/scripts/check_caravel_physical.py \
-            --design-dir examples/caravel/openlane/n2s_caravel_user_project \
-            --output examples/caravel/build/macro_physical_gate.json
       - name: Check Caravel wrapper physical result
         if: steps.harden_wrapper.outcome == 'success'
         run: |
@@ -141,5 +142,5 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Mark failed or incomplete Caravel hardening
-        if: always() && (steps.harden_macro.outcome != 'success' || steps.package_macro.outcome != 'success' || steps.harden_wrapper.outcome != 'success')
+        if: always() && (steps.harden_macro.outcome != 'success' || steps.check_macro.outcome != 'success' || steps.package_macro.outcome != 'success' || steps.harden_wrapper.outcome != 'success')
         run: exit 1
