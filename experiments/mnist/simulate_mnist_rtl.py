@@ -254,6 +254,10 @@ def main() -> int:
         labels=labels[:len(selected)] if labels is not None else np.asarray([], dtype=np.int64),
     )
     input_shape = tuple(int(x) for x in graph.inputs[0].shape[1:])
+    if len(input_shape) == 1 and input_shape[0] > 0:
+        side = int(np.sqrt(input_shape[0]))
+        if side * side == input_shape[0]:
+            input_shape = (side, side)
     plot_path = args.output / "comparison.png"
     plot_created = create_visualization(
         plot_path, selected, float_outputs, fixed_outputs, rtl_outputs,
