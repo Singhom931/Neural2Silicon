@@ -43,19 +43,24 @@ The macro config expects the generated files under `examples/caravel/build/n2s_g
 
 ## Harden and integrate
 
-1. Install the Caravel user-project template and compatible SKY130A PDK/toolchain. Pin the exact shuttle/harness and PDK versions before submission.
-2. Generate the macro RTL as above.
-3. Harden the N2S macro:
+1. Initialize the pinned harness with `git submodule update --init --recursive`; the repository pins `third_party/caravel` to a known upstream Caravel commit. Install a compatible SKY130A PDK/toolchain and pin the actual shuttle/PDK versions before submission.
+2. Copy the exact fixed wrapper DEF and canonical pin order from that pinned harness:
+
+   ~~~bash
+   python examples/caravel/scripts/setup_caravel.py
+   ~~~
+3. Generate the macro RTL as above.
+4. Harden the N2S macro:
 
    ~~~bash
    python -m openlane --dockerized --flow Classic examples/caravel/openlane/n2s_caravel_user_project/config.json
    ~~~
 
-4. Copy the resulting macro GDS, LEF, Liberty, gate-level Verilog and extracted min/nom/max SPEF into the file locations referenced by the wrapper config.
-5. Bring in the exact fixed wrapper DEF/template files from the selected Caravel harness under `openlane/user_project_wrapper/fixed_dont_change/`. Do not modify the golden wrapper's pin, ring or strap geometry.
-6. Harden the wrapper, build the full Caravel harness, and run RTL/gate-level simulation, DRC, LVS, ERC, antenna, extracted STA, power-integrity and the official MPW precheck.
+5. Copy the resulting macro GDS, LEF, Liberty, gate-level Verilog and extracted min/nom/max SPEF into the file locations referenced by the wrapper config.
+6. The setup command populates `openlane/user_project_wrapper/fixed_dont_change/user_project_wrapper.def` and `pin_order.cfg` directly from the pinned upstream harness. Do not modify this golden geometry.
+7. Harden the wrapper, build the full Caravel harness, and run RTL/gate-level simulation, DRC, LVS, ERC, antenna, extracted STA, power-integrity and the official MPW precheck.
 
-The wrapper area, pin placement, GPIO initialization and PDN geometry must match the selected Caravel release. Caravel's standard user area uses a fixed 2.92 mm × 3.52 mm geometry and fixed I/O placement; use the exact harness-provided fixed DEF and pin-order file instead of inventing replacements ([Caravel integration guide](https://openlane2.readthedocs.io/en/latest/usage/caravel/index.html)). This package is a starting integration adapter—not a completed Caravel GDS or signoff package.
+The wrapper configuration keeps the fixed 2.92 mm × 3.52 mm DIE_AREA and exact `FP_DEF_TEMPLATE` at the top-level OpenLane config, as required by the OpenLane Caravel guide. Caravel's standard user area uses a fixed 2.92 mm × 3.52 mm geometry and fixed I/O placement; use the exact harness-provided fixed DEF and pin-order file instead of inventing replacements ([Caravel integration guide](https://openlane2.readthedocs.io/en/latest/usage/caravel/index.html)). This package is a starting integration adapter—not a completed Caravel GDS or signoff package.
 
 ## Outstanding limitations
 
