@@ -530,6 +530,7 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
         "metrics_json": str(metrics_json.resolve()) if metrics_json.is_file() else None,
         "metrics_csv": str(metrics_csv.resolve()) if metrics_csv.is_file() else None,
         "metrics_excerpt": metrics, "metrics_parse_error": metrics_error,
+        "check_metric_values": check_metric_values,
         "resolved_config": str((selected / "resolved.json").resolve()) if (selected / "resolved.json").is_file() else None,
         "stage_directories_seen": names, "stage_summary": stages,
         "reports": reports,
