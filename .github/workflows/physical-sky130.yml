@@ -27,7 +27,7 @@ jobs:
       - name: Install Neural2Silicon and OpenLane 2
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[pytorch]"
+          python -m pip install -e .
           python -m pip install openlane
       - name: Diagnose Docker and OpenLane installation
         run: |
@@ -36,14 +36,91 @@ jobs:
           docker info > artifacts/diagnostics/docker-info.log 2>&1 || true
           python -m pip show openlane > artifacts/diagnostics/openlane-package.log 2>&1
           python -c "import openlane, sys; print('OpenLane import:', openlane.__file__); print('Python:', sys.version)"
-      - name: Generate demo model and calibration data
+      - name: Generate compact IR model and calibration data
         run: |
-          mkdir -p artifacts
-          n2s demo --compact --output artifacts/demo
-          python -c "import numpy as np; np.save('artifacts/calibration.npy', np.random.default_rng(7).normal(size=(512,4)).astype(np.float32))"
+          mkdir -p artifacts/demo
+          python - <<'PY'
+          import numpy as np
+          from n2s.export import export_json
+          from n2s.ir import ModelGraph, Node, Parameter, TensorSpec, validate_graph
+
+          rng = np.random.default_rng(7)
+          parameters = {
+              "layer_0.weight": Parameter.from_array(
+                  "layer_0.weight", rng.normal(0, 0.25, (4, 4)).astype(np.float32), "weight"
+              ),
+              "layer_0.bias": Parameter.from_array(
+                  "layer_0.bias", rng.normal(0, 0.08, (4,)).astype(np.float32), "bias"
+              ),
+              "layer_2.weight": Parameter.from_array(
+                  "layer_2.weight", rng.normal(0, 0.25, (2, 4)).astype(np.float32), "weight"
+              ),
+              "layer_2.bias": Parameter.from_array(
+                  "layer_2.bias", rng.normal(0, 0.08, (2,)).astype(np.float32), "bias"
+              ),
+          }
+          graph = ModelGraph(
+              name="n2s_demo_compact_ir",
+              framework="numpy",
+              inputs=[TensorSpec("input_0", [None, 4])],
+              outputs=[TensorSpec("tensor_2", [None, 2])],
+              nodes=[
+                  Node(
+                      "layer_0_linear", "Linear", ["input_0"], ["tensor_0"],
+                      attributes={"has_bias": True},
+                      parameters=["layer_0.weight", "layer_0.bias"],
+                  ),
+                  Node("layer_1_relu", "ReLU", ["tensor_0"], ["tensor_1"]),
+                  Node(
+                      "layer_2_linear", "Linear", ["tensor_1"], ["tensor_2"],
+                      attributes={"has_bias": True},
+                      parameters=["layer_2.weight", "layer_2.bias"],
+                  ),
+              ],
+              parameters=parameters,
+              metadata={"purpose": "small deterministic physical-design fixture"},
+          )
+          validate_graph(graph)
+          export_json(graph, "artifacts/demo/model.json")
+          np.save(
+              "artifacts/calibration.npy",
+              rng.normal(size=(512, 4)).astype(np.float32),
+          )
+          print(graph.summary())
+          PY
       - name: Generate hardwired RTL and SKY130 project
         run: |
           n2s verilog-ir artifacts/demo/model.json artifacts/calibration.npy --module n2s_core --output artifacts/verilog
+      - name: Reclaim runner disk before OpenLane container pull
+        run: |
+          echo "Disk before cleanup:"
+          df -h /
+          echo "Largest preinstalled tool directories:"
+          for path in \
+            /usr/local/lib/android/sdk \
+            /usr/share/swift \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/powershell \
+            /opt/microsoft/powershell \
+            /opt/google/chrome \
+            /usr/local/share/chromium
+          do
+            if [ -d "$path" ]; then
+              sudo du -sh "$path" || true
+              sudo rm -rf "$path"
+            fi
+          done
+          sudo apt-get clean
+          rm -rf "$HOME/.cache/pip"
+          sudo docker system prune -af --volumes || true
+          echo "Disk after cleanup:"
+          df -h /
+          available_kb=$(df -Pk / | awk 'NR==2 {print $4}')
+          echo "Available root filesystem: ${available_kb} KB"
+          if [ "$available_kb" -lt 12000000 ]; then
+            echo "Insufficient free disk to safely extract the OpenLane container image."
+            exit 1
+          fi
       - name: Run OpenLane 2 Classic on SKY130A
         id: openlane
         continue-on-error: true

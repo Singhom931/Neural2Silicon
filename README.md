@@ -143,7 +143,7 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 
 ## Continuous integration
 
-The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog, Yosys and ngspice, runs the digital and analog tests, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow uses a validated compact 4-4-2 MLP fixture, records Docker/OpenLane installation and daemon diagnostics without launching a separate smoke-test container, streams the physical-flow log to the CI output and disk, and uploads generated design files and results for inspection.
+The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog, Yosys and ngspice, runs the digital and analog tests, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow creates a compact 4-4-2 model directly in the backend-neutral IR (without installing PyTorch), records Docker/OpenLane installation and daemon diagnostics, reclaims unused hosted-runner tool caches before pulling the OpenLane container, streams the physical-flow log to the CI output and disk, and uploads generated design files and results for inspection.
 
 ## Safety
 
