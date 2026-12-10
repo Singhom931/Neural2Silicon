@@ -249,7 +249,7 @@ def test_generate_sky130_resistor_crossbar_rejects_missing_pdk(tmp_path):
 
     model = nn.Sequential(nn.Linear(3, 2)).eval()
     graph = from_pytorch(model, torch.randn(1, 3))
-    with pytest.raises(FileNotFoundError, match="SKY130 ngspice model library"):
+    with pytest.raises(FileNotFoundError, match="complete SKY130 ngspice model tree"):
         generate_sky130_resistor_crossbar(
             graph, np.zeros((1, 3)), pdk_root=tmp_path
         )

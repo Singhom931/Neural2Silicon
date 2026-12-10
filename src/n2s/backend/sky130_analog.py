@@ -158,12 +158,8 @@ def generate_sky130_resistor_crossbar(
         )
     if not np.all(np.isfinite(samples)):
         raise ValueError("Input contains NaN or infinity.")
-    max_input_voltage = float(np.max(np.abs(samples[0] * v_ref))) if samples.size else 0.0
-    if max_input_voltage > 5.0:
-        raise ValueError(
-            f"Input voltage {max_input_voltage:.4g} V exceeds the 5 V P+ poly model range."
-        )
-
+    max_input_voltage = 0.0
+    tensor_values: dict[str, np.ndarray] = {input_spec.name: samples[0].copy()}
     tensor_nodes: dict[str, list[str]] = {
         input_spec.name: [f"n2s_input_{index}" for index in range(samples.shape[1])]
     }
@@ -235,7 +231,9 @@ def generate_sky130_resistor_crossbar(
                 "SKY130 crossbar generation requires a strictly sequential single-input graph."
             )
         input_nodes = tensor_nodes[current_tensor]
+        input_values = np.asarray(tensor_values[current_tensor], dtype=np.float64).reshape(-1)
         output_nodes: list[str] = []
+        layer_output_values: np.ndarray
 
         if node.op_type == "Linear":
             if not node.parameters:
@@ -263,6 +261,7 @@ def generate_sky130_resistor_crossbar(
                 else (g_max - g_min)
             )
             tia_resistance = 1.0 / scale
+            layer_output_values = np.matmul(input_values, weights.T) + bias
             for output_index in range(output_features):
                 sum_positive = f"n2s_l{layer_index}_n{output_index}_sum_p"
                 sum_negative = f"n2s_l{layer_index}_n{output_index}_sum_n"
@@ -280,19 +279,26 @@ def generate_sky130_resistor_crossbar(
                         max_abs_weight=max_abs_weight,
                     )
                     input_node = input_nodes[input_index]
+                    device_voltage = float(input_values[input_index] * v_ref)
+                    max_input_voltage = max(max_input_voltage, abs(device_voltage))
+                    if abs(device_voltage) > 5.0:
+                        raise ValueError(
+                            f"Layer {node.name!r} input voltage {device_voltage:.4g} V "
+                            "exceeds the 5 V P+ poly model range."
+                        )
                     add_pdk_resistor(
                         f"L{layer_index}_N{output_index}_I{input_index}_P",
                         input_node,
                         sum_positive,
                         1.0 / g_positive,
-                        float(samples[0, input_index] * v_ref),
+                        device_voltage,
                     )
                     add_pdk_resistor(
                         f"L{layer_index}_N{output_index}_I{input_index}_N",
                         input_node,
                         sum_negative,
                         1.0 / g_negative,
-                        float(samples[0, input_index] * v_ref),
+                        device_voltage,
                     )
 
                 bias_current = float(v_ref * scale * bias[output_index])
@@ -331,6 +337,7 @@ def generate_sky130_resistor_crossbar(
                 }
             )
         elif node.op_type == "ReLU":
+            layer_output_values = np.maximum(input_values, 0.0)
             for feature_index, input_node in enumerate(input_nodes):
                 output_node = f"n2s_{_identifier(node.name)}_relu_{feature_index}"
                 lines.append(
@@ -347,6 +354,7 @@ def generate_sky130_resistor_crossbar(
                 }
             )
         elif node.op_type == "Identity":
+            layer_output_values = input_values.copy()
             for feature_index, input_node in enumerate(input_nodes):
                 output_node = f"n2s_{_identifier(node.name)}_identity_{feature_index}"
                 lines.append(
@@ -371,6 +379,7 @@ def generate_sky130_resistor_crossbar(
             if (start, end) != (1, 1):
                 raise NotImplementedError("SKY130 crossbar supports only shape-preserving rank-2 Flatten.")
             output_nodes = list(input_nodes)
+            layer_output_values = input_values.copy()
             layer_reports.append(
                 {
                     "node_name": node.name,
@@ -385,6 +394,7 @@ def generate_sky130_resistor_crossbar(
             )
 
         tensor_nodes[node.outputs[0]] = output_nodes
+        tensor_values[node.outputs[0]] = np.asarray(layer_output_values, dtype=np.float64)
         current_tensor = node.outputs[0]
 
     if current_tensor != output_spec.name:
