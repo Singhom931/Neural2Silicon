@@ -197,7 +197,8 @@ def prepare_sky130_design(
     core_destination = src_dir / "n2s_core.sv"
     wrapper_destination = src_dir / "n2s_sky130_top.sv"
     config_destination = destination / "config.json"
-    sdc_destination = destination / "constraints.sdc"
+    pnr_sdc_destination = destination / "constraints.sdc"
+    signoff_sdc_destination = destination / "signoff_constraints.sdc"
 
     shutil.copy2(source, core_destination)
     wrapper_destination.write_text(
@@ -207,23 +208,27 @@ def prepare_sky130_design(
         encoding="utf-8",
     )
 
-    sdc_text = generate_sky130_sdc(
-        input_features,
-        output_features,
-        top_module=top,
-        clock_period_ns=clock_period_ns,
-        io_delay_ns=io_delay_ns,
-        output_load_pf=output_load_pf,
-        # Reserve two fanout-load units for antenna diodes inserted after GRT.
-        # The PDK hard limit remains six; this is a stricter PNR implementation target.
-        max_fanout=4,
+    shared_sdc_args = {
+        "top_module": top,
+        "clock_period_ns": clock_period_ns,
+        "io_delay_ns": io_delay_ns,
+        "output_load_pf": output_load_pf,
+    }
+    # Keep PNR conservative to leave electrical headroom for repair-added loads.
+    pnr_sdc_text = generate_sky130_sdc(
+        input_features, output_features, **shared_sdc_args, max_fanout=4
     )
-    sdc_destination.write_text(sdc_text, encoding="utf-8")
+    # Use the actual SKY130 electrical limit for post-route signoff STA.
+    signoff_sdc_text = generate_sky130_sdc(
+        input_features, output_features, **shared_sdc_args, max_fanout=6
+    )
+    pnr_sdc_destination.write_text(pnr_sdc_text, encoding="utf-8")
+    signoff_sdc_destination.write_text(signoff_sdc_text, encoding="utf-8")
 
     config = {
         "DESIGN_NAME": top,
         "PNR_SDC_FILE": "dir::constraints.sdc",
-        "SIGNOFF_SDC_FILE": "dir::constraints.sdc",
+        "SIGNOFF_SDC_FILE": "dir::signoff_constraints.sdc",
         "VERILOG_FILES": [
             "dir::src/n2s_core.sv",
             "dir::src/n2s_sky130_top.sv",
@@ -231,7 +236,7 @@ def prepare_sky130_design(
         "CLOCK_PORT": "clk",
         "CLOCK_PERIOD": float(clock_period_ns),
         # Revert the aggressive CTS settings that correlated with more fanout/slew failures.
-        "CTS_SINK_CLUSTERING_SIZE": 6,
+        "CTS_SINK_CLUSTERING_SIZE": 3,
         "CTS_SINK_CLUSTERING_MAX_DIAMETER": 10,
         # OpenLane Classic disables post-GRT repair by default. Enable it
         # with bounded wire-length and slew/capacitance repair margins.
@@ -283,11 +288,13 @@ Clock period constraint: {float(clock_period_ns)} ns (initial conservative targe
 
 ## Timing assumptions
 
-The generated PNR and signoff SDC files are both `constraints.sdc`. They
-constrain a {float(clock_period_ns):.4f} ns clock, {float(io_delay_ns):.4f} ns
-input/output delays, {float(output_load_pf):.6f} pF output loads, 0.15 ns clock
-transition, 0.25 ns clock uncertainty, 0.75 ns max transition, 0.2 pF max
-capacitance and fanout 6. The active-low asynchronous reset is a false path.
+The generated PNR and signoff SDC files are `constraints.sdc` and
+`signoff_constraints.sdc`, respectively. Both constrain a {float(clock_period_ns):.4f} ns clock,
+{float(io_delay_ns):.4f} ns input/output delays, {float(output_load_pf):.6f} pF output loads,
+0.15 ns clock transition, 0.25 ns clock uncertainty, 1.5 ns max transition,
+and 0.2 pF max capacitance. The PNR SDC uses max fanout 4 to leave room for
+repair-added loads; signoff STA uses the SKY130 hard limit of 6. The active-low
+asynchronous reset is a false path.
 The I/O budgets are explicit reference assumptions, not measured board-level
 timing values; replace them with the actual system interface constraints.
 
@@ -318,16 +325,16 @@ antenna and final-view reports.
         "config": str(config_destination),
         "core_rtl": str(core_destination),
         "wrapper_rtl": str(wrapper_destination),
-        "sdc": str(sdc_destination),
+        "sdc": str(pnr_sdc_destination),
+        "pnr_sdc_file": str(pnr_sdc_destination),
+        "signoff_sdc_file": str(signoff_sdc_destination),
         "top_module": top,
         "core_module": core,
         "pdk": "sky130A",
         "standard_cell_library": "sky130_fd_sc_hd",
         "clock_period_ns": float(clock_period_ns),
         "core_utilization_percent": core_utilization,
-        "pnr_sdc_file": str(sdc_destination),
-        "signoff_sdc_file": str(sdc_destination),
-        "timing_assumptions": {
+                "timing_assumptions": {
             "io_delay_ns": float(io_delay_ns),
             "output_load_pf": float(output_load_pf),
             "clock_transition_ns": 0.15,
@@ -336,13 +343,15 @@ antenna and final-view reports.
             "max_capacitance_pf": 0.2,
             "max_fanout": 6,
             "pnr_sdc_max_fanout_target": 4,
+            "signoff_sdc_max_fanout": 6,
             "reset_timing": "false_path_from_async_active_low_rst_n",
         },
         "physical_optimization": {
             "max_fanout_constraint": 6,
-            "cts_sink_clustering_size": 6,
+            "cts_sink_clustering_size": 3,
             "cts_sink_clustering_max_diameter_um": 10,
             "pnr_sdc_max_fanout_target": 4,
+            "signoff_sdc_max_fanout": 6,
             "grt_design_repair_max_wire_length_um": 250,
             "run_post_grt_design_repair": True,
             "grt_design_repair_max_slew_margin_percent": 30,
