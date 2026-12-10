@@ -54,11 +54,11 @@ def _set_process_affinity(pid: int, cpu_cores: int | None) -> bool:
         kernel32.GetProcessAffinityMask.argtypes = [
             handle_type, ctypes.POINTER(size_type), ctypes.POINTER(size_type)
         ]
-        kernel32.GetProcessAffinityMask.restype = ctypes.wintypes.BOOL
+        kernel32.GetProcessAffinityMask.restype = wintypes.BOOL
         kernel32.SetProcessAffinityMask.argtypes = [handle_type, size_type]
-        kernel32.SetProcessAffinityMask.restype = ctypes.wintypes.BOOL
+        kernel32.SetProcessAffinityMask.restype = wintypes.BOOL
         kernel32.CloseHandle.argtypes = [handle_type]
-        kernel32.CloseHandle.restype = ctypes.wintypes.BOOL
+        kernel32.CloseHandle.restype = wintypes.BOOL
 
         handle = kernel32.OpenProcess(0x0200 | 0x0400, False, pid)
         if not handle:
@@ -126,6 +126,12 @@ def _run_stage(
         creationflags=_creation_flags(priority),
     )
     affinity_applied = _set_process_affinity(process.pid, cpu_cores)
+    if cpu_cores is not None and not affinity_applied:
+        print(
+            f"Warning: could not apply the requested {cpu_cores}-core CPU affinity "
+            f"limit to the Yosys process (PID {process.pid}).",
+            flush=True,
+        )
     offset = 0
     latest = "Starting Yosys..."
     spinner = "|/-\\"
@@ -290,7 +296,9 @@ def synthesize_verilog(
         start_stage = "begin"
         resumed_from = "fresh"
 
-    if start_stage == "complete" and not netlist_json.is_file():
+    if start_stage == "complete" and not all(
+        path.is_file() for path in (netlist_json, netlist_verilog, stats_json)
+    ):
         start_stage = "finalize"
 
     manifest = {
