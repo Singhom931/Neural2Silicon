@@ -68,6 +68,72 @@ def make_testbench(module: str, input_bits: int, output_bits: int,
     return "\n".join(lines)
 
 
+
+def run_float_graph(graph, batch: np.ndarray) -> np.ndarray:
+    """Evaluate the supported graph in NumPy using its original float parameters."""
+    values = {graph.inputs[0].name: np.asarray(batch, dtype=np.float32)}
+    current = graph.inputs[0].name
+    for node in graph.nodes:
+        x = values[current]
+        if node.op_type == "Linear":
+            weight = np.asarray(graph.parameters[node.parameters[0]].values, dtype=np.float32)
+            y = x @ weight.T
+            if node.attributes.get("has_bias", False):
+                bias = np.asarray(graph.parameters[node.parameters[1]].values, dtype=np.float32)
+                y = y + bias
+        elif node.op_type == "ReLU":
+            y = np.maximum(x, 0)
+        elif node.op_type == "Identity":
+            y = x
+        elif node.op_type == "Flatten":
+            y = x.reshape(x.shape[0], -1)
+        else:
+            raise NotImplementedError(f"Float visualization does not support {node.op_type!r}.")
+        current = node.outputs[0]
+        values[current] = y
+    return np.asarray(values[graph.outputs[0].name])
+
+
+def create_visualization(path: Path, samples: np.ndarray, float_outputs: np.ndarray,
+                         fixed_outputs: np.ndarray, rtl_outputs: np.ndarray,
+                         labels: np.ndarray | None, input_shape: tuple[int, ...]) -> bool:
+    """Save a per-sample image and three-way output comparison."""
+    try:
+        import matplotlib.pyplot as plt
+    except ImportError:
+        print("Visualization skipped: install matplotlib with: python -m pip install matplotlib")
+        return False
+
+    count = len(samples)
+    figure, axes = plt.subplots(count, 2, figsize=(12, max(3, 3.2 * count)), squeeze=False)
+    for i in range(count):
+        image = samples[i].reshape(input_shape)
+        if image.ndim == 2:
+            axes[i, 0].imshow(image, cmap="gray")
+        else:
+            axes[i, 0].plot(image.reshape(-1))
+        float_pred = int(np.argmax(float_outputs[i]))
+        fixed_pred = int(np.argmax(fixed_outputs[i]))
+        rtl_pred = int(np.argmax(rtl_outputs[i]))
+        label_text = f" | label: {int(labels[i])}" if labels is not None else ""
+        axes[i, 0].set_title(
+            f"Sample {i}{label_text}\nOriginal={float_pred}, Fixed={fixed_pred}, RTL={rtl_pred}"
+        )
+        axes[i, 0].axis("off")
+        x = np.arange(float_outputs.shape[1])
+        axes[i, 1].plot(x, float_outputs[i], marker="o", label="Original float")
+        axes[i, 1].plot(x, fixed_outputs[i], marker="x", label="N2S fixed-point")
+        axes[i, 1].plot(x, rtl_outputs[i], marker=".", linestyle="--", label="RTL simulation")
+        axes[i, 1].set_xlabel("Output class")
+        axes[i, 1].set_ylabel("Output value")
+        axes[i, 1].set_xticks(x)
+        axes[i, 1].grid(True, alpha=0.25)
+        axes[i, 1].legend()
+    figure.tight_layout()
+    figure.savefig(path, dpi=150)
+    plt.close(figure)
+    return True
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, required=True,
@@ -159,18 +225,40 @@ def main() -> int:
         )
 
     mismatches = []
-    predictions = []
+    rtl_rows = []
     for index, expected_row in enumerate(expected_rows):
         expected_packed = pack_int8(expected_row)
         actual_packed = actual_by_index[index]
         actual_row = unpack_int8(actual_packed, output_features)
-        predictions.append(int(np.argmax(actual_row)))
+        rtl_rows.append(actual_row)
         if actual_packed != expected_packed:
             mismatches.append({
                 "sample": index,
                 "expected": unpack_int8(expected_packed, output_features).tolist(),
                 "actual": actual_row.tolist(),
             })
+
+    float_outputs = run_float_graph(graph, selected)
+    fixed_scale = fixed.activation_ranges[fixed.output_name].scale
+    fixed_outputs = expected_rows.astype(np.float32) * np.float32(fixed_scale)
+    rtl_outputs = np.asarray(rtl_rows, dtype=np.int8).astype(np.float32) * np.float32(fixed_scale)
+    float_predictions = np.argmax(float_outputs, axis=1)
+    fixed_predictions = np.argmax(fixed_outputs, axis=1)
+    rtl_predictions = np.argmax(rtl_outputs, axis=1)
+
+    arrays_path = args.output / "comparison_outputs.npz"
+    np.savez_compressed(
+        arrays_path, inputs=selected, float_outputs=float_outputs,
+        fixedpoint_outputs=fixed_outputs, rtl_outputs=rtl_outputs,
+        fixedpoint_int8=expected_rows, rtl_int8=np.asarray(rtl_rows, dtype=np.int8),
+        labels=labels[:len(selected)] if labels is not None else np.asarray([], dtype=np.int64),
+    )
+    input_shape = tuple(int(x) for x in graph.inputs[0].shape[1:])
+    plot_path = args.output / "comparison.png"
+    plot_created = create_visualization(
+        plot_path, selected, float_outputs, fixed_outputs, rtl_outputs,
+        labels[:len(selected)] if labels is not None else None, input_shape,
+    )
 
     result = {
         "samples_tested": len(selected),
@@ -179,14 +267,19 @@ def main() -> int:
         "rtl_matches_fixedpoint": len(mismatches) == 0,
         "mismatch_count": len(mismatches),
         "mismatches": mismatches[:20],
+        "original_float_vs_fixedpoint_prediction_agreement": float(np.mean(float_predictions == fixed_predictions)),
+        "original_float_vs_rtl_prediction_agreement": float(np.mean(float_predictions == rtl_predictions)),
+        "fixedpoint_vs_rtl_prediction_agreement": float(np.mean(fixed_predictions == rtl_predictions)),
         "module": args.module,
         "rtl_file": str(rtl_path),
         "testbench_file": str(tb_path),
+        "comparison_arrays": str(arrays_path),
+        "comparison_plot": str(plot_path) if plot_created else None,
     }
     if labels is not None:
-        result["rtl_accuracy_on_selected_samples"] = float(
-            np.mean(np.asarray(predictions) == labels[:len(selected)])
-        )
+        result["original_float_accuracy"] = float(np.mean(float_predictions == labels[:len(selected)]))
+        result["fixedpoint_accuracy"] = float(np.mean(fixed_predictions == labels[:len(selected)]))
+        result["rtl_accuracy"] = float(np.mean(rtl_predictions == labels[:len(selected)]))
     report_path = args.output / "simulation_report.json"
     report_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
