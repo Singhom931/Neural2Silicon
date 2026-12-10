@@ -441,8 +441,11 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
         except (OSError, json.JSONDecodeError) as exc:
             metrics_error = str(exc)
 
-    # OpenLane 2 stores reports in numbered step directories; some flows also
-    # create a top-level reports/ tree. Search the complete run directory.
+    # OpenLane 2's final metrics use corner-qualified keys (for example,
+    # design__max_fanout_violation__count__corner:max_ss_100C_1v60).
+    # The unqualified aggregate is also emitted by some OpenLane versions.
+    # Prefer the aggregate; otherwise classify every available corner and use
+    # the worst value. Never treat an absent metric as a passing check.
     automated_check_metrics = {
         "routing_drc": "route__drc_errors",
         "magic_drc": "magic__drc_error__count",
@@ -458,15 +461,33 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
     }
     automated_checks: dict[str, str] = {}
     signoff_blockers: list[str] = []
+    check_metric_values: dict[str, dict[str, Any]] = {}
     for check_name, metric_name in automated_check_metrics.items():
-        value = metrics.get(metric_name)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        values = {
+            key: value
+            for key, value in metrics.items()
+            if key == metric_name or key.startswith(metric_name + "__corner:")
+        }
+        numeric_values = {
+            key: value
+            for key, value in values.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
+        check_metric_values[check_name] = numeric_values
+        if metric_name in numeric_values:
+            value = numeric_values[metric_name]
+        elif numeric_values:
+            value = max(numeric_values.values())
+        else:
+            value = None
+
+        if value is None:
+            automated_checks[check_name] = "not_available"
+            signoff_blockers.append(f"{check_name}:metric_not_available")
+        else:
             automated_checks[check_name] = "clear" if value == 0 else "violations"
             if value != 0:
                 signoff_blockers.append(f"{check_name}:{value}")
-        else:
-            automated_checks[check_name] = "not_available"
-            signoff_blockers.append(f"{check_name}:metric_not_available")
     automated_checks_clear = bool(automated_checks) and all(
         status == "clear" for status in automated_checks.values()
     )
