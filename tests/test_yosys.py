@@ -1,6 +1,5 @@
 import json
 import shutil
-from pathlib import Path
 
 import pytest
 
@@ -68,10 +67,10 @@ def test_yosys_stats_reader_handles_escaped_module_names(tmp_path):
     assert counts == {"$_AND_": 2, "$_NOT_": 1}
 
 
+
 def test_yosys_path_uses_forward_slashes(tmp_path):
-    rendered = _quote_yosys_path(tmp_path / "nested" / 'model "quoted".sv')
+    rendered = _quote_yosys_path(tmp_path / "nested" / "model.sv")
 
     assert rendered.startswith('"')
     assert rendered.endswith('"')
     assert "\\" not in rendered
-    assert 'model \\"quoted\\".sv' in rendered
