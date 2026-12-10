@@ -253,6 +253,9 @@ def test_inspect_openlane_results_inventories_final_views_and_reports(tmp_path):
     assert report["gds_generated"] is True
     assert report["def_generated"] is True
     assert report["metrics_available"] is True
+    assert "31-openroad-floorplan" in report["stage_directories_seen"]
+    assert "45-openroad-globalplacement" in report["stage_directories_seen"]
+    assert report["stage_summary"]["synthesis"] is False
     assert report["stage_summary"]["floorplan"] is True
     assert report["stage_summary"]["placement"] is True
     assert report["stage_summary"]["clock_tree_synthesis"] is True
@@ -266,8 +269,19 @@ def test_inspect_openlane_results_inventories_final_views_and_reports(tmp_path):
     assert report["ready_for_physical_review"] is True
 
 
-def test_inspect_openlane_results_reports_when_no_run_exists(tmp_path):
-    report = inspect_openlane_results(tmp_path / "design")
+def test_inspect_openlane_results_reports_when_design_directory_is_missing(tmp_path):
+    report = inspect_openlane_results(tmp_path / "missing-design")
+    assert report["design_directory_found"] is False
+    assert report["run_directory_found"] is False
+    assert report["final_directory_found"] is False
+    assert report["signoff_verified"] is False
+
+
+def test_inspect_openlane_results_reports_when_existing_design_has_no_run(tmp_path):
+    design_dir = tmp_path / "empty-design"
+    design_dir.mkdir()
+    report = inspect_openlane_results(design_dir)
+    assert report["design_directory_found"] is True
     assert report["run_directory_found"] is False
     assert report["final_directory_found"] is False
     assert report["signoff_verified"] is False

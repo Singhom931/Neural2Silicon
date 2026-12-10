@@ -206,7 +206,26 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
     """Inventory OpenLane final views and reports; never asserts signoff automatically."""
     design = Path(design_dir).expanduser().resolve()
     if not design.is_dir():
-        raise NotADirectoryError(f"OpenLane design directory does not exist: {design}")
+        return {
+            "schema": "n2s.openlane-inspection/v1",
+            "design_dir": str(design),
+            "design_directory_found": False,
+            "run_directory_found": False,
+            "final_directory_found": False,
+            "gds_generated": False,
+            "def_generated": False,
+            "metrics_available": False,
+            "reports": {"timing": [], "drc": [], "lvs": [], "antenna": []},
+            "verification": {
+                "drc": "not_found",
+                "lvs": "not_found",
+                "antenna": "not_found",
+                "timing": "not_found",
+                "signoff_verified": False,
+            },
+            "signoff_verified": False,
+            "ready_for_physical_review": False,
+        }
     if run_dir is not None:
         selected = Path(run_dir).expanduser().resolve()
         if not selected.is_dir():
@@ -267,7 +286,7 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
         "lvs": by_name(("lvs", "netgen")),
         "antenna": by_name(("antenna",)),
     }
-    names = sorted(p.name for p in selected.iterdir() if p.is_dir() and re.match(r"^\\d+[-_]", p.name))
+    names = sorted(p.name for p in selected.iterdir() if p.is_dir() and re.match(r"^\d+[-_]", p.name))
     text = " ".join(names).lower()
     stages = {
         "synthesis": "synthesis" in text,
@@ -282,6 +301,7 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
         "design_dir": str(design),
         "run_dir": str(selected.resolve()),
         "run_tag": selected.name,
+        "design_directory_found": True,
         "run_directory_found": True,
         "final_directory_found": final_dir.is_dir(),
         "final_dir": str(final_dir.resolve()) if final_dir.is_dir() else None,
