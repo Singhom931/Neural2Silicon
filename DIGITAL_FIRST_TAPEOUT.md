@@ -70,7 +70,7 @@ A Caravel-compatible digital integration adapter has been added under `examples/
 
 The Wishbone path is functional test access and an eight-vector built-in functional self-test (BIST) now replays known vectors through the hardwired inference datapath and reports pass/fail. This provides a repeatable functional production check, but it is **not scan/ATPG** and does not claim structural stuck-at fault coverage. CI exercises ordinary Wishbone inference and BIST. The following physical integration gates remain:
 
-- Pin the exact Caravel harness, SKY130 PDK revision and shuttle rules. A Caravel submodule is now pinned and CI synchronizes the canonical fixed wrapper DEF/pin order before any wrapper-hardening attempt.
+- Pin the exact Caravel harness, SKY130 PDK revision and shuttle rules. The two required Caravel fixed-geometry files are vendored from upstream commit `27cbe49c90ba5362ad52c9968dd98e035c30c74f` with source blob hashes in `vendor/caravel-harness.lock.json`; CI verifies the hashes and synchronizes the canonical fixed wrapper DEF/pin order before any wrapper-hardening attempt. The full Caravel repository is not cloned in routine CI.
 - Harden `n2s_caravel_user_project` and generate final GDS/LEF/Liberty/SPEF collateral.
 - Integrate the macro into the golden fixed-geometry `user_project_wrapper`; preserve its pin placement, PDN rings/straps and area.
 - Add scan insertion/ATPG or document the selected shuttle-approved alternative; complete gate-level and full-harness simulations.
