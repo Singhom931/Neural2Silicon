@@ -1,6 +1,5 @@
 // Self-checking regression for the deterministic compact 4-4-2 N2S fixture.
 // Packing: feature 0 is the least-significant byte of in_data/out_data.
-`timescale 1ns/1ps
 module tb_n2s_sky130_top;
     logic clk = 1'b0;
     logic rst_n = 1'b0;
