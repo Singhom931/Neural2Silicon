@@ -518,6 +518,7 @@ def main() -> None:
     sky130_analog_parser.add_argument("--v-ref", type=float, default=0.1)
     sky130_analog_parser.add_argument("--resistor-width-um", type=float, default=0.69)
     sky130_analog_parser.add_argument("--max-resistor-length-um", type=float, default=300.0)
+    sky130_analog_parser.add_argument("--output", default="output/sky130-analog")
     sky130_analog_parser.add_argument("--simulate", action="store_true", help="run ngspice using the PDK model")
     calibration_parser = subparsers.add_parser(
         "calibrate-analog-device",

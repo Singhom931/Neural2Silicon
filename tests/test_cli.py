@@ -7,7 +7,7 @@ from torch import nn
 
 from n2s.cli import (
     _analog_spice, _demo, _fixedpoint_ir, _inspect_openlane, _sky130_analog_spice,
-    _quantize_ir, _verilog_ir,
+    _quantize_ir, _verilog_ir, main,
 )
 from n2s.export import export_json
 from n2s.frontend.pytorch import from_pytorch
@@ -247,3 +247,40 @@ def test_sky130_analog_spice_cli_simulates_and_compares_output(tmp_path, monkeyp
         (output / "sky130_ngspice_report.json").read_text(encoding="utf-8")
     )
     assert simulation["numerical_validation"]["passed"] is True
+
+
+
+def test_sky130_analog_spice_parser_accepts_output_directory(tmp_path, monkeypatch):
+    observed = {}
+
+    def fake_sky130_command(*args):
+        observed["args"] = args
+        return 0
+
+    monkeypatch.setattr("n2s.cli._sky130_analog_spice", fake_sky130_command)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "n2s",
+            "sky130-analog-spice",
+            "model.json",
+            "input.npy",
+            "--pdk-root",
+            str(tmp_path / "pdk"),
+            "--corner",
+            "tt",
+            "--simulate",
+            "--output",
+            str(tmp_path / "analog-output"),
+        ],
+    )
+    with pytest.raises(SystemExit) as raised:
+        main()
+    assert raised.value.code == 0
+    assert observed["args"][0:3] == (
+        "model.json",
+        "input.npy",
+        str(tmp_path / "pdk"),
+    )
+    assert observed["args"][3] == str(tmp_path / "analog-output")
+    assert observed["args"][-1] is True
