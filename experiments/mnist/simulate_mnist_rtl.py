@@ -17,6 +17,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -193,30 +194,49 @@ def main() -> int:
     )
     executable = args.output / "simulation.vvp"
 
+    print(f"[1/3] Compiling RTL ({len(selected)} test vectors)...", flush=True)
+    compile_started = time.perf_counter()
     compile_run = subprocess.run(
         ["iverilog", "-g2012", "-s", "tb", "-o", str(executable),
          str(rtl_path), str(tb_path)],
         capture_output=True, text=True,
     )
+    compile_seconds = time.perf_counter() - compile_started
     if compile_run.returncode:
         print(compile_run.stdout)
         print(compile_run.stderr, file=sys.stderr)
         return compile_run.returncode
+    print(f"[2/3] Compilation finished in {compile_seconds:.2f}s.", flush=True)
 
-    simulation = subprocess.run(
-        ["vvp", str(executable)], capture_output=True, text=True,
+    print(f"[3/3] Running RTL simulation: 0/{len(selected)} samples", flush=True)
+    simulation_started = time.perf_counter()
+    process = subprocess.Popen(
+        ["vvp", str(executable)], stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, bufsize=1,
     )
-    if simulation.returncode:
-        print(simulation.stdout)
-        print(simulation.stderr, file=sys.stderr)
-        return simulation.returncode
-
     actual_by_index: dict[int, int] = {}
-    for line in simulation.stdout.splitlines():
-        if "N2S:" not in line:
-            continue
-        index_text, value_text = line.partition("N2S:")[2].split(":", 1)
-        actual_by_index[int(index_text)] = int(value_text.strip(), 16)
+    simulator_lines = []
+    assert process.stdout is not None
+    for line in process.stdout:
+        simulator_lines.append(line)
+        if "N2S:" in line:
+            try:
+                index_text, value_text = line.partition("N2S:")[2].strip().split(":", 1)
+                actual_by_index[int(index_text)] = int(value_text.strip(), 16)
+                print(
+                    f"\r[3/3] Running RTL simulation: {len(actual_by_index)}/{len(selected)} samples",
+                    end="", flush=True,
+                )
+            except ValueError:
+                continue
+    return_code = process.wait()
+    simulation_seconds = time.perf_counter() - simulation_started
+    print()
+    simulator_output = "".join(simulator_lines)
+    if return_code:
+        print(simulator_output)
+        return return_code
+    print(f"RTL simulation finished in {simulation_seconds:.2f}s.", flush=True)
 
     if len(actual_by_index) != len(selected):
         raise RuntimeError(
@@ -266,6 +286,9 @@ def main() -> int:
 
     result = {
         "samples_tested": len(selected),
+        "compile_seconds": round(compile_seconds, 3),
+        "simulation_seconds": round(simulation_seconds, 3),
+        "simulation_samples_per_second": round(len(selected) / simulation_seconds, 3) if simulation_seconds > 0 else None,
         "input_features": input_features,
         "output_features": output_features,
         "rtl_matches_fixedpoint": len(mismatches) == 0,
@@ -287,6 +310,7 @@ def main() -> int:
     report_path = args.output / "simulation_report.json"
     report_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(result, indent=2))
+    print(f"Report: {report_path}")
     return 0 if not mismatches else 2
 
 
