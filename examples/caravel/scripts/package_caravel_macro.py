@@ -98,7 +98,7 @@ def main() -> int:
         }
 
     libs = _liberty_views(final_dir, name)
-    lib_entries: dict[str, list[str]] = {"min_*": [], "nom_*": [], "max_*": []}
+    lib_entries: dict[str, list[str]] = {}
     for corner, source in sorted(libs.items()):
         destination = (
             repo_root / "examples" / "caravel" / "lib" / "multicorner" /
@@ -106,10 +106,9 @@ def main() -> int:
         )
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
-        interconnect = corner.split("_", 1)[0]
-        lib_entries[f"{interconnect}_*"].append(
+        lib_entries[corner] = [
             f"dir::../../lib/multicorner/{corner}/{source.name}"
-        )
+        ]
         copied[f"lib:{corner}"] = {
             "source": str(source),
             "destination": str(destination),
