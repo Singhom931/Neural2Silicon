@@ -2,8 +2,7 @@
 
 An experimental compiler for translating trained neural networks into hardware-oriented representations. The current foundation includes model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization, calibrated fixed-point inference, constant-specialized SystemVerilog generation and an initial SKY130 physical-design handoff.
 
-**Current status:** N2S imports supported PyTorch and ONNX model subsets, validates/exports a backend-neutral IR, quantizes weights, calibrates activations, validates a restricted INT8/INT32 reference simulator with per-layer accuracy diagnostics, emits constant-specialized SystemVerilog, simulates RTL with Icarus Verilog, and synthesizes generic netlists with Yosys. Its SKY130A/OpenLane 2 flow has completed floorplanning, placement, CTS, routing and GDS generation. In the latest completed post-global-route repair run (`aac2bc3`), routing/Magic/KLayout DRC, LVS, antenna, setup/hold timing and max-slew checks were clear, but max-fanout still reported 412 violations across the reported PVT corners; physical signoff is therefore not verified. The latest completed no-heuristic-diode run on the PR branch (15% GRT antenna margin) generated GDS and completed the P&R stages. Routing/Magic/KLayout DRC, LVS, setup/hold timing and max-slew checks were clear, but the final antenna check retained 3 violations and max-fanout retained 8 violations across the reported PVT corners. The detailed reports show four clock-tree branch buffers and four non-clock fanout-buffer outputs still over the limit; the latter nets carry antenna-diode loads added during GRT repair. This reduced max-fanout from 412 to 8 without bulk heuristic diode insertion, but physical signoff is not yet verified. A 30% GRT antenna-margin experiment completed but regressed: with PNR target 6 and CTS cluster size 6, it inserted 43 antenna diodes versus 23 at 15%, left the same 3 final antenna violations, and increased max-fanout violations from 8 to 13. A later combination using PNR target 4, CTS cluster size 6 and 30% antenna margin inserted 39 GRT diodes and reported 4 final antenna violations. Its max-fanout count of 16 included 12 signal outputs at fanout 5 (within the PDK limit 6) and 4 clock branches above the hard limit. The current experiment restores 15% GRT margin, uses separate PNR target-4 and signoff target-6 SDCs, and reduces CTS cluster size to 3. A SKY130 P+ poly resistor crossbar has also been simulated with the installed PDK `tt` model and compared with the floating-point IR. The active TIA, summing-node virtual grounds, bias sources and ReLU are still ideal behavioral abstractions. No fabricated-silicon result is claimed.
-
+**Current status:** The digital compiler path supports the documented PyTorch/ONNX subsets, backend-neutral IR, quantization and fixed-point validation, constant-specialized INT8/INT32 SystemVerilog, Icarus RTL simulation, and generic Yosys synthesis. The first silicon target is now explicitly **digital-only**: hardwired model weights in the SKY130A standard-cell backend, with the analog crossbar deferred to a later revision. The latest OpenLane run on PR commit `42390acd` (GitHub Actions run [48539909842](https://github.com/Singhom931/Neural2Silicon/actions/runs/48539909842)) completed placement, CTS, routing and GDS stream-out. It generated GDS; routing/Magic/KLayout DRC, LVS, setup/hold timing, max-slew, max-capacitance and power-grid checks were clear. However, the final metrics still report **4 max-fanout violations and 3 antenna violations**, so the digital core is not yet physically closed or ready for fabrication submission. This GDS is an engineering iteration, not foundry signoff. The existing resistor-crossbar simulation validates a passive P+ poly resistor network only; TIA, virtual-ground summing nodes, bias and ReLU remain ideal behavioral abstractions and are out of scope for digital V1.
 ## Goals
 
 - Import supported PyTorch and ONNX models while preserving learned parameters.
@@ -13,7 +12,26 @@ An experimental compiler for translating trained neural networks into hardware-o
 - Generate digital RTL with learned weights and biases embedded as constants, without inferred weight ROM/RAM.
 - Generate technology-independent gate-level netlists and generic synthesis reports.
 - Prepare clocked RTL and PDK-specific configuration for ASIC physical design.
-- Build a PDK-calibrated analog conductance/device-model backend and transistor-level characterization flow.
+- Preserve the PDK-calibrated analog conductance/device-model backend as a later mixed-signal revision; it is not part of the first digital silicon target.
+
+
+## First silicon target: digital-only V1
+
+The first Neural2Silicon fabrication target is a **digital-only, hardwired-weight inference ASIC** using the SKY130A `sky130_fd_sc_hd` standard-cell library. Learned weights and biases are compile-time constants in the generated datapath; V1 does not include the analog resistor crossbar, transistor-level TIA, analog bias/summing circuitry, or analog ReLU. The analog backend remains a research track for a later mixed-signal revision.
+
+The initial digital core interface is the existing clocked wrapper: `clk`, asynchronous active-low `rst_n`, `in_valid`, packed signed INT8 `in_data`, `out_valid`, and packed signed INT8 `out_data`. The current supported hardwired graph subset is sequential dense `Linear`, `ReLU`, `Identity`, and shape-preserving `Flatten`, using INT8 activations/weights, INT32 bias/accumulation and Q31 requantization. The compact 4-4-2 model in CI is a physical-flow smoke test, not yet the product model selection.
+
+### Digital V1 release gates
+
+1. **Freeze the workload and interface:** select the actual trained model and supported graph, input preprocessing/scale, tensor packing, accuracy tolerance, latency/throughput, external clock/reset behavior, I/O electrical requirements, operating PVT range, and area/power/frequency targets.
+2. **Verify the hardwired RTL:** compare generated RTL against the fixed-point reference on independent validation vectors; cover signed edge cases, overflow/saturation behavior, reset, valid bubbles and back-to-back samples. Add formal/equivalence checks where practical.
+3. **Close the digital core physical design:** remove every max-fanout and antenna violation without relaxing the foundry limits; rerun DRC, LVS, STA, slew/capacitance and power-grid checks across required corners, inspect extracted parasitics and final GDS. The latest run is not closed: 4 max-fanout and 3 antenna violations remain.
+4. **Integrate a chip-level wrapper:** define padframe and pinout, SKY130 I/O and ESD cells, power/ground pads and rings, PDN, clock/reset ingress, tie-offs, decoupling and package assumptions. The current block-level wrapper is not a complete pad-limited chip.
+5. **Add manufacturing test access:** decide and implement scan/test strategy, test modes and manufacturing test vectors/ATPG as appropriate for the selected shuttle and design scope.
+6. **Complete signoff and submission precheck:** run the exact foundry/MPW-required DRC/LVS/ERC, antenna, extracted-RC multi-corner STA, electrical/power-integrity and density/fill checks; review the complete chip GDS and required collateral with the shuttle/foundry rules.
+7. **Submit and validate first silicon:** freeze/checksum the accepted layout package, submit through the selected MPW/foundry program, then characterize the returned die on a test board against the reference model, timing and power targets.
+
+The shuttle/foundry, die dimensions, actual model, I/O pinout, target clock, power budget and production test strategy are not selected yet. They must be frozen before treating the design as submission-ready.
 
 ## Supported model scope
 
@@ -34,7 +52,7 @@ Python 3.10 or newer is recommended:
 
 Yosys is required for generic logic synthesis. Icarus Verilog is used for RTL simulation. ngspice is optional for running generated analog operating-point decks.
 
-The optional physical-design handoff requires OpenLane 2 and its supported EDA tools. The generated package includes `constraints.sdc`, referenced by both `PNR_SDC_FILE` and `SIGNOFF_SDC_FILE`, to avoid relying on OpenLane's fallback SDC. The documented Docker-based setup is:
+The optional physical-design handoff requires OpenLane 2 and its supported EDA tools. The generated package includes separate `constraints.sdc` (conservative PNR max-fanout target 4) and `signoff_constraints.sdc` (SKY130 post-route signoff max-fanout limit 6), avoiding reliance on OpenLane's fallback SDC. The documented Docker-based setup is:
 
     python -m pip install openlane
     python -m openlane --docker-no-tty --dockerized --smoke-test
@@ -161,7 +179,7 @@ The SystemVerilog backend emits canonical signed-digit (CSD) shift/add networks 
 
 The analog backend supports both an ideal differential-conductance reference crossbar and an externally calibrated device-subcircuit mode. Use `n2s calibrate-analog-device` to sweep a compact SPICE subcircuit parameter at a selected DC read voltage, measure current, and persist the conductance-versus-parameter table. Pass the resulting `device_calibration.json` to `n2s analog-spice --device-calibration` to emit calibrated device instances for the positive/negative conductance cells. An example SKY130 use is the P+ poly resistor subcircuit from the selected SKY130 model library; the model file, section/corner, geometry sweep and pin ties must match the installed PDK revision. These are static resistor cells, not nonvolatile programmable memory. The crossbar summing nodes, transimpedance stage and ReLU remain ideal behavioral abstractions; the device calibration does not yet make the complete analog network transistor-level or signoff-ready.
 
-The SKY130/OpenLane package is a physical-design starting point, not a completed ASIC. No standard-cell mapping, placed/routed layout, timing closure, DRC/LVS clean result, GDSII, or fabricated-silicon result is claimed until the actual OpenLane run and reports have been reviewed.
+The SKY130/OpenLane package is a physical-design starting point, not a completed ASIC. The latest PR run produced standard-cell placement, routed layout and GDSII, and its DRC/LVS/timing reports were reviewed as passing; max-fanout (4) and antenna (3) remain blockers. The padframe/chip wrapper, manufacturing test integration, extracted-parasitic and electrical signoff review, foundry-specific precheck and manufacturing submission are still outstanding. No fabricated-silicon result is claimed.
 
 ## Design principles
 
@@ -223,7 +241,7 @@ accepted as a successful analog mapping.
 - [x] OpenLane baseline floorplan, placement, clock-tree synthesis, routing and GDS stream-out
 - [x] Baseline routing/Magic/KLayout DRC, LVS and antenna reports reviewed as clear
 - [x] Max-slew closure in the post-global-route repair run (latest completed run: zero reported violations)
-- [ ] Max-fanout and antenna closure (best completed pre-headroom run: 8 violations with the hard limit 6 and 3 antenna violations; an over-constrained run counted 16 against PNR target 4, of which 4 clock branches exceeded the hard limit 6; separate PNR/signoff SDCs and CTS cluster size 3 now under test), complete timing/signoff review and GDSII inspection
+- [ ] Digital V1 core physical closure: latest run 48539909842 produced GDS with DRC/LVS/setup/hold/slew/capacitance/power-grid checks clear, but still has 4 max-fanout and 3 antenna violations; fix these, rerun and review final reports/GDS
 - [x] Initial ideal differential-conductance mapping and SPICE deck generation
 - [x] Initial SKY130 P+ poly resistor crossbar deck generation (TIA/ReLU remain ideal)
 - [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
