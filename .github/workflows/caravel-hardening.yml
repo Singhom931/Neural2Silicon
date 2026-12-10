@@ -13,8 +13,8 @@ on:
       - "src/n2s/cli.py"
 
 concurrency:
-  group: caravel-hardening-${{ github.run_id }}
-  cancel-in-progress: false
+  group: caravel-hardening-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   caravel-hardening:
