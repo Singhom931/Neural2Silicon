@@ -214,6 +214,9 @@ def prepare_sky130_design(
         clock_period_ns=clock_period_ns,
         io_delay_ns=io_delay_ns,
         output_load_pf=output_load_pf,
+        # Reserve two fanout-load units for antenna diodes inserted after GRT.
+        # The PDK hard limit remains six; this is a stricter PNR implementation target.
+        max_fanout=4,
     )
     sdc_destination.write_text(sdc_text, encoding="utf-8")
 
@@ -229,7 +232,7 @@ def prepare_sky130_design(
         "CLOCK_PERIOD": float(clock_period_ns),
         # Revert the aggressive CTS settings that correlated with more fanout/slew failures.
         "CTS_SINK_CLUSTERING_SIZE": 6,
-        "CTS_SINK_CLUSTERING_MAX_DIAMETER": 25,
+        "CTS_SINK_CLUSTERING_MAX_DIAMETER": 10,
         # OpenLane Classic disables post-GRT repair by default. Enable it
         # with bounded wire-length and slew/capacitance repair margins.
         "RUN_POST_GRT_DESIGN_REPAIR": True,
@@ -332,12 +335,14 @@ antenna and final-view reports.
             "max_transition_ns": 1.5,
             "max_capacitance_pf": 0.2,
             "max_fanout": 6,
+            "pnr_sdc_max_fanout_target": 4,
             "reset_timing": "false_path_from_async_active_low_rst_n",
         },
         "physical_optimization": {
             "max_fanout_constraint": 6,
             "cts_sink_clustering_size": 6,
-            "cts_sink_clustering_max_diameter_um": 25,
+            "cts_sink_clustering_max_diameter_um": 10,
+            "pnr_sdc_max_fanout_target": 4,
             "grt_design_repair_max_wire_length_um": 250,
             "run_post_grt_design_repair": True,
             "grt_design_repair_max_slew_margin_percent": 30,
