@@ -1,5 +1,9 @@
 import numpy as np
+import pytest
+
+onnx = pytest.importorskip("onnx")
 from onnx import TensorProto, helper, numpy_helper
+
 from n2s.frontend.onnx import from_onnx
 from n2s.quantization import quantize_graph_weights
 
