@@ -56,7 +56,7 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert "set_max_transition 1.5000 [current_design]" in sdc
     assert report["timing_assumptions"]["io_delay_ns"] == 20.0
     assert report["timing_assumptions"]["output_load_pf"] == 0.0334
-    assert config["CTS_SINK_CLUSTERING_SIZE"] == 3
+    assert config["CTS_SINK_CLUSTERING_SIZE"] == 1
     assert config["CTS_SINK_CLUSTERING_MAX_DIAMETER"] == 10
     assert "set_max_fanout 4.0000 [current_design]" in sdc
     assert "set_max_fanout 6.0000 [current_design]" in signoff_sdc
@@ -67,7 +67,11 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert report["physical_optimization"]["max_fanout_constraint"] == 6
     assert report["physical_optimization"]["pnr_sdc_max_fanout_target"] == 4
     assert report["physical_optimization"]["signoff_sdc_max_fanout"] == 6
-    assert report["physical_optimization"]["cts_sink_clustering_size"] == 3
+    assert report["physical_optimization"]["cts_sink_clustering_size"] == 1
+    assert config["DRT_ANTENNA_REPAIR_ITERS"] == 3
+    assert config["DRT_ANTENNA_MARGIN"] == 15
+    assert report["physical_optimization"]["detailed_route_antenna_repair_iterations"] == 3
+    assert report["physical_optimization"]["detailed_route_antenna_margin_percent"] == 15
     assert config["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 250
     assert config["RUN_POST_GRT_DESIGN_REPAIR"] is True
     assert config["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] == 30
