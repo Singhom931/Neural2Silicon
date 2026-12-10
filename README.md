@@ -76,8 +76,17 @@ Run the SKY130A OpenLane 2 Classic flow (requires OpenLane and a compatible PDK)
 
     n2s run-openlane-sky130 output/verilog/sky130_openlane --dockerized
 
+Inspect the latest run's layout views, metrics and verification-report inventory:
+
+    n2s inspect-openlane output/verilog/sky130_openlane --output output/physical/inspection.json
+
+Use `--run-dir <path>` to inspect a particular run instead of the latest one.
+The command inventories GDS, DEF, ODB, SDC, metrics, timing and DRC/LVS/antenna
+reports. It deliberately marks signoff as unverified; report presence is not
+proof that the design passed the relevant checks.
+
 The N2S runner passes OpenLane's `--docker-no-tty` option before `--dockerized`
-so batch runs work in non-interactive CI environments.
+and closes subprocess stdin so batch runs work in non-interactive CI environments.
 
 Optionally pass an existing PDK root:
 
