@@ -59,6 +59,7 @@ def test_caravel_macro_uses_openlane2_pnr_signoff_and_power_config():
     assert config["FP_PDN_ENABLE_RAILS"] is True
     assert config["FP_PDN_MULTILAYER"] is False
     assert config["FP_PDN_CORE_RING"] is False
+    assert config["VERILOG_INCLUDE_DIRS"] == ["dir::../../build/n2s_generated"]
     assert config["VDD_NETS"] == ["vccd1"]
     assert config["GND_NETS"] == ["vssd1"]
     assert config["SYNTH_USE_PG_PINS_DEFINES"] == "USE_POWER_PINS"
@@ -74,8 +75,12 @@ def test_caravel_macro_uses_openlane2_pnr_signoff_and_power_config():
 def test_caravel_macro_exposes_wishbone_bist_and_irq_registers():
     rtl = (CARAVEL / "verilog" / "rtl" / "n2s_caravel_user_project.sv").read_text(encoding="utf-8")
     testbench = (CARAVEL / "tb" / "tb_n2s_caravel_wishbone.sv").read_text(encoding="utf-8")
-    for register in ("6'h05", "6'h06", "bist_input_vector", "bist_expected_output"):
+    for register in ("6'h05", "6'h06"):
         assert register in rtl
+    assert chr(96) + 'include "n2s_bist_vectors.vh"' in rtl
+    generator = (CARAVEL / "scripts" / "generate_bist_vectors.py").read_text(encoding="utf-8")
+    assert "compile_fixed_point(graph, calibration)" in generator
+    assert "fixed.run_quantized(BIST_INPUTS)" in generator
     assert "assign irq = {bist_done, overrun, done};" in rtl
     assert "PASS: 8-vector N2S built-in functional self-test" in testbench
     assert "user_irq[2]" in testbench
