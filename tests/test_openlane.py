@@ -249,7 +249,21 @@ def test_inspect_openlane_results_inventories_final_views_and_reports(tmp_path):
     (final_dir / "odb" / "n2s_sky130_top.odb").write_bytes(b"ODB")
     (final_dir / "sdc" / "n2s_sky130_top.sdc").write_text("create_clock\n", encoding="utf-8")
     (final_dir / "metrics.json").write_text(
-        json.dumps({"design__instance__area": 1234.5, "timing__setup__ws": -0.2}),
+        json.dumps({
+            "design__instance__area": 1234.5,
+            "timing__setup__ws": -0.2,
+            "route__drc_errors": 0,
+            "magic__drc_error__count": 0,
+            "klayout__drc_error__count": 0,
+            "design__lvs_error__count": 0,
+            "antenna__violating__nets": 2,
+            "timing__setup_vio__count": 1,
+            "timing__hold_vio__count": 0,
+            "design__max_fanout_violation__count": 4,
+            "design__max_slew_violation__count": 3,
+            "design__max_cap_violation__count": 0,
+            "design__power_grid_violation__count": 0,
+        }),
         encoding="utf-8",
     )
     (final_dir / "metrics.csv").write_text("metric,value\n", encoding="utf-8")
@@ -278,6 +292,16 @@ def test_inspect_openlane_results_inventories_final_views_and_reports(tmp_path):
     assert len(report["reports"]["timing"]) == 1
     assert "65-openroad-stapostpnr" in report["reports"]["timing"][0]
     assert report["verification"]["drc"] == "report_found_review_required"
+    assert report["automated_checks"]["routing_drc"] == "clear"
+    assert report["automated_checks"]["magic_drc"] == "clear"
+    assert report["automated_checks"]["klayout_drc"] == "clear"
+    assert report["automated_checks"]["lvs"] == "clear"
+    assert report["automated_checks"]["antenna"] == "violations"
+    assert report["automated_checks"]["setup_timing"] == "violations"
+    assert report["automated_checks"]["max_fanout"] == "violations"
+    assert report["automated_checks_clear"] is False
+    assert "antenna:2" in report["signoff_blockers"]
+    assert "setup_timing:1" in report["signoff_blockers"]
     assert report["signoff_verified"] is False
     assert report["ready_for_physical_review"] is True
 
@@ -288,6 +312,8 @@ def test_inspect_openlane_results_reports_when_design_directory_is_missing(tmp_p
     assert report["run_directory_found"] is False
     assert report["final_directory_found"] is False
     assert report["signoff_verified"] is False
+    assert report["automated_checks_clear"] is False
+    assert "no_run_or_final_metrics" in report["signoff_blockers"]
 
 
 def test_inspect_openlane_results_reports_when_existing_design_has_no_run(tmp_path):
@@ -298,3 +324,5 @@ def test_inspect_openlane_results_reports_when_existing_design_has_no_run(tmp_pa
     assert report["run_directory_found"] is False
     assert report["final_directory_found"] is False
     assert report["signoff_verified"] is False
+    assert report["automated_checks_clear"] is False
+    assert "no_run_or_final_metrics" in report["signoff_blockers"]

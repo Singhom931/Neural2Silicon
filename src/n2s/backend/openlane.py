@@ -235,6 +235,9 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
             "gds_generated": False,
             "def_generated": False,
             "metrics_available": False,
+            "automated_checks": {},
+            "automated_checks_clear": False,
+            "signoff_blockers": ["no_run_or_final_metrics"],
             "reports": {"timing": [], "drc": [], "lvs": [], "antenna": []},
             "verification": {
                 "drc": "not_found",
@@ -265,6 +268,9 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
             "gds_generated": False,
             "def_generated": False,
             "metrics_available": False,
+            "automated_checks": {},
+            "automated_checks_clear": False,
+            "signoff_blockers": ["no_run_or_final_metrics"],
             "reports": {"timing": [], "drc": [], "lvs": [], "antenna": []},
             "verification": {"drc": "not_found", "lvs": "not_found", "antenna": "not_found", "timing": "not_found", "signoff_verified": False},
             "signoff_verified": False,
@@ -301,6 +307,34 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
 
     # OpenLane 2 stores reports in numbered step directories; some flows also
     # create a top-level reports/ tree. Search the complete run directory.
+    automated_check_metrics = {
+        "routing_drc": "route__drc_errors",
+        "magic_drc": "magic__drc_error__count",
+        "klayout_drc": "klayout__drc_error__count",
+        "lvs": "design__lvs_error__count",
+        "antenna": "antenna__violating__nets",
+        "setup_timing": "timing__setup_vio__count",
+        "hold_timing": "timing__hold_vio__count",
+        "max_fanout": "design__max_fanout_violation__count",
+        "max_slew": "design__max_slew_violation__count",
+        "max_capacitance": "design__max_cap_violation__count",
+        "power_grid": "design__power_grid_violation__count",
+    }
+    automated_checks: dict[str, str] = {}
+    signoff_blockers: list[str] = []
+    for check_name, metric_name in automated_check_metrics.items():
+        value = metrics.get(metric_name)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            automated_checks[check_name] = "clear" if value == 0 else "violations"
+            if value != 0:
+                signoff_blockers.append(f"{check_name}:{value}")
+        else:
+            automated_checks[check_name] = "not_available"
+            signoff_blockers.append(f"{check_name}:metric_not_available")
+    automated_checks_clear = bool(automated_checks) and all(
+        status == "clear" for status in automated_checks.values()
+    )
+
     report_files = collect(
         selected,
         lambda p: p.suffix.lower()
@@ -342,6 +376,9 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
         "resolved_config": str((selected / "resolved.json").resolve()) if (selected / "resolved.json").is_file() else None,
         "stage_directories_seen": names, "stage_summary": stages,
         "reports": reports,
+        "automated_checks": automated_checks,
+        "automated_checks_clear": automated_checks_clear,
+        "signoff_blockers": signoff_blockers,
         "logs": {
             "error": collect(selected, lambda p: p.name.lower() in {"error.log", "errors.log"}),
             "warning": collect(selected, lambda p: p.name.lower() in {"warning.log", "warnings.log"}),
@@ -353,9 +390,10 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
         "signoff_verified": False,
         "ready_for_physical_review": bool(final_dir.is_dir() and (gds or defs) and metrics_json.is_file()),
         "notes": [
-            "Report presence does not establish a clean result; inspect report contents.",
+            "Automated checks are classified as clear, violations, or not_available; missing metrics remain blockers.",
+            "Clear metric counts do not replace review of detailed reports, constraints, all corners, and extracted views.",
             "A final GDS is a generated layout view, not tapeout or signoff certification.",
-            "This inventory does not independently rerun DRC, LVS, antenna checks or multi-corner timing.",
+            "Manual foundry signoff and full design review remain outside this inventory.",
         ],
     }
 
