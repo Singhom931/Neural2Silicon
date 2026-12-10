@@ -642,8 +642,10 @@ def validate_fixed_point(
                 "max_absolute_error": float(np.max(absolute_error)),
                 "mean_absolute_error": float(np.mean(absolute_error)),
                 "rmse": rmse,
-                "relative_rmse": float(rmse / reference_rms) if reference_rms else (
-                    0.0 if rmse == 0.0 else float("inf")
+                "relative_rmse": (
+                    float(rmse / reference_rms)
+                    if reference_rms
+                    else (0.0 if rmse == 0.0 else None)
                 ),
                 "mean_signed_error": float(np.mean(error)),
                 "cosine_similarity": cosine_similarity,
