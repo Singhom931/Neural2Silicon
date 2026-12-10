@@ -4,7 +4,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from n2s.cli import _demo, _fixedpoint_ir, _quantize_ir, _verilog_ir
+from n2s.cli import _analog_spice, _demo, _fixedpoint_ir, _quantize_ir, _verilog_ir
 from n2s.export import export_json
 from n2s.frontend.pytorch import from_pytorch
 
@@ -78,3 +78,25 @@ def test_fixedpoint_ir_cli_writes_per_layer_validation_report(tmp_path):
     assert validation["samples"] == 128
     assert validation["layers"][0]["op_type"] == "Input"
     assert validation["layers"][-1]["op_type"] == "Linear"
+
+
+
+def test_analog_spice_cli_writes_deck_and_mapping_report(tmp_path):
+    model = nn.Sequential(nn.Linear(3, 4), nn.ReLU(), nn.Linear(4, 2)).eval()
+    graph = from_pytorch(model, torch.randn(1, 3))
+    source = export_json(graph, tmp_path / "model.json")
+    input_path = tmp_path / "input.npy"
+    np.save(input_path, np.array([0.25, -0.5, 0.75], dtype=np.float32))
+    output = tmp_path / "analog"
+
+    assert _analog_spice(
+        str(source), str(input_path), str(output),
+        1e-6, 1e-4, 0.1, False,
+    ) == 0
+    assert (output / "analog_model.cir").exists()
+    report = json.loads(
+        (output / "analog_report.json").read_text(encoding="utf-8")
+    )
+    assert report["backend"] == "ideal_differential_conductance_crossbar"
+    assert report["simulation_performed"] is False
+    assert len(report["layers"]) == 3

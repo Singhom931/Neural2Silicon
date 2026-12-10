@@ -317,6 +317,7 @@ def main() -> None:
     analog_parser.add_argument("--g-min", type=float, default=1e-6, help="minimum conductance in siemens")
     analog_parser.add_argument("--g-max", type=float, default=1e-4, help="maximum conductance in siemens")
     analog_parser.add_argument("--v-ref", type=float, default=0.1, help="input voltage scale in volts")
+    analog_parser.add_argument("--output", default="output/analog", help="output directory for SPICE files")
     analog_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
     args = parser.parse_args()
     if args.command == "demo":
