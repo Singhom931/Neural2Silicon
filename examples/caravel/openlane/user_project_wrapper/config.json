@@ -57,11 +57,6 @@
         "max_*": [
           "dir::../../spef/multicorner/n2s_caravel_user_project.max.spef"
         ]
-      },
-      "lib": {
-        "*": [
-          "dir::../../lib/n2s_caravel_user_project.lib"
-        ]
       }
     }
   },
