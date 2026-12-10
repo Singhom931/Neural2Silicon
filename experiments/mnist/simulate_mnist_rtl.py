@@ -149,7 +149,7 @@ def main() -> int:
     for line in simulation.stdout.splitlines():
         if "N2S:" not in line:
             continue
-        _, index_text, value_text = line.partition("N2S:")[2].split(":", 1)
+        index_text, value_text = line.partition("N2S:")[2].split(":", 1)
         actual_by_index[int(index_text)] = int(value_text.strip(), 16)
 
     if len(actual_by_index) != len(selected):
