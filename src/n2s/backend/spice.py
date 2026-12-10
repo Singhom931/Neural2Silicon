@@ -71,16 +71,19 @@ def generate_spice(
     graph: ModelGraph,
     input_data: np.ndarray,
     *,
-    g_min: float = 1e-6,
-    g_max: float = 1e-4,
+    g_min: float | None = None,
+    g_max: float | None = None,
     v_ref: float = 0.1,
+    device_calibration: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Generate an ideal end-to-end SPICE deck for a sequential dense graph.
 
     One real-valued input sample is encoded as input voltage V_ref*x. Each
     Linear layer is implemented as a differential resistive crossbar with an
     ideal virtual-ground summing node, bias current injection, and a behavioral
-    transimpedance source. ReLU uses an ideal behavioral source.
+    transimpedance source. ReLU uses an ideal behavioral source. When
+    device_calibration is supplied, conductance cells are emitted as instances
+    of the calibrated compact subcircuit rather than ideal resistors.
     """
     validate_graph(graph)
     if len(graph.inputs) != 1 or len(graph.outputs) != 1:
@@ -95,6 +98,24 @@ def generate_spice(
         raise NotImplementedError("SPICE deck generation supports a single sample.")
     if not math.isfinite(v_ref) or v_ref <= 0:
         raise ValueError("v_ref must be finite and positive.")
+    device_spec: dict[str, Any] | None = None
+    calibration_conductances: list[float] = []
+    calibration_parameters: list[float] = []
+    if device_calibration is not None:
+        device_spec, calibration_conductances, calibration_parameters = (
+            _validate_device_calibration(device_calibration)
+        )
+        if g_min is None:
+            g_min = calibration_conductances[0]
+        if g_max is None:
+            g_max = calibration_conductances[-1]
+        if g_min < calibration_conductances[0] or g_max > calibration_conductances[-1]:
+            raise ValueError("Requested conductance range exceeds measured device calibration.")
+    else:
+        if g_min is None:
+            g_min = 1e-6
+        if g_max is None:
+            g_max = 1e-4
     if not math.isfinite(g_min) or not math.isfinite(g_max) or g_min <= 0 or g_max <= g_min:
         raise ValueError("Conductances must satisfy 0 < g_min < g_max.")
 
@@ -115,14 +136,20 @@ def generate_spice(
         graph_input_name: [f"n2s_input_{index}" for index in range(samples.shape[1])]
     }
     lines = [
-        "* Neural2Silicon ideal differential-conductance crossbar.",
-        "* Architecture-level SPICE deck; not a foundry PDK/device model.",
+        "* Neural2Silicon differential-conductance crossbar.",
+        (
+            "* Cells instantiated from an externally calibrated compact device model."
+            if device_spec is not None
+            else "* Architecture-level ideal-resistor reference; not a foundry device model."
+        ),
         "* Positive and negative conductance arrays encode signed weights.",
         "* Summing nodes are ideal virtual grounds; B sources implement ideal TIAs/ReLU.",
         ".option numdgt=12",
         ".temp 27",
         "",
     ]
+    if device_spec is not None:
+        lines.insert(4, _model_include(device_spec["model_file"], device_spec["library_section"]))
     for index, value in enumerate(samples[0]):
         node_name = tensor_nodes[graph_input_name][index]
         lines.append(f"V_N2S_INPUT_{index} {node_name} 0 DC {_number(v_ref * value)}")
@@ -183,17 +210,45 @@ def generate_spice(
                         g_max=g_max,
                         max_abs_weight=max_abs_weight,
                     )
-                    positive_resistance = 1.0 / g_positive
-                    negative_resistance = 1.0 / g_negative
                     input_node = input_nodes[input_index]
-                    lines.append(
-                        f"R_N2S_L{layer_index}_N{output_index}_I{input_index}_P "
-                        f"{input_node} {sum_positive} {_number(positive_resistance)}"
-                    )
-                    lines.append(
-                        f"R_N2S_L{layer_index}_N{output_index}_I{input_index}_N "
-                        f"{input_node} {sum_negative} {_number(negative_resistance)}"
-                    )
+                    if device_spec is None:
+                        positive_resistance = 1.0 / g_positive
+                        negative_resistance = 1.0 / g_negative
+                        lines.append(
+                            f"R_N2S_L{layer_index}_N{output_index}_I{input_index}_P "
+                            f"{input_node} {sum_positive} {_number(positive_resistance)}"
+                        )
+                        lines.append(
+                            f"R_N2S_L{layer_index}_N{output_index}_I{input_index}_N "
+                            f"{input_node} {sum_negative} {_number(negative_resistance)}"
+                        )
+                    else:
+                        for polarity, target_g, sum_node in (
+                            ("P", g_positive, sum_positive),
+                            ("N", g_negative, sum_negative),
+                        ):
+                            device_value = float(
+                                np.interp(
+                                    target_g,
+                                    calibration_conductances,
+                                    calibration_parameters,
+                                )
+                            )
+                            instance = (
+                                f"X_N2S_L{layer_index}_N{output_index}_I{input_index}_{polarity}"
+                            )
+                            pins = [input_node, sum_node, *device_spec["tie_nodes"]]
+                            parameters = [
+                                f"{key}={_number(float(value))}"
+                                for key, value in sorted(device_spec["fixed_parameters"].items())
+                            ]
+                            parameters.append(
+                                f"{device_spec['parameter']}={_number(device_value)}"
+                            )
+                            lines.append(
+                                f"{instance} {' '.join(pins)} {device_spec['subcircuit']} "
+                                f"{' '.join(parameters)}"
+                            )
 
                 bias_current = float(v_ref * conductance_scale * bias[output_index])
                 if bias_current > 0:
@@ -228,6 +283,7 @@ def generate_spice(
                     "transimpedance_resistance_ohm": float(tia_resistance),
                     "bias_current_source_count": int(np.count_nonzero(bias)),
                     "weight_count": int(weights.size),
+                    "device_cell_count": int(weights.size * 2) if device_spec is not None else None,
                 }
             )
 
@@ -307,7 +363,26 @@ def generate_spice(
         "schema": "n2s.analog-crossbar-report/v1",
         "model": graph.name,
         "framework": graph.framework,
-        "backend": "ideal_differential_conductance_crossbar",
+        "backend": (
+            "pdk_calibrated_device_crossbar"
+            if device_spec is not None
+            else "ideal_differential_conductance_crossbar"
+        ),
+        "device_calibration": (
+            {
+                "model_file": device_spec["model_file"],
+                "subcircuit": device_spec["subcircuit"],
+                "parameter": device_spec["parameter"],
+                "fixed_parameters": device_spec["fixed_parameters"],
+                "tie_nodes": device_spec["tie_nodes"],
+                "library_section": device_spec["library_section"],
+                "calibration_report": device_calibration.get("report"),
+                "conductance_min_siemens": calibration_conductances[0],
+                "conductance_max_siemens": calibration_conductances[-1],
+            }
+            if device_spec is not None
+            else None
+        ),
         "input": samples[0].tolist(),
         "input_reference_voltage": float(v_ref),
         "input_voltage_vector": (samples[0] * v_ref).tolist(),
@@ -318,13 +393,23 @@ def generate_spice(
         "g_max_siemens": float(g_max),
         "layers": layer_reports,
         "simulation_performed": False,
-        "limitations": [
-            "Ideal resistor/conductance model; no foundry device, variability, parasitic, noise, thermal or endurance model.",
-            "Ideal virtual-ground summing nodes and behavioral transimpedance sources are architectural abstractions.",
-            "ReLU uses an ideal behavioral max source, not a transistor-level activation circuit.",
-            "This is a one-sample operating-point deck, not a transient, corner, Monte Carlo or tapeout signoff flow.",
-            "A suitable PDK and calibrated compact device models are required for meaningful silicon predictions.",
-        ],
+        "limitations": (
+            [
+                "The conductance cells use the supplied compact subcircuit at one read voltage and one process corner.",
+                "Ideal virtual-ground summing nodes and behavioral transimpedance sources remain architectural abstractions.",
+                "ReLU uses an ideal behavioral max source, not a transistor-level activation circuit.",
+                "This is a one-sample operating-point deck, not a transient, corner, Monte Carlo or tapeout signoff flow.",
+                "Extracted interconnect parasitics and device mismatch are not included unless represented in the supplied model.",
+            ]
+            if device_spec is not None
+            else [
+                "Ideal resistor/conductance model; no foundry device, variability, parasitic, noise, thermal or endurance model.",
+                "Ideal virtual-ground summing nodes and behavioral transimpedance sources are architectural abstractions.",
+                "ReLU uses an ideal behavioral max source, not a transistor-level activation circuit.",
+                "This is a one-sample operating-point deck, not a transient, corner, Monte Carlo or tapeout signoff flow.",
+                "A suitable PDK and calibrated compact device models are required for meaningful silicon predictions.",
+            ]
+        ),
     }
     return "\n".join(lines), report
 
@@ -389,3 +474,227 @@ def run_ngspice(
             f"ngspice returned exit code {completed.returncode}. See {log_path}.\n{tail}"
         )
     return report
+
+
+def _spice_identifier(value: str, name: str) -> str:
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", value):
+        raise ValueError(f"{name} must be a valid SPICE identifier.")
+    return value
+
+
+def _spice_quote(path: str | Path) -> str:
+    return '"' + str(Path(path).expanduser().resolve()).replace('"', r'\"') + '"'
+
+
+def _model_include(model_file: str | Path, library_section: str | None) -> str:
+    quoted = _spice_quote(model_file)
+    if library_section:
+        section = _spice_identifier(library_section, "library_section")
+        return f".lib {quoted} {section}"
+    return f".include {quoted}"
+
+
+def calibrate_conductance_device(
+    model_file: str | Path,
+    output_dir: str | Path,
+    *,
+    subcircuit: str,
+    parameter: str,
+    parameter_values: list[float],
+    read_voltage: float = 0.1,
+    tie_nodes: list[str] | None = None,
+    fixed_parameters: dict[str, float] | None = None,
+    library_section: str | None = None,
+) -> dict[str, Any]:
+    """Measure a two-terminal device subcircuit's conductance versus one parameter.
+
+    The external subcircuit must expose its two measurement terminals first,
+    followed by any extra pins listed in tie_nodes. The swept parameter must
+    alter its effective DC conductance.
+    """
+    executable = shutil.which("ngspice")
+    if executable is None:
+        raise RuntimeError("ngspice was not found. Install ngspice to calibrate an analog device.")
+
+    model = Path(model_file).expanduser().resolve()
+    if not model.is_file():
+        raise FileNotFoundError(f"SPICE device model file does not exist: {model}")
+    subckt = _spice_identifier(subcircuit, "subcircuit")
+    swept_parameter = _spice_identifier(parameter, "parameter")
+    if len(parameter_values) < 2:
+        raise ValueError("At least two parameter_values are required for conductance calibration.")
+    values = [float(value) for value in parameter_values]
+    if not all(math.isfinite(value) for value in values) or len(set(values)) != len(values):
+        raise ValueError("parameter_values must be finite and unique.")
+    if not math.isfinite(read_voltage) or read_voltage <= 0:
+        raise ValueError("read_voltage must be finite and positive.")
+
+    extra_nodes = list(tie_nodes or [])
+    for node in extra_nodes:
+        if not re.fullmatch(r"[A-Za-z0-9_.$-]+", str(node)):
+            raise ValueError(f"Invalid SPICE tie node: {node!r}")
+    fixed = dict(fixed_parameters or {})
+    for key, value in fixed.items():
+        _spice_identifier(str(key), "fixed parameter")
+        if str(key).lower() == swept_parameter.lower():
+            raise ValueError("The swept parameter cannot also be a fixed parameter.")
+        if not math.isfinite(float(value)):
+            raise ValueError(f"Fixed parameter {key!r} must be finite.")
+    if library_section is not None:
+        _spice_identifier(library_section, "library_section")
+
+    destination = Path(output_dir).expanduser().resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    deck_path = destination / "device_calibration.cir"
+    log_path = destination / "device_calibration.log"
+    lines = [
+        "* Neural2Silicon measured device conductance calibration.",
+        "* One DC operating-point branch per swept parameter value.",
+        _model_include(model, library_section),
+        ".option numdgt=12",
+        ".temp 27",
+        "",
+    ]
+    voltage_sources: list[str] = []
+    for index, value in enumerate(values):
+        positive_node = f"n2s_cal_{index}"
+        source_name = f"VREAD{index}"
+        voltage_sources.append(source_name)
+        lines.append(f"{source_name} {positive_node} 0 DC {_number(read_voltage)}")
+        pins = [positive_node, "0", *extra_nodes]
+        parameters = [f"{key}={_number(float(fixed[key]))}" for key in sorted(fixed)]
+        parameters.append(f"{swept_parameter}={_number(value)}")
+        lines.append(
+            f"XN2S_CAL_{index} {' '.join(pins)} {subckt} {' '.join(parameters)}"
+        )
+    lines.extend(["", ".control", "set noaskquit", "op"])
+    lines.extend(f"print i({name})" for name in voltage_sources)
+    lines.extend(["quit", ".endc", ".end", ""])
+    deck_path.write_text("\n".join(lines), encoding="utf-8")
+
+    completed = subprocess.run(
+        [executable, "-b", str(deck_path)],
+        cwd=destination,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    console = completed.stdout + ("\nSTDERR:\n" + completed.stderr if completed.stderr else "")
+    log_path.write_text(console, encoding="utf-8")
+    if completed.returncode != 0:
+        raise RuntimeError(
+            f"ngspice device calibration failed (exit {completed.returncode}). "
+            f"See {log_path}.\n{console[-6000:]}"
+        )
+
+    points: list[dict[str, float]] = []
+    for value, source_name in zip(values, voltage_sources):
+        match = re.search(
+            rf"(?im)^\s*i\(\s*{re.escape(source_name)}\s*\)\s*=\s*"
+            rf"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
+            console,
+        )
+        if match is None:
+            raise RuntimeError(
+                f"Could not parse ngspice current for {source_name}. "
+                f"See {log_path}.\n{console[-6000:]}"
+            )
+        current = abs(float(match.group(1)))
+        conductance = current / abs(float(read_voltage))
+        if not math.isfinite(conductance) or conductance <= 0:
+            raise ValueError(f"Device model produced invalid conductance at {swept_parameter}={value}.")
+        points.append(
+            {
+                "parameter_value": float(value),
+                "current_ampere": float(current),
+                "conductance_siemens": float(conductance),
+            }
+        )
+
+    points.sort(key=lambda point: point["conductance_siemens"])
+    conductances = [point["conductance_siemens"] for point in points]
+    if any(right <= left for left, right in zip(conductances, conductances[1:])):
+        raise ValueError("Device calibration must produce distinct conductance values.")
+
+    report = {
+        "schema": "n2s.analog-device-calibration/v1",
+        "tool": "ngspice",
+        "model_file": str(model),
+        "subcircuit": subckt,
+        "parameter": swept_parameter,
+        "fixed_parameters": {str(key): float(value) for key, value in sorted(fixed.items())},
+        "tie_nodes": extra_nodes,
+        "library_section": library_section,
+        "temperature_c": 27.0,
+        "read_voltage_v": float(read_voltage),
+        "parameter_values_tested": values,
+        "conductance_min_siemens": float(conductances[0]),
+        "conductance_max_siemens": float(conductances[-1]),
+        "conductance_points": points,
+        "model_include": _model_include(model, library_section),
+        "calibration_deck": str(deck_path),
+        "log": str(log_path),
+        "simulation_performed": True,
+        "limitations": [
+            "Calibration applies only to the supplied compact subcircuit, selected library corner and 27 C.",
+            "Conductance is measured at the selected read voltage; nonlinear devices may be voltage-dependent.",
+            "This DC sweep does not characterize variability, endurance, noise, programming or interconnect parasitics.",
+            "The subcircuit's first two pins must be crossbar terminals; extra pins are tied as listed.",
+        ],
+    }
+    report_path = destination / "device_calibration.json"
+    report["report"] = str(report_path)
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def _validate_device_calibration(
+    calibration: dict[str, Any],
+) -> tuple[dict[str, Any], list[float], list[float]]:
+    if calibration.get("schema") != "n2s.analog-device-calibration/v1":
+        raise ValueError("Unsupported analog device calibration schema.")
+    model_file = Path(str(calibration.get("model_file", ""))).expanduser().resolve()
+    if not model_file.is_file():
+        raise FileNotFoundError(f"Calibrated device model file does not exist: {model_file}")
+    subckt = _spice_identifier(str(calibration.get("subcircuit", "")), "subcircuit")
+    parameter = _spice_identifier(str(calibration.get("parameter", "")), "parameter")
+    points = calibration.get("conductance_points")
+    if not isinstance(points, list) or len(points) < 2:
+        raise ValueError("Device calibration must contain at least two conductance_points.")
+    ordered = sorted(
+        (float(point["conductance_siemens"]), float(point["parameter_value"]))
+        for point in points
+    )
+    conductances = [item[0] for item in ordered]
+    parameters = [item[1] for item in ordered]
+    if not all(math.isfinite(value) and value > 0 for value in conductances):
+        raise ValueError("Calibrated conductances must be finite and positive.")
+    if not all(math.isfinite(value) for value in parameters):
+        raise ValueError("Calibrated parameter values must be finite.")
+    if any(right <= left for left, right in zip(conductances, conductances[1:])):
+        raise ValueError("Calibrated conductances must be distinct.")
+    tie_nodes = calibration.get("tie_nodes", [])
+    if not isinstance(tie_nodes, list) or any(
+        not re.fullmatch(r"[A-Za-z0-9_.$-]+", str(node)) for node in tie_nodes
+    ):
+        raise ValueError("Calibrated tie_nodes are invalid.")
+    fixed = calibration.get("fixed_parameters", {})
+    if not isinstance(fixed, dict):
+        raise ValueError("Calibrated fixed_parameters must be an object.")
+    for key, value in fixed.items():
+        _spice_identifier(str(key), "fixed parameter")
+        if not math.isfinite(float(value)):
+            raise ValueError(f"Calibrated fixed parameter {key!r} must be finite.")
+    library_section = calibration.get("library_section")
+    if library_section is not None:
+        _spice_identifier(str(library_section), "library_section")
+    normalized = {
+        "model_file": str(model_file),
+        "subcircuit": subckt,
+        "parameter": parameter,
+        "fixed_parameters": fixed,
+        "tie_nodes": tie_nodes,
+        "library_section": library_section,
+    }
+    return normalized, conductances, parameters
+

@@ -2,7 +2,7 @@
 
 An experimental compiler for translating trained neural networks into hardware-oriented representations. The current foundation includes model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization, calibrated fixed-point inference, constant-specialized SystemVerilog generation and an initial SKY130 physical-design handoff.
 
-**Current status:** N2S can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator with per-layer accuracy diagnostics, emit constant-specialized SystemVerilog for supported sequential dense networks, simulate the RTL with Icarus Verilog, and synthesize a technology-independent generic netlist with Yosys. It can prepare a clocked SKY130A/OpenLane 2 design directory and generate an initial ideal differential-conductance SPICE model. The OpenLane physical-design flow has not yet been verified through a complete layout, and the analog backend is not yet PDK-calibrated. No fabricated-silicon result is claimed.
+**Current status:** N2S can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator with per-layer accuracy diagnostics, emit constant-specialized SystemVerilog for supported sequential dense networks, simulate the RTL with Icarus Verilog, and synthesize a technology-independent generic netlist with Yosys. It can prepare a clocked SKY130A/OpenLane 2 design directory and generate an initial ideal differential-conductance SPICE model. The OpenLane physical-design flow has not yet been verified through a complete layout. The analog backend can now measure supplied compact-device subcircuits and map their conductance curves, but no SKY130 compact-model sweep has yet been completed for this project; the TIA and ReLU remain ideal behavioral abstractions. No fabricated-silicon result is claimed.
 
 ## Goals
 
@@ -68,9 +68,42 @@ Generate an ideal differential-conductance SPICE deck for one input sample:
 
     n2s analog-spice output/demo/model.json input.npy --output output/analog
 
-Run the generated deck with ngspice (optional):
+Calibrate an external compact resistor/device subcircuit using a DC parameter sweep:
 
-    n2s analog-spice output/demo/model.json input.npy --output output/analog --simulate
+    n2s calibrate-analog-device path/to/device-models.spice \
+      --subcircuit DEVICE_SUBCKT --parameter geometry_parameter \
+      --parameter-values VALUE_1 VALUE_2 VALUE_3 VALUE_4 \
+      --read-voltage 0.1 --tie-node 0 --fixed-param width=0.35 \
+      --library-section tt --output output/analog/device-calibration
+
+Generate a conductance crossbar using the measured device curve and simulate it:
+
+    n2s analog-spice output/demo/model.json input.npy \
+      --device-calibration output/analog/device-calibration/device_calibration.json \
+      --output output/analog/pdk-device --simulate
+
+The calibration command expects the device subcircuit's first two pins to be its
+crossbar terminals; list any additional pins with repeated `--tie-node` options.
+The parameter sweep must be strictly monotonic in measured conductance. Use only
+geometry values permitted by the exact compact model and PDK version in use.
+
+For the SKY130 open PDK, the documented generic P+ poly precision-resistor model
+is `sky130_fd_pr__res_high_po`; its model subcircuit exposes terminals `r0`,
+`r1` and body `b`, with `w` and `l` parameters. A representative calibration
+command is:
+
+    n2s calibrate-analog-device /path/to/sky130.lib.spice \
+      --subcircuit sky130_fd_pr__res_high_po --parameter l \
+      --parameter-values 5 10 20 40 --read-voltage 0.1 \
+      --tie-node 0 --fixed-param w=0.35 --library-section tt \
+      --output output/analog/sky130-resistor
+
+This is a static precision-resistor encoding of fixed weights, not an RRAM or
+nonvolatile programmable synapse. The PDK documents a 0–5 V valid model range
+and up to 500 µA/µm width (preferred use at or below 100 µA/µm); choose geometry
+and read voltage for the specific model revision and verify current density.
+See the [official SKY130 device details](https://github.com/google/skywater-pdk/blob/main/docs/rules/device-details.rst)
+and the [P+ poly SPICE subcircuit](https://github.com/google/skywater-pdk-libs-sky130_fd_pr/blob/main/cells/res_high_po/sky130_fd_pr__res_high_po.model.spice).
 
 Run the SKY130A OpenLane 2 Classic flow (requires OpenLane and a compatible PDK):
 
@@ -122,7 +155,7 @@ The fixed-point simulator and RTL use signed INT8 weights and activations, INT32
 
 The SystemVerilog backend emits canonical signed-digit (CSD) shift/add networks for trained INT8 weight constants, signed accumulator chains, combinational activation logic and Q31 requantization without weight ROM/RAM inference. RTL generation is validated by Icarus simulation against the fixed-point reference. Yosys synthesis produces technology-independent generic cells; generic cell counts are not a foundry-specific area estimate. The requantization multiplier datapath uses a 64-bit signed product.
 
-The initial analog backend translates supported sequential dense graphs into an ideal differential-conductance crossbar. Signed weights are represented by paired conductances, bias terms by current sources, ReLU by ideal behavioral sources and linear-layer outputs by ideal virtual-ground/transimpedance abstractions. The SPICE generator can be used without ngspice; `--simulate` runs the generated operating-point deck when ngspice is installed. This is an architectural model, not a PDK-calibrated device simulation.
+The analog backend supports both an ideal differential-conductance reference crossbar and an externally calibrated device-subcircuit mode. Use `n2s calibrate-analog-device` to sweep a compact SPICE subcircuit parameter at a selected DC read voltage, measure current, and persist the conductance-versus-parameter table. Pass the resulting `device_calibration.json` to `n2s analog-spice --device-calibration` to emit calibrated device instances for the positive/negative conductance cells. An example SKY130 use is the P+ poly resistor subcircuit from the selected SKY130 model library; the model file, section/corner, geometry sweep and pin ties must match the installed PDK revision. These are static resistor cells, not nonvolatile programmable memory. The crossbar summing nodes, transimpedance stage and ReLU remain ideal behavioral abstractions; the device calibration does not yet make the complete analog network transistor-level or signoff-ready.
 
 The SKY130/OpenLane package is a physical-design starting point, not a completed ASIC. No standard-cell mapping, placed/routed layout, timing closure, DRC/LVS clean result, GDSII, or fabricated-silicon result is claimed until the actual OpenLane run and reports have been reviewed.
 
@@ -151,7 +184,8 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 - [ ] OpenLane floorplan, placement, clock-tree synthesis and routing
 - [ ] Timing/DRC/LVS/antenna report review and GDSII inspection
 - [x] Initial ideal differential-conductance mapping and SPICE deck generation
-- [ ] PDK-calibrated analog devices, parasitics and transistor-level characterization
+- [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
+- [ ] Transistor-level TIA/ReLU, extracted parasitics, variability and corner characterization
 
 ## Continuous integration
 

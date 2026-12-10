@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 import torch
 from torch import nn
 
@@ -122,3 +123,53 @@ def test_inspect_openlane_cli_writes_json_report(tmp_path):
     assert report["run_tag"] == "RUN_CLI"
     assert report["gds_generated"] is True
     assert report["signoff_verified"] is False
+
+
+
+def test_calibrate_analog_device_cli_parses_fixed_instance_parameters(tmp_path, monkeypatch, capsys):
+    from n2s.cli import _calibrate_analog_device
+
+    observed = {}
+
+    def fake_calibrate(model_file, output_dir, **kwargs):
+        observed["model_file"] = model_file
+        observed["output_dir"] = output_dir
+        observed.update(kwargs)
+        return {"schema": "n2s.analog-device-calibration/v1", "simulation_performed": True}
+
+    monkeypatch.setattr(
+        "n2s.backend.spice.calibrate_conductance_device", fake_calibrate
+    )
+    result = _calibrate_analog_device(
+        "device.spice",
+        str(tmp_path / "calibration"),
+        "test_device",
+        "length",
+        [5.0, 10.0, 20.0],
+        0.1,
+        ["0"],
+        ["width=0.35", "temp=27"],
+        "tt",
+    )
+    assert result == 0
+    assert observed["fixed_parameters"] == {"width": 0.35, "temp": 27.0}
+    assert observed["subcircuit"] == "test_device"
+    assert observed["parameter_values"] == [5.0, 10.0, 20.0]
+    assert "analog-device-calibration/v1" in capsys.readouterr().out
+
+
+def test_calibrate_analog_device_cli_rejects_malformed_fixed_parameter(tmp_path):
+    from n2s.cli import _calibrate_analog_device
+
+    with pytest.raises(ValueError, match="key=value"):
+        _calibrate_analog_device(
+            "device.spice",
+            str(tmp_path),
+            "test_device",
+            "length",
+            [5.0, 10.0],
+            0.1,
+            [],
+            ["not-an-assignment"],
+            None,
+        )

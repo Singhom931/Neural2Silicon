@@ -220,15 +220,21 @@ def _analog_spice(
     model_path: str,
     input_path: str,
     output_dir: str,
-    g_min: float,
-    g_max: float,
+    g_min: float | None,
+    g_max: float | None,
     v_ref: float,
     simulate: bool,
+    device_calibration_path: str | None = None,
 ) -> int:
     from n2s.backend.spice import generate_spice, run_ngspice
     from n2s.export import load_json
 
     graph = load_json(model_path)
+    device_calibration = None
+    if device_calibration_path:
+        device_calibration = json.loads(
+            Path(device_calibration_path).expanduser().read_text(encoding="utf-8")
+        )
     loaded = np.load(input_path, allow_pickle=False)
     if isinstance(loaded, np.lib.npyio.NpzFile):
         try:
@@ -243,7 +249,8 @@ def _analog_spice(
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     deck, report = generate_spice(
-        graph, sample, g_min=g_min, g_max=g_max, v_ref=v_ref
+        graph, sample, g_min=g_min, g_max=g_max, v_ref=v_ref,
+        device_calibration=device_calibration,
     )
     deck_path = destination / "analog_model.cir"
     deck_path.write_text(deck, encoding="utf-8")
@@ -289,6 +296,47 @@ def _analog_spice(
         print("SPICE deck generated. Use --simulate to run ngspice.")
     return 0
 
+
+
+def _calibrate_analog_device(
+    model_file: str,
+    output_dir: str,
+    subcircuit: str,
+    parameter: str,
+    parameter_values: list[float],
+    read_voltage: float,
+    tie_nodes: list[str],
+    fixed_param_specs: list[str],
+    library_section: str | None,
+) -> int:
+    from n2s.backend.spice import calibrate_conductance_device
+
+    fixed_parameters: dict[str, float] = {}
+    for assignment in fixed_param_specs:
+        if "=" not in assignment:
+            raise ValueError(f"Fixed parameter must use key=value syntax: {assignment!r}")
+        key, raw_value = assignment.split("=", 1)
+        key = key.strip()
+        if not key or key in fixed_parameters:
+            raise ValueError(f"Fixed parameter name is empty or duplicated: {key!r}")
+        try:
+            fixed_parameters[key] = float(raw_value)
+        except ValueError as exc:
+            raise ValueError(f"Fixed parameter value must be numeric: {assignment!r}") from exc
+
+    report = calibrate_conductance_device(
+        model_file,
+        output_dir,
+        subcircuit=subcircuit,
+        parameter=parameter,
+        parameter_values=parameter_values,
+        read_voltage=read_voltage,
+        tie_nodes=tie_nodes,
+        fixed_parameters=fixed_parameters,
+        library_section=library_section,
+    )
+    print(json.dumps(report, indent=2))
+    return 0
 
 
 def _inspect_openlane(
@@ -366,16 +414,30 @@ def main() -> None:
     inspect_parser.add_argument("design_dir", help="prepared OpenLane design directory")
     inspect_parser.add_argument("--run-dir", default=None, help="specific OpenLane run directory; defaults to latest run")
     inspect_parser.add_argument("--output", default=None, help="inspection JSON output path")
+    calibration_parser = subparsers.add_parser(
+        "calibrate-analog-device",
+        help="measure a supplied SPICE device subcircuit's conductance range with ngspice",
+    )
+    calibration_parser.add_argument("model_file", help="SPICE model/library file containing the device subcircuit")
+    calibration_parser.add_argument("--subcircuit", required=True, help="two-terminal device subcircuit name")
+    calibration_parser.add_argument("--parameter", required=True, help="geometry/model parameter to sweep")
+    calibration_parser.add_argument("--parameter-values", required=True, nargs="+", type=float)
+    calibration_parser.add_argument("--read-voltage", type=float, default=0.1)
+    calibration_parser.add_argument("--tie-node", action="append", default=[], help="extra subcircuit pin node; repeat per pin")
+    calibration_parser.add_argument("--fixed-param", action="append", default=[], help="fixed instance parameter as key=value; repeat as needed")
+    calibration_parser.add_argument("--library-section", default=None, help="optional .lib section such as tt")
+    calibration_parser.add_argument("--output", default="output/analog/device-calibration")
     analog_parser = subparsers.add_parser(
-        "analog-spice", help="generate an ideal differential-conductance SPICE crossbar deck"
+        "analog-spice", help="generate an ideal or measured-device differential-conductance SPICE crossbar deck"
     )
     analog_parser.add_argument("model", help="path to N2S model.json")
     analog_parser.add_argument("input", help="one input feature vector in .npy or .npz form")
-    analog_parser.add_argument("--g-min", type=float, default=1e-6, help="minimum conductance in siemens")
-    analog_parser.add_argument("--g-max", type=float, default=1e-4, help="maximum conductance in siemens")
+    analog_parser.add_argument("--g-min", type=float, default=None, help="minimum conductance in siemens (defaults to measured range with --device-calibration)")
+    analog_parser.add_argument("--g-max", type=float, default=None, help="maximum conductance in siemens (defaults to measured range with --device-calibration)")
     analog_parser.add_argument("--v-ref", type=float, default=0.1, help="input voltage scale in volts")
     analog_parser.add_argument("--output", default="output/analog", help="output directory for SPICE files")
     analog_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
+    analog_parser.add_argument("--device-calibration", default=None, help="device_calibration.json produced by calibrate-analog-device")
     args = parser.parse_args()
     if args.command == "demo":
         raise SystemExit(_demo(args.output, compact=args.compact))
@@ -402,11 +464,20 @@ def main() -> None:
         raise SystemExit(
             _inspect_openlane(args.design_dir, args.run_dir, args.output)
         )
+    if args.command == "calibrate-analog-device":
+        raise SystemExit(
+            _calibrate_analog_device(
+                args.model_file, args.output, args.subcircuit, args.parameter,
+                args.parameter_values, args.read_voltage, args.tie_node,
+                args.fixed_param, args.library_section,
+            )
+        )
     if args.command == "analog-spice":
         raise SystemExit(
             _analog_spice(
                 args.model, args.input, args.output,
                 args.g_min, args.g_max, args.v_ref, args.simulate,
+                args.device_calibration,
             )
         )
 
