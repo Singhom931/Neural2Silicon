@@ -256,12 +256,10 @@ def prepare_sky130_design(
         "RUN_HEURISTIC_DIODE_INSERTION": False,
         "GRT_ANTENNA_ITERS": 10,
         "GRT_ANTENNA_MARGIN": 15,
-        # OpenLane 2.3.10's DetailedRouting step does not expose DRT antenna
-        # repair iteration controls. The earlier DRT_ANTENNA_* config keys were
-        # silently ignored. Force signal detailed routing to start at met2 so
-        # long met1 segments are avoided; short cell-pin access may still use
-        # met1 and must be checked in the final antenna report.
-        "DRT_MIN_LAYER": "met2",
+        # Do not raise the detailed-router minimum layer independently of
+        # global-route guides: this produced DRT-0155 when guides contained
+        # met1 segments that TritonRoute was then forbidden to use. Keep the
+        # PDK-compatible min layer and inspect final antenna reports instead.
         # Keep clock-tree metal off the lowest signal layer where practical.
         "RT_CLOCK_MIN_LAYER": "met2",
         "pdk::sky130A": {
@@ -370,7 +368,6 @@ antenna and final-view reports.
             "cts_sink_clustering_size": 1,
             "cts_sink_clustering_max_diameter_um": 10,
             "cts_max_cap_pf": 0.008,
-            "detailed_route_min_layer": "met2",
             "pnr_sdc_max_fanout_target": 4,
             "signoff_sdc_max_fanout": 6,
             "grt_design_repair_max_wire_length_um": 250,
