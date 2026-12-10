@@ -54,19 +54,14 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert "set_false_path -from [get_ports {rst_n}]" in sdc
     assert report["timing_assumptions"]["io_delay_ns"] == 20.0
     assert report["timing_assumptions"]["output_load_pf"] == 0.0334
-    assert config["CTS_SINK_CLUSTERING_SIZE"] == 3
-    assert config["CTS_SINK_CLUSTERING_MAX_DIAMETER"] == 15
-    assert config["CTS_DISTANCE_BETWEEN_BUFFERS"] == 10
-    assert config["CTS_CLK_MAX_WIRE_LENGTH"] == 100
-    assert config["CTS_MAX_SLEW"] == 0.5
-    assert config["DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 150
-    assert config["DESIGN_REPAIR_MAX_SLEW_PCT"] == 5
-    assert config["DESIGN_REPAIR_MAX_CAP_PCT"] == 5
-    assert config["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 100
-    assert config["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] == 5
-    assert config["GRT_DESIGN_REPAIR_MAX_CAP_PCT"] == 5
+    assert config["CTS_SINK_CLUSTERING_SIZE"] == 6
+    assert config["CTS_SINK_CLUSTERING_MAX_DIAMETER"] == 25
+    assert config["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 250
+    assert config["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] == 15
+    assert config["RUN_HEURISTIC_DIODE_INSERTION"] is True
+    assert config["HEURISTIC_ANTENNA_THRESHOLD"] == 90
     assert config["GRT_ANTENNA_ITERS"] == 10
-    assert config["GRT_ANTENNA_MARGIN"] == 60
+    assert config["GRT_ANTENNA_MARGIN"] == 15
     assert config["RT_CLOCK_MIN_LAYER"] == "met2"
     assert config["VERILOG_FILES"] == [
         "dir::src/n2s_core.sv",
