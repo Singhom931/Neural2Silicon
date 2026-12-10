@@ -100,3 +100,41 @@ def test_caravel_macro_sdc_constrains_real_macro_ports():
     assert "[get_ports {user_irq[*]}]" not in sdc
     assert "[get_ports {io_in[*]}]" in sdc
     assert "set_false_path -from [get_ports {wb_rst_i}]" in sdc
+
+
+def test_caravel_macro_packager_recognizes_openlane_final_view_layout(tmp_path):
+    import importlib.util
+
+    package_path = CARAVEL / "scripts" / "package_caravel_macro.py"
+    spec = importlib.util.spec_from_file_location("n2s_caravel_packager", package_path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(module)
+
+    final = tmp_path / "final"
+    name = "n2s_caravel_user_project"
+    expected_files = [
+        final / "gds" / f"{name}.gds",
+        final / "lef" / f"{name}.lef",
+        final / "nl" / f"{name}.nl.v",
+        final / "spef" / "min" / f"{name}.min.spef",
+        final / "spef" / "nom" / f"{name}.nom.spef",
+        final / "spef" / "max" / f"{name}.max.spef",
+    ]
+    for path in expected_files:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("fixture", encoding="utf-8")
+
+    assert module._one(final, (f"gds/{name}.gds",), "GDS") == expected_files[0]
+    assert module._one(final, (f"lef/{name}.lef",), "LEF") == expected_files[1]
+    assert module._one(final, (f"nl/{name}.nl.v",), "netlist") == expected_files[2]
+    assert module._one(final, (f"spef/min/{name}.min.spef",), "min SPEF") == expected_files[3]
+    assert module._one(final, (f"spef/nom/{name}.nom.spef",), "nom SPEF") == expected_files[4]
+    assert module._one(final, (f"spef/max/{name}.max.spef",), "max SPEF") == expected_files[5]
+
+    for corner in sorted(module.EXPECTED_LIB_CORNERS):
+        path = final / "lib" / corner / f"{name}__{corner}.lib"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("library fixture", encoding="utf-8")
+    liberty = module._liberty_views(final, name)
+    assert set(liberty) == module.EXPECTED_LIB_CORNERS
