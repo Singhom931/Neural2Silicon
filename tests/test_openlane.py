@@ -52,12 +52,16 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert "set_output_delay 20.0000" in sdc
     assert "set_load -pin_load 0.033400" in sdc
     assert "set_false_path -from [get_ports {rst_n}]" in sdc
+    assert "set_max_transition 1.5000 [current_design]" in sdc
     assert report["timing_assumptions"]["io_delay_ns"] == 20.0
     assert report["timing_assumptions"]["output_load_pf"] == 0.0334
     assert config["CTS_SINK_CLUSTERING_SIZE"] == 6
     assert config["CTS_SINK_CLUSTERING_MAX_DIAMETER"] == 25
     assert config["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 250
-    assert config["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] == 15
+    assert config["RUN_POST_GRT_DESIGN_REPAIR"] is True
+    assert config["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] == 30
+    assert config["GRT_DESIGN_REPAIR_MAX_CAP_PCT"] == 30
+    assert config["pdk::sky130A"]["MAX_TRANSITION_CONSTRAINT"] == 1.5
     assert config["RUN_HEURISTIC_DIODE_INSERTION"] is True
     assert config["HEURISTIC_ANTENNA_THRESHOLD"] == 90
     assert config["GRT_ANTENNA_ITERS"] == 10

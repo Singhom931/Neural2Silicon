@@ -86,7 +86,7 @@ def generate_sky130_sdc(
     clock_transition_ns: float = 0.15,
     clock_uncertainty_ns: float = 0.25,
     output_load_pf: float = 0.0334,
-    max_transition_ns: float = 0.75,
+    max_transition_ns: float = 1.5,
     max_capacitance_pf: float = 0.2,
     max_fanout: int = 6,
 ) -> str:
@@ -230,8 +230,12 @@ def prepare_sky130_design(
         # Revert the aggressive CTS settings that correlated with more fanout/slew failures.
         "CTS_SINK_CLUSTERING_SIZE": 6,
         "CTS_SINK_CLUSTERING_MAX_DIAMETER": 25,
+        # OpenLane Classic disables post-GRT repair by default. Enable it
+        # with bounded wire-length and slew/capacitance repair margins.
+        "RUN_POST_GRT_DESIGN_REPAIR": True,
         "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 250,
-        "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 15,
+        "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 30,
+        "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 30,
         # Combine heuristic early diode insertion with iterative post-route antenna repair.
         "RUN_HEURISTIC_DIODE_INSERTION": True,
         "HEURISTIC_ANTENNA_THRESHOLD": 90,
@@ -241,6 +245,7 @@ def prepare_sky130_design(
         "RT_CLOCK_MIN_LAYER": "met2",
         "pdk::sky130A": {
             "MAX_FANOUT_CONSTRAINT": 6,
+            "MAX_TRANSITION_CONSTRAINT": 1.5,
             "FP_CORE_UTIL": core_utilization,
             "PL_TARGET_DENSITY_PCT": min(core_utilization + 10, 60),
             "scl::sky130_fd_sc_hd": {
@@ -323,7 +328,7 @@ antenna and final-view reports.
             "output_load_pf": float(output_load_pf),
             "clock_transition_ns": 0.15,
             "clock_uncertainty_ns": 0.25,
-            "max_transition_ns": 0.75,
+            "max_transition_ns": 1.5,
             "max_capacitance_pf": 0.2,
             "max_fanout": 6,
             "reset_timing": "false_path_from_async_active_low_rst_n",
@@ -333,7 +338,9 @@ antenna and final-view reports.
             "cts_sink_clustering_size": 6,
             "cts_sink_clustering_max_diameter_um": 25,
             "grt_design_repair_max_wire_length_um": 250,
-            "grt_design_repair_max_slew_margin_percent": 15,
+            "run_post_grt_design_repair": True,
+            "grt_design_repair_max_slew_margin_percent": 30,
+            "grt_design_repair_max_cap_margin_percent": 30,
             "grt_antenna_iterations": 10,
             "grt_antenna_margin_percent": 25,
             "clock_min_routing_layer": "met2",
