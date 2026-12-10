@@ -119,3 +119,11 @@ def test_rtl_simulation_matches_fixedpoint_reference(tmp_path):
         if "N2S:" in line
     ]
     assert actual == expected
+
+
+def test_verilog_rejects_possible_int32_accumulator_overflow():
+    fixed = make_fixed_model()
+    fixed.layers[0].weight.values[0] = [1, 0, 0, 0]
+    fixed.layers[0].bias_int32[0] = (1 << 31) - 1
+    with pytest.raises(OverflowError, match="INT32 accumulator may overflow"):
+        generate_verilog(fixed)

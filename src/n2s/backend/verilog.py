@@ -75,6 +75,17 @@ def _validate_model(model: FixedPointModel) -> tuple[int, int]:
                     raise ValueError("RTL weights must be in the symmetric INT8 range [-127, 127].")
             if any(not isinstance(value, int) or not -(1 << 31) <= value < (1 << 31) for value in layer.bias_int32):
                 raise ValueError("RTL biases must fit signed INT32.")
+            for output_index, row in enumerate(weight.values):
+                contribution_bound = 127 * sum(abs(value) for value in row)
+                bias_value = layer.bias_int32[output_index]
+                if (
+                    bias_value + contribution_bound > (1 << 31) - 1
+                    or bias_value - contribution_bound < -(1 << 31)
+                ):
+                    raise OverflowError(
+                        f"INT32 accumulator may overflow for neuron {output_index} "
+                        f"in layer {layer.node_name!r} with an in-range INT8 input."
+                    )
             for multiplier, exponent in zip(layer.requant_multipliers, layer.requant_shifts):
                 if not isinstance(multiplier, int) or not 1 <= multiplier <= 0x7FFFFFFF:
                     raise ValueError("Q31 multipliers must be positive signed-31-bit integers.")
