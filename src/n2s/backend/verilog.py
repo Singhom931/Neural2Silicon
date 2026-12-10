@@ -62,7 +62,7 @@ def _constant_product_expression(input_name: str, coefficient: int) -> str:
     extended = f"$signed({{{{8{{{input_name}[7]}}}}, {input_name}}})"
     expression = ""
     for sign, shift in terms:
-        term = f"({extended} <<< {shift})"
+        term = extended if shift == 0 else f"({extended} <<< {shift})"
         if not expression:
             expression = term if sign > 0 else f"-{term}"
         else:

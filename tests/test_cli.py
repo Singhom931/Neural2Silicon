@@ -61,7 +61,8 @@ def test_fixedpoint_ir_cli_writes_per_layer_validation_report(tmp_path):
     source = export_json(graph, tmp_path / "model.json")
     calibration_path = tmp_path / "calibration.npy"
     validation_path = tmp_path / "validation.npy"
-    np.save(calibration_path, torch.randn(256, 4).numpy())
+    calibration = np.random.default_rng(17).uniform(-6.0, 6.0, size=(2048, 4)).astype(np.float32)
+    np.save(calibration_path, calibration)
     np.save(validation_path, torch.randn(128, 4).numpy())
 
     output = tmp_path / "fixedpoint"

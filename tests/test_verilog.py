@@ -45,7 +45,7 @@ def test_verilog_embeds_weights_as_constant_arithmetic():
         if "assign layer_0_neuron_0_product_0 =" in line
     )
     assert f"CSD coefficient {value}" in source
-    assert "<<<" in product_line or value == 0
+    assert "<<<" in product_line or abs(value) <= 1
     assert " * " not in product_line
 
 
