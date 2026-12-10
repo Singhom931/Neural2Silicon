@@ -1,0 +1,118 @@
+{
+  "encoding": "feature 0 is least-significant byte; output 0 is least-significant byte",
+  "model": "n2s_demo_compact_ir (4 inputs, 4 hidden ReLU units, 2 outputs)",
+  "vectors": [
+    {
+      "input_int8": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "input_packed_hex": "0x00000000",
+      "output_int8": [
+        -1,
+        2
+      ],
+      "output_packed_hex": "0x02FF"
+    },
+    {
+      "input_int8": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "input_packed_hex": "0x04030201",
+      "output_int8": [
+        -1,
+        2
+      ],
+      "output_packed_hex": "0x02FF"
+    },
+    {
+      "input_int8": [
+        -1,
+        -2,
+        -3,
+        -4
+      ],
+      "input_packed_hex": "0xFCFDFEFF",
+      "output_int8": [
+        -1,
+        2
+      ],
+      "output_packed_hex": "0x02FF"
+    },
+    {
+      "input_int8": [
+        127,
+        127,
+        127,
+        127
+      ],
+      "input_packed_hex": "0x7F7F7F7F",
+      "output_int8": [
+        -1,
+        2
+      ],
+      "output_packed_hex": "0x02FF"
+    },
+    {
+      "input_int8": [
+        -127,
+        -127,
+        -127,
+        -127
+      ],
+      "input_packed_hex": "0x81818181",
+      "output_int8": [
+        -56,
+        -2
+      ],
+      "output_packed_hex": "0xFEC8"
+    },
+    {
+      "input_int8": [
+        20,
+        -40,
+        60,
+        -80
+      ],
+      "input_packed_hex": "0xB03CD814",
+      "output_int8": [
+        -15,
+        3
+      ],
+      "output_packed_hex": "0x03F1"
+    },
+    {
+      "input_int8": [
+        -127,
+        0,
+        127,
+        0
+      ],
+      "input_packed_hex": "0x007F0081",
+      "output_int8": [
+        -43,
+        -78
+      ],
+      "output_packed_hex": "0xB2D5"
+    },
+    {
+      "input_int8": [
+        0,
+        127,
+        -127,
+        1
+      ],
+      "input_packed_hex": "0x01817F00",
+      "output_int8": [
+        -31,
+        4
+      ],
+      "output_packed_hex": "0x04E1"
+    }
+  ]
+}
