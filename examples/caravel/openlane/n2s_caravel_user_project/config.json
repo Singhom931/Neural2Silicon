@@ -46,5 +46,8 @@
   "FP_PDN_HPITCH": 180,
   "ROUTING_CORES": 1,
   "FP_PDN_MULTILAYER": false,
-  "IO_SYNC": 0
+  "IO_SYNC": 0,
+  "VERILOG_INCLUDE_DIRS": [
+    "dir::../../build/n2s_generated"
+  ]
 }
