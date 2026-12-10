@@ -65,7 +65,8 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert config["RUN_HEURISTIC_DIODE_INSERTION"] is False
     assert "HEURISTIC_ANTENNA_THRESHOLD" not in config
     assert config["GRT_ANTENNA_ITERS"] == 10
-    assert config["GRT_ANTENNA_MARGIN"] == 15
+    assert config["GRT_ANTENNA_MARGIN"] == 30
+    assert report["physical_optimization"]["grt_antenna_margin_percent"] == 30
     assert config["RT_CLOCK_MIN_LAYER"] == "met2"
     assert config["VERILOG_FILES"] == [
         "dir::src/n2s_core.sv",
