@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 import hashlib
 import json
 import os
 import shutil
 import subprocess
-import sys
 import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -47,10 +46,10 @@ def _set_process_affinity(pid: int, cpu_cores: int | None) -> bool:
         return False
     if os.name == "nt":
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        handle_type = ctypes.wintypes.HANDLE
-        dword = ctypes.wintypes.DWORD
+        handle_type = wintypes.HANDLE
+        dword = wintypes.DWORD
         size_type = ctypes.c_size_t
-        kernel32.OpenProcess.argtypes = [dword, ctypes.wintypes.BOOL, dword]
+        kernel32.OpenProcess.argtypes = [dword, wintypes.BOOL, dword]
         kernel32.OpenProcess.restype = handle_type
         kernel32.GetProcessAffinityMask.argtypes = [
             handle_type, ctypes.POINTER(size_type), ctypes.POINTER(size_type)
