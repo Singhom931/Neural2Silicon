@@ -1,0 +1,64 @@
+# Neural2Silicon Caravel integration — digital V1
+
+This is the chip-level integration adapter for the first **digital-only** Neural2Silicon ASIC. It targets the Efabless Caravel user-project interface on SKY130A. Caravel supplies the predesigned harness, GPIO pad cells, ESD/power-pad structures and fixed wrapper geometry; N2S supplies a user macro and the matching `user_project_wrapper`. This directory does not implement a new custom pad ring.
+
+## Integration structure
+
+- `verilog/rtl/n2s_caravel_user_project.sv`: Wishbone-controlled N2S macro.
+- `verilog/rtl/user_project_wrapper.sv`: Caravel-compatible top-level port list and 38-GPIO wrapper.
+- `verilog/rtl/user_defines.v`: GPIO power-on modes; GPIO 5/6/7 expose busy/done/ready.
+- `openlane/n2s_caravel_user_project/`: OpenLane 2 Classic hardening configuration for the N2S macro.
+- `openlane/user_project_wrapper/`: fixed Caravel wrapper configuration, pin order and macro placement.
+- `tb/tb_n2s_caravel_wishbone.sv`: self-checking bus-level regression, using the deterministic 4-4-2 CI network.
+
+Only GPIO 5, 6 and 7 are user-driven; unused analog connections are high-impedance. GPIO 0–4 retain harness functions. The power ring and actual pad cells come from Caravel, not from this RTL wrapper.
+
+## Wishbone register map
+
+Addresses are byte offsets in the user-project slave window.
+
+| Offset | Access | Meaning |
+|---|---|---|
+| `0x00` | W/R | Control: bit 0 starts inference; bit 1 clears done/overrun |
+| `0x04` | W/R | Four packed signed INT8 inputs; feature 0 is bits 7:0 |
+| `0x08` | R | Two packed signed INT8 outputs; output 0 is bits 7:0 |
+| `0x0C` | R | Status: bit 0 done, bit 1 busy, bit 2 overrun |
+| `0x10` | R | ID register, ASCII `N2S1` |
+
+A start is accepted only while idle. A start while busy sets sticky overrun. Completion raises sticky `done` and `user_irq[0]`; `user_irq[1]` reports overrun. GPIO 5/6/7 show busy/done/ready.
+
+Wishbone provides functional test access to load vectors and observe outputs. **It is not a scan chain or ATPG implementation.** Scan insertion, fault grading and the final manufacturing-test strategy remain release gates.
+
+## Generate RTL from the actual trained model
+
+The compact 4-4-2 model used in CI is only a smoke-test fixture. Use the final trained model and representative calibration data:
+
+~~~bash
+n2s verilog-ir path/to/model.json path/to/calibration.npy --module n2s_core --output examples/caravel/build/n2s_generated
+~~~
+
+The macro config expects the generated files under `examples/caravel/build/n2s_generated/sky130_openlane/src/`.
+
+## Harden and integrate
+
+1. Install the Caravel user-project template and compatible SKY130A PDK/toolchain. Pin the exact shuttle/harness and PDK versions before submission.
+2. Generate the macro RTL as above.
+3. Harden the N2S macro:
+
+   ~~~bash
+   python -m openlane --dockerized --flow Classic examples/caravel/openlane/n2s_caravel_user_project/config.json
+   ~~~
+
+4. Copy the resulting macro GDS, LEF, Liberty, gate-level Verilog and extracted min/nom/max SPEF into the file locations referenced by the wrapper config.
+5. Bring in the exact fixed wrapper DEF/template files from the selected Caravel harness under `openlane/user_project_wrapper/fixed_dont_change/`. Do not modify the golden wrapper's pin, ring or strap geometry.
+6. Harden the wrapper, build the full Caravel harness, and run RTL/gate-level simulation, DRC, LVS, ERC, antenna, extracted STA, power-integrity and the official MPW precheck.
+
+The wrapper area, pin placement, GPIO initialization and PDN geometry must match the selected Caravel release. This package is a starting integration adapter—not a completed Caravel GDS or signoff package.
+
+## Outstanding limitations
+
+- The CI fixture weights are demonstration parameters, not the final trained model.
+- The 100 ns macro clock is an initial assumption, not a measured product frequency.
+- Wishbone functional test access does not replace scan/ATPG.
+- This repository does not yet include the Caravel harness GDS, the hardened macro GDS/LEF/SPEF, the fixed wrapper DEF or a foundry precheck result.
+- Analog crossbar/TIA/ReLU circuitry remains deferred from digital V1.
