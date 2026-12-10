@@ -236,9 +236,10 @@ def prepare_sky130_design(
         "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 250,
         "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 30,
         "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 30,
-        # Combine heuristic early diode insertion with iterative post-route antenna repair.
-        "RUN_HEURISTIC_DIODE_INSERTION": True,
-        "HEURISTIC_ANTENNA_THRESHOLD": 90,
+        # Use iterative global-route antenna repair without heuristic bulk diode insertion.
+        # The previous heuristic pass inserted 2,879 diodes and caused 251 previously
+        # compliant fanout-buffer outputs to exceed the max-fanout constraint.
+        "RUN_HEURISTIC_DIODE_INSERTION": False,
         "GRT_ANTENNA_ITERS": 10,
         "GRT_ANTENNA_MARGIN": 15,
         # Keep clock-tree metal off the lowest signal layer where practical.
