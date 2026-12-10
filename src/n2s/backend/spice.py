@@ -53,10 +53,12 @@ def map_weight_to_conductances(
         raise ValueError("Conductances must satisfy 0 < g_min < g_max.")
     if max_abs_weight < 0:
         raise ValueError("max_abs_weight must be non-negative.")
-    scale = (g_max - g_min) / max_abs_weight if max_abs_weight else (g_max - g_min)
     value = float(weight)
     if not math.isfinite(value):
         raise ValueError("Weights must be finite.")
+    if abs(value) > max_abs_weight + max(max_abs_weight, 1.0) * 1e-12:
+        raise ValueError("Weight magnitude exceeds max_abs_weight.")
+    scale = (g_max - g_min) / max_abs_weight if max_abs_weight else (g_max - g_min)
     positive = g_min + max(value, 0.0) * scale
     negative = g_min + max(-value, 0.0) * scale
     tolerance = max(g_max, 1.0) * 1e-12

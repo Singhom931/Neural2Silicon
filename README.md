@@ -2,7 +2,7 @@
 
 An experimental compiler for translating trained neural networks into hardware-oriented representations. The current foundation includes model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization, calibrated fixed-point inference, constant-specialized SystemVerilog generation and an initial SKY130 physical-design handoff.
 
-**Current status:** N2S can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator, emit combinational SystemVerilog for supported sequential dense networks, simulate the RTL with Icarus Verilog, and synthesize a technology-independent generic netlist with Yosys. It can also prepare a clocked SKY130A/OpenLane 2 design directory. The OpenLane physical-design flow has not yet been run and verified for the demo artifact. Analog SPICE and fabricated silicon are not implemented.
+**Current status:** N2S can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator with per-layer accuracy diagnostics, emit constant-specialized SystemVerilog for supported sequential dense networks, simulate the RTL with Icarus Verilog, and synthesize a technology-independent generic netlist with Yosys. It can prepare a clocked SKY130A/OpenLane 2 design directory and generate an initial ideal differential-conductance SPICE model. The OpenLane physical-design flow has not yet been verified through a complete layout, and the analog backend is not yet PDK-calibrated. No fabricated-silicon result is claimed.
 
 ## Goals
 
@@ -13,7 +13,7 @@ An experimental compiler for translating trained neural networks into hardware-o
 - Generate digital RTL with learned weights and biases embedded as constants, without inferred weight ROM/RAM.
 - Generate technology-independent gate-level netlists and generic synthesis reports.
 - Prepare clocked RTL and PDK-specific configuration for ASIC physical design.
-- Add a separate analog conductance/SPICE backend.
+- Build a PDK-calibrated analog conductance/device-model backend and transistor-level characterization flow.
 
 ## Supported model scope
 
@@ -32,7 +32,7 @@ Python 3.10 or newer is recommended:
     # Linux/macOS: source .venv/bin/activate
     pip install -e ".[dev,pytorch,onnx]"
 
-Yosys is required for generic logic synthesis. Icarus Verilog is used for RTL simulation.
+Yosys is required for generic logic synthesis. Icarus Verilog is used for RTL simulation. ngspice is optional for running generated analog operating-point decks.
 
 The optional physical-design handoff requires OpenLane 2 and its supported EDA tools. The documented Docker-based setup is:
 
@@ -143,7 +143,7 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 
 ## Continuous integration
 
-The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog and Yosys, runs pytest, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow uses a validated compact 4-4-2 MLP fixture, records Docker/OpenLane installation and daemon diagnostics without launching a separate smoke-test container, streams the physical-flow log to the CI output and disk, and uploads generated design files and results for inspection.
+The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog, Yosys and ngspice, runs the digital and analog tests, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow uses a validated compact 4-4-2 MLP fixture, records Docker/OpenLane installation and daemon diagnostics without launching a separate smoke-test container, streams the physical-flow log to the CI output and disk, and uploads generated design files and results for inspection.
 
 ## Safety
 
