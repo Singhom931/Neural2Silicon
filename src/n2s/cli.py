@@ -115,6 +115,14 @@ def _verilog_ir(
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     export_verilog(fixed, destination / "model.sv", module_name=module_name)
+    from n2s.backend.openlane import prepare_sky130_design
+    sky130_report = prepare_sky130_design(
+        destination / "model.sv",
+        destination / "sky130_openlane",
+        int(fixed.graph.inputs[0].shape[1]),
+        int(fixed.graph.outputs[0].shape[1]),
+        core_module=module_name,
+    )
     (destination / "fixedpoint_model.json").write_text(
         json.dumps(fixed.to_dict(), indent=2), encoding="utf-8"
     )
@@ -132,6 +140,7 @@ def _verilog_ir(
         "simulated": False,
         "synthesized": False,
         "physical_layout_generated": False,
+        "sky130_openlane_design": sky130_report,
         "limitations": [
             "One sample is processed per combinational evaluation.",
             "Only rank-2 sequential Linear, ReLU, Identity and shape-preserving Flatten are supported.",
@@ -156,6 +165,23 @@ def _synthesize_verilog(
     report = synthesize_verilog(verilog_path, output_dir, module_name=module_name)
     print(json.dumps(report, indent=2))
     print(f"\nSynthesis artifacts written to: {Path(output_dir).resolve()}")
+    return 0
+
+
+def _run_openlane_sky130(
+    design_dir: str,
+    pdk_root: str | None,
+    dockerized: bool,
+) -> int:
+    from n2s.backend.openlane import run_openlane
+
+    report = run_openlane(
+        design_dir,
+        pdk_root=pdk_root,
+        dockerized=dockerized,
+        flow="Classic",
+    )
+    print(json.dumps(report, indent=2))
     return 0
 
 
@@ -193,6 +219,12 @@ def main() -> None:
     synth_parser.add_argument("verilog", help="path to generated SystemVerilog")
     synth_parser.add_argument("--module", default="n2s_model", help="top-level module name")
     synth_parser.add_argument("--output", default="output/synthesis")
+    openlane_parser = subparsers.add_parser(
+        "run-openlane-sky130", help="run OpenLane 2 Classic for a prepared SKY130A design"
+    )
+    openlane_parser.add_argument("design_dir", help="directory containing SKY130 config.json and src/")
+    openlane_parser.add_argument("--pdk-root", default=None, help="existing Volare/PDK root directory")
+    openlane_parser.add_argument("--dockerized", action="store_true", help="run OpenLane through Docker")
     args = parser.parse_args()
     if args.command == "demo":
         raise SystemExit(_demo(args.output))
@@ -206,6 +238,10 @@ def main() -> None:
         raise SystemExit(_verilog_ir(args.model, args.calibration, args.output, args.module))
     if args.command == "synthesize-verilog":
         raise SystemExit(_synthesize_verilog(args.verilog, args.output, args.module))
+    if args.command == "run-openlane-sky130":
+        raise SystemExit(
+            _run_openlane_sky130(args.design_dir, args.pdk_root, args.dockerized)
+        )
 
 
 if __name__ == "__main__":

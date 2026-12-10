@@ -1,8 +1,8 @@
 # Neural2Silicon (N2S)
 
-An experimental compiler for translating trained neural networks into hardware-oriented representations. The current foundation includes model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization, calibrated fixed-point inference and constant-specialized SystemVerilog generation.
+An experimental compiler for translating trained neural networks into hardware-oriented representations. The current foundation includes model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization, calibrated fixed-point inference, constant-specialized SystemVerilog generation and an initial SKY130 physical-design handoff.
 
-**Current status:** N2S can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator and emit combinational SystemVerilog for supported sequential dense networks. Automated CI compiles and simulates generated RTL with Icarus Verilog and compares its outputs against the fixed-point reference. A Yosys integration synthesizes supported RTL into a technology-independent generic gate-level netlist. Analog SPICE and physical GDSII generation are not implemented.
+**Current status:** N2S can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator, emit combinational SystemVerilog for supported sequential dense networks, simulate the RTL with Icarus Verilog, and synthesize a technology-independent generic netlist with Yosys. It can also prepare a clocked SKY130A/OpenLane 2 design directory. The OpenLane physical-design flow has not yet been run and verified for the demo artifact. Analog SPICE and fabricated silicon are not implemented.
 
 ## Goals
 
@@ -12,14 +12,16 @@ An experimental compiler for translating trained neural networks into hardware-o
 - Quantize weights and activations explicitly and report numerical error.
 - Generate digital RTL with learned weights and biases embedded as constants, without inferred weight ROM/RAM.
 - Generate technology-independent gate-level netlists and generic synthesis reports.
+- Prepare clocked RTL and PDK-specific configuration for ASIC physical design.
 - Add a separate analog conductance/SPICE backend.
-- Eventually generate physical layouts using technology-specific PDKs.
 
 ## Supported model scope
 
 The PyTorch frontend accepts torch.nn.Sequential models containing Linear, ReLU, Identity and Flatten. The ONNX frontend accepts Add, Flatten, Gemm, Identity, MatMul, Relu, Sigmoid and Tanh. Unsupported operators fail explicitly.
 
 The fixed-point and initial SystemVerilog backends support strictly sequential, single-input/single-output dense graphs containing Linear, ReLU, Identity and shape-preserving Flatten. Generated RTL requires rank-2 [batch, features] tensors with known feature dimensions and processes one sample per combinational evaluation. It uses per-output-channel symmetric INT8 weights, symmetric INT8 activations, INT32 biases/accumulators and integer Q31 requantization. Unsupported graph shapes or operators fail explicitly.
+
+The SKY130 handoff wraps that combinational core with input/output registers and a one-sample-per-cycle valid interface. The initial clock period is a conservative 100 ns constraint, not a measured achievable frequency.
 
 ## Install
 
@@ -30,7 +32,14 @@ Python 3.10 or newer is recommended:
     # Linux/macOS: source .venv/bin/activate
     pip install -e ".[dev,pytorch,onnx]"
 
-The synthesis command additionally requires Yosys on PATH. CI installs Icarus Verilog and Yosys for verification.
+Yosys is required for generic logic synthesis. Icarus Verilog is used for RTL simulation.
+
+The optional physical-design handoff requires OpenLane 2 and its supported EDA tools. The documented Docker-based setup is:
+
+    python -m pip install openlane
+    openlane --dockerized --smoke-test
+
+OpenLane's Volare integration can manage compatible open PDK installations. For an existing PDK root, set PDK_ROOT or pass it to the N2S command.
 
 ## Quick start
 
@@ -42,30 +51,41 @@ Create representative calibration data (shape: batch x input_features):
 
     python -c "import numpy as np; np.save('calibration.npy', np.random.default_rng(7).normal(size=(512,8)).astype(np.float32))"
 
-Generate a constant-specialized SystemVerilog module:
+Generate a constant-specialized SystemVerilog module and SKY130 design package:
 
-    n2s verilog-ir output/demo/model.json calibration.npy --module n2s_top --output output/verilog
+    n2s verilog-ir output/demo/model.json calibration.npy --module n2s_core --output output/verilog
 
 Run generic logic synthesis:
 
-    n2s synthesize-verilog output/verilog/model.sv --module n2s_top --output output/synthesis
+    n2s synthesize-verilog output/verilog/model.sv --module n2s_core --output output/synthesis
+
+Run the SKY130A OpenLane 2 Classic flow (requires OpenLane and a compatible PDK):
+
+    n2s run-openlane-sky130 output/verilog/sky130_openlane --dockerized
+
+Optionally pass an existing PDK root:
+
+    n2s run-openlane-sky130 output/verilog/sky130_openlane --dockerized --pdk-root ~/.volare
 
 The RTL-generation command writes:
 - model.sv: combinational single-sample SystemVerilog with trained weights and biases embedded as arithmetic constants.
 - fixedpoint_model.json: integer weights, INT32 biases, Q31 multipliers and activation-scale metadata.
 - fixedpoint_report.json: calibrated activation ranges and fixed-point configuration.
-- verilog_report.json: generated RTL scope and implementation metadata.
+- verilog_report.json: RTL scope, limitations and paths to the generated SKY130 design package.
+- sky130_openlane/config.json: OpenLane 2 Classic configuration for PDK sky130A and standard-cell library sky130_fd_sc_hd.
+- sky130_openlane/src/n2s_core.sv: copied hardwired combinational core.
+- sky130_openlane/src/n2s_sky130_top.sv: clocked wrapper with clk, rst_n, in_valid, packed INT8 input, out_valid and packed INT8 output.
+
+The wrapper accepts one sample on a rising edge when in_valid is high. It presents the corresponding result and asserts out_valid on the following rising edge. It supports back-to-back valid samples.
 
 The synthesis command writes:
 - synthesized_netlist.v and synthesized_netlist.json: technology-independent generic gate-level netlists.
 - synthesis_report.json: generic cell counts and synthesis metadata.
 - yosys.log: the full synthesis log.
 
-The GitHub Actions workflow also builds a deterministic demo MLP, generates its RTL, synthesizes it with Yosys and uploads the resulting files as the n2s-demo-hardware commit artifact on successful runs.
+The physical-design command invokes OpenLane 2 Classic, captures its console output in openlane.log and returns the tool exit status. A successful process exit is not a substitute for inspecting timing, DRC, LVS, antenna, routing and final-view reports.
 
-The packed input/output buses place feature zero in bits [7:0], feature one in [15:8], and so on. Inputs are already quantized INT8 values. The circuit maps the unused -128 input code to -127 to match the symmetric range used by the fixed-point compiler.
-
-The fixed-point Python API exposes FixedPointModel.predict for dequantized outputs and run_quantized for the integer-only datapath.
+The GitHub Actions workflow builds a deterministic demo MLP, generates and synthesizes its RTL, and uploads the generic hardware artifact. It verifies the clocked wrapper with Icarus simulation; it does not run OpenLane physical design in CI.
 
 ## Quantization and hardware limitations
 
@@ -73,7 +93,9 @@ The general weight-quantization pass uses signed symmetric uniform quantization 
 
 The fixed-point simulator and RTL use signed INT8 weights and activations, INT32 biases and accumulators, and Q31 integer multipliers for requantization. Calibration is offline and currently uses symmetric min/max ranges.
 
-The SystemVerilog backend emits constant multiplications, signed adder chains, combinational activation logic and Q31 requantization without weight ROM/RAM inference. RTL generation is validated by Icarus simulation against the fixed-point reference. Yosys synthesis produces technology-independent generic cells; generic cell counts are not a foundry-specific area estimate. No standard-cell mapping, timing, power, floorplanning, placement, routing, GDSII or fabricated-silicon result is claimed.
+The SystemVerilog backend emits constant multiplications, signed adder chains, combinational activation logic and Q31 requantization without weight ROM/RAM inference. RTL generation is validated by Icarus simulation against the fixed-point reference. Yosys synthesis produces technology-independent generic cells; generic cell counts are not a foundry-specific area estimate. The requantization multiplier datapath uses a 64-bit signed product.
+
+The SKY130/OpenLane package is a physical-design starting point, not a completed ASIC. No standard-cell mapping, placed/routed layout, timing closure, DRC/LVS clean result, GDSII, or fabricated-silicon result is claimed until the actual OpenLane run and reports have been reviewed.
 
 ## Design principles
 
@@ -96,12 +118,14 @@ The SystemVerilog backend emits constant multiplications, signed adder chains, c
 - [x] Initial constant-specialized SystemVerilog backend
 - [x] RTL compilation and simulation against the fixed-point reference
 - [x] Generic logic synthesis and generic cell-count reporting
-- [ ] Standard-cell mapping and PDK-aware physical design
+- [x] Clocked SKY130 wrapper and OpenLane 2 design configuration
+- [ ] OpenLane floorplan, placement, clock-tree synthesis and routing
+- [ ] Timing/DRC/LVS/antenna report review and GDSII inspection
 - [ ] Analog conductance mapping and SPICE backend
 
 ## Continuous integration
 
-GitHub Actions installs development, PyTorch and ONNX extras, runs unit tests, verifies generated RTL with Icarus simulation and Yosys synthesis, compiles Python modules, and builds/uploads a reproducible example RTL and generic netlist artifact.
+GitHub Actions installs development, PyTorch and ONNX extras, installs Icarus Verilog and Yosys, runs pytest (including core, wrapper and generic-synthesis tests), compiles Python modules, and builds/uploads a reproducible example RTL and generic netlist artifact.
 
 ## Safety
 

@@ -37,3 +37,6 @@ def test_verilog_ir_cli_writes_rtl_and_reports(tmp_path):
     assert report["module"] == "demo_top"
     assert report["weight_rom_or_ram_inference"] is False
     assert report["simulated"] is False
+    sky130 = json.loads((output / "sky130_openlane" / "config.json").read_text())
+    assert sky130["DESIGN_NAME"] == "n2s_sky130_top"
+    assert (output / "sky130_openlane" / "src" / "n2s_sky130_top.sv").exists()

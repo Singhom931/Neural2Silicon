@@ -27,6 +27,9 @@ def test_verilog_embeds_weights_as_constant_arithmetic():
     assert "input  logic signed [31:0] in_data" in source
     assert "output logic signed [15:0] out_data" in source
     assert "n2s_requantize_q31" in source
+    assert "logic signed [63:0] product" in source
+    assert "[127:0]" not in source
+    assert "128'd" not in source
     assert "logic signed [31:0] layer_0_neuron_0_accumulator" in source
     assert "$readmem" not in code
     assert "rom" not in code.lower()
