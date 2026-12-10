@@ -10,10 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: pip
+      - name: Install pinned Caravel wrapper geometry
+        run: python examples/caravel/scripts/setup_caravel.py
       - name: Install dependencies
         run: python -m pip install -e ".[dev,pytorch,onnx]"
       - name: Install HDL tools
