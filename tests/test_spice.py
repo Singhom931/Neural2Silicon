@@ -69,7 +69,7 @@ def test_generate_spice_rejects_invalid_input_and_parameters():
     graph = from_pytorch(make_model(), torch.randn(1, 3))
     with pytest.raises(ValueError, match="exactly one sample"):
         generate_spice(graph, np.zeros((2, 3)))
-    with pytest.raises(ValueError, match="3 features"):
+    with pytest.raises(ValueError, match="expected 3"):
         generate_spice(graph, np.zeros(4))
     with pytest.raises(ValueError, match="v_ref"):
         generate_spice(graph, np.zeros(3), v_ref=0)
