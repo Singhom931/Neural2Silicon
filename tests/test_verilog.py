@@ -1,0 +1,121 @@
+import shutil
+import subprocess
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+from torch import nn
+
+from n2s.backend.verilog import export_verilog, generate_verilog
+from n2s.fixedpoint import compile_fixed_point
+from n2s.frontend.pytorch import from_pytorch
+
+
+def make_fixed_model():
+    torch.manual_seed(31)
+    model = nn.Sequential(nn.Linear(4, 5), nn.ReLU(), nn.Linear(5, 2)).eval()
+    graph = from_pytorch(model, torch.randn(1, 4))
+    return compile_fixed_point(graph, torch.randn(128, 4))
+
+
+def test_verilog_embeds_weights_as_constant_arithmetic():
+    fixed = make_fixed_model()
+    source = generate_verilog(fixed, "demo_mlp")
+    code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
+    assert "module demo_mlp (" in source
+    assert "input  logic signed [31:0] in_data" in source
+    assert "output logic signed [15:0] out_data" in source
+    assert "n2s_requantize_q31" in source
+    assert "logic signed [31:0] layer_0_neuron_0_accumulator" in source
+    assert "$readmem" not in code
+    assert "rom" not in code.lower()
+    assert "ram" not in code.lower()
+    value = fixed.layers[0].weight.values[0][0]
+    assert f"8'sh{(int(value) & 0xff):02x}" in source
+
+
+def test_verilog_relu_and_identity_are_combinational():
+    model = nn.Sequential(
+        nn.Linear(3, 3), nn.ReLU(), nn.Identity(), nn.Linear(3, 2)
+    ).eval()
+    graph = from_pytorch(model, torch.randn(1, 3))
+    fixed = compile_fixed_point(graph, torch.randn(64, 3))
+    source = generate_verilog(fixed)
+    assert "layer_1_feature_0_pre" in source
+    assert "? 8'sd0 :" in source
+    assert "module n2s_model (" in source
+
+
+def test_verilog_rejects_non_rank_two_models():
+    fixed = make_fixed_model()
+    fixed.graph.inputs[0].shape = [None, 2, 2]
+    with pytest.raises(NotImplementedError, match="rank-2"):
+        generate_verilog(fixed)
+
+
+def test_verilog_rejects_unsupported_flatten():
+    fixed = make_fixed_model()
+    fixed.layers[1].op_type = "Flatten"
+    fixed.layers[1].attributes = {"start_dim": 1, "end_dim": 0}
+    with pytest.raises(NotImplementedError, match="Flatten"):
+        generate_verilog(fixed)
+
+
+def test_export_verilog_creates_parent_directories(tmp_path):
+    fixed = make_fixed_model()
+    destination = tmp_path / "rtl" / "model.sv"
+    result = export_verilog(fixed, destination, module_name="N2S Demo")
+    assert result == destination
+    assert result.exists()
+    assert "module N2S_Demo (" in result.read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(
+    shutil.which("iverilog") is None or shutil.which("vvp") is None,
+    reason="Icarus Verilog is required for RTL simulation",
+)
+def test_rtl_simulation_matches_fixedpoint_reference(tmp_path):
+    fixed = make_fixed_model()
+    rtl_path = export_verilog(fixed, tmp_path / "model.sv", module_name="n2s_dut")
+    samples = np.random.default_rng(19).normal(size=(16, 4)).astype(np.float32)
+    quantized = fixed.quantize_input(samples)
+    vectors = []
+    expected = []
+    for row in quantized:
+        packed_input = sum((int(value) & 0xff) << (8 * index) for index, value in enumerate(row))
+        output_row = fixed.run_quantized(row.reshape(1, -1))[0]
+        packed_output = sum((int(value) & 0xff) << (8 * index) for index, value in enumerate(output_row))
+        vectors.append(packed_input)
+        expected.append(packed_output)
+
+    testbench = [
+        "module tb;",
+        "  logic signed [31:0] in_data;",
+        "  wire signed [15:0] out_data;",
+        "  n2s_dut dut (.in_data(in_data), .out_data(out_data));",
+        "  initial begin",
+    ]
+    for value in vectors:
+        testbench.extend([
+            f"    in_data = 32'h{value:08x};",
+            "    #1;",
+            '    $display("N2S:%04h", out_data);',
+        ])
+    testbench.extend(["    $finish;", "  end", "endmodule", ""])
+    tb_path = tmp_path / "tb.sv"
+    tb_path.write_text("\n".join(testbench), encoding="utf-8")
+    executable = tmp_path / "simulation.vvp"
+    subprocess.run(
+        ["iverilog", "-g2012", "-s", "tb", "-o", str(executable), str(rtl_path), str(tb_path)],
+        check=True, capture_output=True, text=True,
+    )
+    run = subprocess.run(
+        ["vvp", str(executable)], check=True, capture_output=True, text=True,
+    )
+    actual = [
+        int(line.split("N2S:", 1)[1], 16)
+        for line in run.stdout.splitlines()
+        if "N2S:" in line
+    ]
+    assert actual == expected

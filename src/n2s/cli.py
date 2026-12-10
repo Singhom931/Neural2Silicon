@@ -71,20 +71,22 @@ def _quantize_ir(model_path: str, output_dir: str, bits: int, per_channel: bool)
     return 0
 
 
+def _load_calibration(calibration_path: str) -> list[np.ndarray]:
+    loaded = np.load(calibration_path, allow_pickle=False)
+    if isinstance(loaded, np.lib.npyio.NpzFile):
+        try:
+            return [loaded[key] for key in loaded.files]
+        finally:
+            loaded.close()
+    return [loaded]
+
+
 def _fixedpoint_ir(model_path: str, calibration_path: str, output_dir: str) -> int:
     from n2s.export import load_json
     from n2s.fixedpoint import compile_fixed_point
 
     graph = load_json(model_path)
-    loaded = np.load(calibration_path, allow_pickle=False)
-    if isinstance(loaded, np.lib.npyio.NpzFile):
-        try:
-            batches = [loaded[key] for key in loaded.files]
-        finally:
-            loaded.close()
-    else:
-        batches = [loaded]
-    fixed = compile_fixed_point(graph, batches)
+    fixed = compile_fixed_point(graph, _load_calibration(calibration_path))
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "fixedpoint_model.json").write_text(
@@ -95,6 +97,52 @@ def _fixedpoint_ir(model_path: str, calibration_path: str, output_dir: str) -> i
     )
     print(json.dumps(fixed.report(), indent=2))
     print(f"\nFixed-point artifacts written to: {destination.resolve()}")
+    return 0
+
+
+def _verilog_ir(
+    model_path: str,
+    calibration_path: str,
+    output_dir: str,
+    module_name: str = "n2s_model",
+) -> int:
+    from n2s.backend.verilog import export_verilog
+    from n2s.export import load_json
+    from n2s.fixedpoint import compile_fixed_point
+
+    graph = load_json(model_path)
+    fixed = compile_fixed_point(graph, _load_calibration(calibration_path))
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    export_verilog(fixed, destination / "model.sv", module_name=module_name)
+    (destination / "fixedpoint_model.json").write_text(
+        json.dumps(fixed.to_dict(), indent=2), encoding="utf-8"
+    )
+    (destination / "fixedpoint_report.json").write_text(
+        json.dumps(fixed.report(), indent=2), encoding="utf-8"
+    )
+    rtl_report = {
+        "schema": "n2s.verilog-report/v1",
+        "module": module_name,
+        "language": "SystemVerilog",
+        "architecture": "combinational_single_sample_dense_datapath",
+        "weight_implementation": "signed constants embedded in multiplier arithmetic",
+        "bias_implementation": "signed INT32 constants embedded in accumulator arithmetic",
+        "weight_rom_or_ram_inference": False,
+        "simulated": False,
+        "synthesized": False,
+        "physical_layout_generated": False,
+        "limitations": [
+            "One sample is processed per combinational evaluation.",
+            "Only rank-2 sequential Linear, ReLU, Identity and shape-preserving Flatten are supported.",
+            "RTL has not yet been simulated or synthesized by this command.",
+        ],
+    }
+    (destination / "verilog_report.json").write_text(
+        json.dumps(rtl_report, indent=2), encoding="utf-8"
+    )
+    print(json.dumps(rtl_report, indent=2))
+    print(f"\nSystemVerilog and fixed-point artifacts written to: {destination.resolve()}")
     return 0
 
 
@@ -119,6 +167,13 @@ def main() -> None:
     fixed_parser.add_argument("model", help="path to N2S model.json")
     fixed_parser.add_argument("calibration", help="calibration .npy or .npz file")
     fixed_parser.add_argument("--output", default="output/fixedpoint")
+    verilog_parser = subparsers.add_parser(
+        "verilog-ir", help="compile a calibrated N2S graph into constant-specialized SystemVerilog"
+    )
+    verilog_parser.add_argument("model", help="path to N2S model.json")
+    verilog_parser.add_argument("calibration", help="calibration .npy or .npz file")
+    verilog_parser.add_argument("--module", default="n2s_model", help="SystemVerilog module name")
+    verilog_parser.add_argument("--output", default="output/verilog")
     args = parser.parse_args()
     if args.command == "demo":
         raise SystemExit(_demo(args.output))
@@ -128,6 +183,8 @@ def main() -> None:
         raise SystemExit(_quantize_ir(args.model, args.output, args.bits, not args.per_tensor))
     if args.command == "fixedpoint-ir":
         raise SystemExit(_fixedpoint_ir(args.model, args.calibration, args.output))
+    if args.command == "verilog-ir":
+        raise SystemExit(_verilog_ir(args.model, args.calibration, args.output, args.module))
 
 
 if __name__ == "__main__":

@@ -1,8 +1,8 @@
 # Neural2Silicon (N2S)
 
-An experimental compiler for translating trained neural networks into hardware-oriented representations. The current milestone is model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization and a calibrated fixed-point reference simulator.
+An experimental compiler for translating trained neural networks into hardware-oriented representations. The current milestone includes model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization, calibrated fixed-point inference and constant-specialized SystemVerilog generation.
 
-**Current status:** Phase 1 compiler foundation. PyTorch and a strict ONNX subset can be imported. N2S can validate and export IR graphs, quantize weights, calibrate activations, and run a restricted INT8/INT32 fixed-point dense network in software. Digital RTL, analog SPICE and physical GDSII generation are not implemented yet.
+**Current status:** The compiler can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator, and emit combinational SystemVerilog for supported sequential dense networks. The RTL has not yet been simulated or synthesized. Analog SPICE and physical GDSII generation are not implemented.
 
 ## Goals
 
@@ -10,14 +10,15 @@ An experimental compiler for translating trained neural networks into hardware-o
 - Represent operations, tensor shapes, weights, biases and connectivity in a portable IR.
 - Validate graph structure and compare IR evaluation against reference frameworks.
 - Quantize weights and activations explicitly and report numerical error.
-- Add separate digital (constant-specialized RTL) and analog (conductance/SPICE) backends.
+- Generate digital RTL with learned weights and biases embedded as constants, without inferred weight ROM/RAM.
+- Add a separate analog (conductance/SPICE) backend.
 - Eventually generate physical layouts using technology-specific PDKs.
 
 ## Supported model scope
 
 The PyTorch frontend accepts torch.nn.Sequential models containing Linear, ReLU, Identity and Flatten. The ONNX frontend accepts Add, Flatten, Gemm, Identity, MatMul, Relu, Sigmoid and Tanh. Unsupported operators fail explicitly.
 
-The initial fixed-point backend supports strictly sequential, single-input/single-output PyTorch IR graphs containing Linear, ReLU, Identity and Flatten. It uses per-output-channel symmetric INT8 weights, symmetric INT8 activations, INT32 bias and accumulation, and integer Q31 requantization. Unsupported graph shapes or operators fail explicitly.
+The fixed-point and initial SystemVerilog backends support strictly sequential, single-input/single-output dense graphs containing Linear, ReLU, Identity and shape-preserving Flatten. Generated RTL requires rank-2 [batch, features] tensors with known feature dimensions and processes one sample per combinational evaluation. It uses per-output-channel symmetric INT8 weights, symmetric INT8 activations, INT32 biases/accumulators and integer Q31 requantization. Unsupported graph shapes or operators fail explicitly.
 
 ## Install
 
@@ -38,21 +39,25 @@ Create representative calibration data (shape: batch x input_features):
 
     python -c "import numpy as np; np.save('calibration.npy', np.random.default_rng(7).normal(size=(512,8)).astype(np.float32))"
 
-Calibrate and generate a fixed-point model artifact:
+Generate a constant-specialized SystemVerilog module:
 
-    n2s fixedpoint-ir output/demo/model.json calibration.npy --output output/fixedpoint
+    n2s verilog-ir output/demo/model.json calibration.npy --module n2s_top --output output/verilog
 
 The command writes:
-- fixedpoint_model.json: integer weights, INT32 biases, Q31 runtime multipliers and activation scale metadata.
+- model.sv: combinational single-sample SystemVerilog with trained weights and biases embedded as arithmetic constants.
+- fixedpoint_model.json: integer weights, INT32 biases, Q31 multipliers and activation-scale metadata.
 - fixedpoint_report.json: calibrated activation ranges and fixed-point configuration.
+- verilog_report.json: generated RTL scope and explicit simulation/synthesis status.
 
-The fixed-point Python API also exposes FixedPointModel.predict for dequantized outputs and run_integer for raw INT8 outputs.
+The packed input/output buses place feature zero in bits [7:0], feature one in [15:8], and so on. Inputs are already quantized INT8 values. The circuit maps the unused -128 input code to -127 to match the symmetric range used by the fixed-point compiler.
+
+The fixed-point Python API exposes FixedPointModel.predict for dequantized outputs and run_quantized for the integer-only datapath.
 
 ## Quantization scope and limitations
 
 The general weight quantization pass uses signed symmetric uniform quantization with nearest-even rounding. It supports per-tensor and per-channel scales and quantizes parameters marked with role="weight".
 
-The fixed-point simulator uses signed INT8 weights and activations, INT32 bias and accumulator values, and Q31 integer multipliers for requantization. Calibration is offline and currently uses symmetric min/max ranges. The implementation is a software reference model, not synthesized RTL and not a measurement of silicon area, power or latency. Its accumulator overflow checks are explicit. Scale metadata is stored alongside integer constants; no weight ROM is implied or generated by this simulator.
+The fixed-point simulator and RTL use signed INT8 weights and activations, INT32 biases and accumulators, and Q31 integer multipliers for requantization. Calibration is offline and currently uses symmetric min/max ranges. The SystemVerilog backend emits constant multiplications, signed adder chains, combinational activation logic and Q31 requantization without weight ROM/RAM inference. This is RTL generation only: generated source is not proof that the HDL compiles, simulates or synthesizes. No area, timing, power, gate count, GDSII or fabricated-silicon result is claimed until those tools and checks are integrated.
 
 ## Design principles
 
@@ -72,8 +77,9 @@ The fixed-point simulator uses signed INT8 weights and activations, INT32 bias a
 - [x] Signed symmetric weight quantization and error report
 - [x] Activation calibration and INT8/INT32 fixed-point reference inference
 - [ ] Fixed-point export validation and per-layer accuracy diagnostics
-- [ ] Digital constant-specialized Verilog backend
-- [ ] Digital simulation and synthesis integration
+- [x] Initial constant-specialized SystemVerilog backend
+- [ ] RTL compilation and simulation against the fixed-point reference
+- [ ] Logic synthesis and hardware metrics
 - [ ] Analog conductance mapping and SPICE backend
 - [ ] PDK-aware physical design and layout inspection
 

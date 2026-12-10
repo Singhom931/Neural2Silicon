@@ -1,0 +1,248 @@
+"""Constant-specialized SystemVerilog generation for fixed-point N2S models."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from n2s.fixedpoint import FixedPointModel
+
+
+def _identifier(value: str) -> str:
+    result = re.sub(r"[^A-Za-z0-9_]", "_", value) or "n2s_model"
+    return "n2s_" + result if result[0].isdigit() else result
+
+
+def _literal(width: int, value: int) -> str:
+    if width <= 0:
+        raise ValueError("Literal width must be positive.")
+    digits = (width + 3) // 4
+    return f"{width}'sh{(int(value) & ((1 << width) - 1)):0{digits}x}"
+
+
+def _unsigned_literal(width: int, value: int) -> str:
+    if width <= 0 or value < 0 or value >= (1 << width):
+        raise ValueError(f"Value {value} does not fit in unsigned {width}-bit literal.")
+    digits = (width + 3) // 4
+    return f"{width}'h{value:0{digits}x}"
+
+
+def _validate_model(model: FixedPointModel) -> tuple[int, int]:
+    if (model.weight_bits, model.activation_bits, model.accumulator_bits) != (8, 8, 32):
+        raise NotImplementedError("RTL requires INT8 weights/activations and INT32 accumulators.")
+    if len(model.graph.inputs) != 1 or len(model.graph.outputs) != 1:
+        raise NotImplementedError("RTL requires one graph input and one graph output.")
+    if len(model.layers) != len(model.graph.nodes) or not model.layers:
+        raise ValueError("Fixed-point layers do not match a non-empty graph.")
+
+    input_shape = model.graph.inputs[0].shape
+    output_shape = model.graph.outputs[0].shape
+    if len(input_shape) != 2 or len(output_shape) != 2:
+        raise NotImplementedError("RTL currently requires rank-2 [batch, features] tensors.")
+    if input_shape[0] not in (None, 1) or output_shape[0] not in (None, 1):
+        raise NotImplementedError("Generated RTL processes one sample per combinational evaluation.")
+    if not isinstance(input_shape[1], int) or input_shape[1] <= 0:
+        raise ValueError("Input feature dimension must be a known positive integer.")
+    if not isinstance(output_shape[1], int) or output_shape[1] <= 0:
+        raise ValueError("Output feature dimension must be a known positive integer.")
+
+    feature_count = int(input_shape[1])
+    current_value = model.input_name
+    for index, layer in enumerate(model.layers):
+        if layer.input_name != current_value:
+            raise NotImplementedError("RTL requires a strictly sequential graph.")
+        if not model.graph.nodes[index].outputs or layer.output_name != model.graph.nodes[index].outputs[0]:
+            raise ValueError(f"Layer output mismatch for {layer.node_name!r}.")
+
+        if layer.op_type == "Linear":
+            if layer.weight is None:
+                raise ValueError(f"Linear layer {layer.node_name!r} has no quantized weights.")
+            weight = layer.weight
+            if len(weight.shape) != 2 or weight.axis != 0:
+                raise NotImplementedError("Linear weights must be rank-2 and quantized per output channel.")
+            out_features, in_features = weight.shape
+            if in_features != feature_count:
+                raise ValueError(f"Linear layer {layer.node_name!r} input width mismatch.")
+            if len(weight.values) != out_features or len(weight.scales) != out_features:
+                raise ValueError(f"Quantized weight metadata is inconsistent in {layer.node_name!r}.")
+            if layer.bias_int32 is None or len(layer.bias_int32) != out_features:
+                raise ValueError(f"INT32 bias vector is missing or malformed in {layer.node_name!r}.")
+            if len(layer.requant_multipliers or []) != out_features or len(layer.requant_shifts or []) != out_features:
+                raise ValueError(f"Q31 constants are malformed in {layer.node_name!r}.")
+            for row in weight.values:
+                if not isinstance(row, list) or len(row) != in_features:
+                    raise ValueError(f"Quantized weight matrix is malformed in {layer.node_name!r}.")
+                if any(not isinstance(value, int) or not -127 <= value <= 127 for value in row):
+                    raise ValueError("RTL weights must be in the symmetric INT8 range [-127, 127].")
+            if any(not isinstance(value, int) or not -(1 << 31) <= value < (1 << 31) for value in layer.bias_int32):
+                raise ValueError("RTL biases must fit signed INT32.")
+            for multiplier, exponent in zip(layer.requant_multipliers, layer.requant_shifts):
+                if not isinstance(multiplier, int) or not 1 <= multiplier <= 0x7FFFFFFF:
+                    raise ValueError("Q31 multipliers must be positive signed-31-bit integers.")
+                if not isinstance(exponent, int) or not -32 <= exponent <= 63:
+                    raise NotImplementedError("Q31 exponent outside supported RTL shift range [-32, 63].")
+            feature_count = out_features
+
+        elif layer.op_type in ("ReLU", "Identity", "Flatten"):
+            if layer.op_type == "Flatten":
+                attrs = layer.attributes or {}
+                start = int(attrs.get("start_dim", 1))
+                end = int(attrs.get("end_dim", -1))
+                if end < 0:
+                    end += 2
+                if (start, end) != (1, 1):
+                    raise NotImplementedError("RTL only supports Flatten that preserves a rank-2 feature vector.")
+            if len(layer.requant_multipliers or []) != 1 or len(layer.requant_shifts or []) != 1:
+                raise ValueError(f"Scalar Q31 constants are invalid in {layer.node_name!r}.")
+            if not 1 <= layer.requant_multipliers[0] <= 0x7FFFFFFF:
+                raise ValueError(f"Invalid Q31 multiplier in {layer.node_name!r}.")
+            if not -32 <= layer.requant_shifts[0] <= 63:
+                raise NotImplementedError("Q31 exponent outside supported RTL shift range [-32, 63].")
+        else:
+            raise NotImplementedError(f"RTL does not support operation {layer.op_type!r}.")
+        current_value = layer.output_name
+
+    if current_value != model.output_name:
+        raise NotImplementedError("Final fixed-point tensor does not match graph output.")
+    if feature_count != int(output_shape[1]):
+        raise ValueError("Generated output width does not match graph output width.")
+    return int(input_shape[1]), feature_count
+
+
+def generate_verilog(model: FixedPointModel, module_name: str = "n2s_model") -> str:
+    """Generate combinational SystemVerilog; feature zero occupies the least-significant byte."""
+    input_features, output_features = _validate_model(model)
+    module = _identifier(module_name)
+    lines = [
+        "// Generated by Neural2Silicon. Do not edit by hand.",
+        f"// Model: {_identifier(model.graph.name)}",
+        "// Combinational, single-sample, constant-specialized INT8 datapath.",
+        "// Feature 0 is in bits [7:0]; feature i is in bits [8*i +: 8].",
+        "// Weights and biases are RTL literals; no weight ROM/RAM or $readmem* is generated.",
+        f"module {module} (",
+        f"    input  logic signed [{input_features * 8 - 1}:0] in_data,",
+        f"    output logic signed [{output_features * 8 - 1}:0] out_data",
+        ");",
+        "",
+        "    function automatic logic signed [7:0] n2s_requantize_q31 (",
+        "        input logic signed [31:0] accumulator,",
+        "        input logic [31:0] multiplier,",
+        "        input integer exponent",
+        "    );",
+        "        logic signed [127:0] product;",
+        "        logic [127:0] magnitude, quotient, remainder_value, halfway;",
+        "        logic signed [127:0] rounded_value;",
+        "        integer shift_amount;",
+        "        begin",
+        "            product = $signed({{96{accumulator[31]}}, accumulator})",
+        "                    * $signed({96'd0, multiplier});",
+        "            magnitude = product[127] ? -product : product;",
+        "            shift_amount = 31 - exponent;",
+        "            if (shift_amount > 0) begin",
+        "                quotient = magnitude >> shift_amount;",
+        "                remainder_value = magnitude - (quotient << shift_amount);",
+        "                halfway = 128'd1 << (shift_amount - 1);",
+        "                if ((remainder_value > halfway) ||",
+        "                    ((remainder_value == halfway) && quotient[0]))",
+        "                    quotient = quotient + 128'd1;",
+        "            end else if (shift_amount < 0) begin",
+        "                quotient = magnitude << (-shift_amount);",
+        "            end else begin",
+        "                quotient = magnitude;",
+        "            end",
+        "            rounded_value = product[127] ? -$signed(quotient) : $signed(quotient);",
+        "            if (rounded_value > 128'sd127)",
+        "                n2s_requantize_q31 = 8'sd127;",
+        "            else if (rounded_value < -128'sd127)",
+        "                n2s_requantize_q31 = -8'sd127;",
+        "            else",
+        "                n2s_requantize_q31 = rounded_value[7:0];",
+        "        end",
+        "    endfunction",
+        "",
+    ]
+
+    previous = []
+    for feature in range(input_features):
+        name = f"input_feature_{feature}"
+        low = feature * 8
+        lines.append(f"    logic signed [7:0] {name};")
+        lines.append(
+            f"    assign {name} = ($signed(in_data[{low} +: 8]) == -8'sd128) ? "
+            f"-8'sd127 : $signed(in_data[{low} +: 8]);"
+        )
+        previous.append(name)
+    lines.append("")
+
+    for layer_index, layer in enumerate(model.layers):
+        output_count = layer.weight.shape[0] if layer.op_type == "Linear" else len(previous)
+        current = []
+        for output in range(output_count):
+            output_name = f"layer_{layer_index}_feature_{output}"
+            lines.append(f"    logic signed [7:0] {output_name};")
+            current.append(output_name)
+
+        if layer.op_type == "Linear":
+            for output in range(output_count):
+                products = []
+                for input_index in range(len(previous)):
+                    product_name = f"layer_{layer_index}_neuron_{output}_product_{input_index}"
+                    weight_value = layer.weight.values[output][input_index]
+                    lines.append(f"    logic signed [15:0] {product_name};")
+                    lines.append(
+                        f"    assign {product_name} = $signed({previous[input_index]}) * "
+                        f"{_literal(8, weight_value)};"
+                    )
+                    products.append(product_name)
+
+                accumulator_name = f"layer_{layer_index}_neuron_{output}_accumulator"
+                lines.append(f"    logic signed [31:0] {accumulator_name};")
+                terms = [
+                    _literal(32, layer.bias_int32[output]),
+                    *[f"{{{{16{{{name}[15]}}}}, {name}}}" for name in products],
+                ]
+                lines.append(f"    assign {accumulator_name} = {' + '.join(terms)};")
+                lines.append(
+                    f"    assign {current[output]} = n2s_requantize_q31("
+                    f"{accumulator_name}, "
+                    f"{_unsigned_literal(32, layer.requant_multipliers[output])}, "
+                    f"{layer.requant_shifts[output]});"
+                )
+        else:
+            multiplier = layer.requant_multipliers[0]
+            exponent = layer.requant_shifts[0]
+            for output in range(output_count):
+                pre_name = f"layer_{layer_index}_feature_{output}_pre"
+                lines.append(f"    logic signed [7:0] {pre_name};")
+                if layer.op_type == "ReLU":
+                    lines.append(
+                        f"    assign {pre_name} = ({previous[output]} < 8'sd0) ? "
+                        f"8'sd0 : {previous[output]};"
+                    )
+                else:
+                    lines.append(f"    assign {pre_name} = {previous[output]};")
+                lines.append(
+                    f"    assign {current[output]} = n2s_requantize_q31("
+                    f"{{{{24{{{pre_name}[7]}}}}, {pre_name}}}, "
+                    f"{_unsigned_literal(32, multiplier)}, {exponent});"
+                )
+        lines.append("")
+        previous = current
+
+    for feature, name in enumerate(previous):
+        low = feature * 8
+        lines.append(f"    assign out_data[{low} +: 8] = {name};")
+    lines.extend(["endmodule", ""])
+    return "\n".join(lines)
+
+
+def export_verilog(
+    model: FixedPointModel,
+    path: str | Path,
+    *,
+    module_name: str = "n2s_model",
+) -> Path:
+    """Write generated SystemVerilog to a file and return its path."""
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(generate_verilog(model, module_name), encoding="utf-8")
+    return destination
