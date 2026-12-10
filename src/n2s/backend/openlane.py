@@ -123,6 +123,16 @@ def prepare_sky130_design(
         ],
         "CLOCK_PORT": "clk",
         "CLOCK_PERIOD": float(clock_period_ns),
+        # Reduce high-fanout CTS branches and add post-global-route buffering.
+        "CTS_SINK_CLUSTERING_SIZE": 6,
+        "CTS_SINK_CLUSTERING_MAX_DIAMETER": 25,
+        "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 250,
+        "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 15,
+        # Over-repair global-route antenna risk to leave margin for detailed routing.
+        "GRT_ANTENNA_ITERS": 10,
+        "GRT_ANTENNA_MARGIN": 25,
+        # Keep clock-tree metal off the lowest signal layer where practical.
+        "RT_CLOCK_MIN_LAYER": "met2",
         "pdk::sky130A": {
             "MAX_FANOUT_CONSTRAINT": 6,
             "FP_CORE_UTIL": core_utilization,
@@ -189,6 +199,16 @@ antenna and final-view reports.
         "standard_cell_library": "sky130_fd_sc_hd",
         "clock_period_ns": float(clock_period_ns),
         "core_utilization_percent": core_utilization,
+        "physical_optimization": {
+            "max_fanout_constraint": 6,
+            "cts_sink_clustering_size": 6,
+            "cts_sink_clustering_max_diameter_um": 25,
+            "grt_design_repair_max_wire_length_um": 250,
+            "grt_design_repair_max_slew_margin_percent": 15,
+            "grt_antenna_iterations": 10,
+            "grt_antenna_margin_percent": 25,
+            "clock_min_routing_layer": "met2",
+        },
         "interface_latency_cycles": 1,
         "throughput_samples_per_cycle": 1,
         "physical_design_run": False,

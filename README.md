@@ -21,7 +21,7 @@ The PyTorch frontend accepts torch.nn.Sequential models containing Linear, ReLU,
 
 The fixed-point and initial SystemVerilog backends support strictly sequential, single-input/single-output dense graphs containing Linear, ReLU, Identity and shape-preserving Flatten. Generated RTL requires rank-2 [batch, features] tensors with known feature dimensions and processes one sample per combinational evaluation. It uses per-output-channel symmetric INT8 weights, symmetric INT8 activations, INT32 biases/accumulators and integer Q31 requantization. Unsupported graph shapes or operators fail explicitly.
 
-The SKY130 handoff wraps that combinational core with input/output registers and a one-sample-per-cycle valid interface. The initial clock period is a conservative 100 ns constraint, not a measured achievable frequency.
+The SKY130 handoff wraps that combinational core with input/output registers and a one-sample-per-cycle valid interface. The initial clock period is a conservative 100 ns constraint, not a measured achievable frequency. The current physical-design tuning limits fanout to six loads, caps CTS sink clusters at six, enables post-global-route wire buffering, increases antenna repair effort and routes the clock from met2 upward. These are measured-result-driven tuning values; final reports must still confirm that they actually clear each violation.
 
 ## Install
 
@@ -143,7 +143,7 @@ The synthesis command writes:
 - synthesis_report.json: generic cell counts and synthesis metadata.
 - yosys.log: the full synthesis log.
 
-The physical-design command invokes OpenLane 2 Classic, captures its console output in openlane.log and returns the tool exit status. A successful process exit is not a substitute for inspecting timing, DRC, LVS, antenna, routing and final-view reports.
+The physical-design command invokes OpenLane 2 Classic, streams its console output to openlane.log and returns the tool exit status. A successful process exit is not a substitute for inspecting timing, DRC, LVS, antenna, routing and final-view reports. The first complete SKY130 run generated GDS/DEF/LEF/ODB/SDC views with clean Magic DRC, KLayout DRC and Netgen LVS, but inspection found residual antenna pin violations, max-fanout violations and slow-corner max-slew violations. The next configuration tightens CTS clustering, adds post-global-route buffering and increases antenna-repair margin; its results must be checked before the design can be described as signoff-clean.
 
 The standard GitHub Actions workflow builds a deterministic demo MLP, verifies the RTL and clocked wrapper with Icarus, synthesizes the generic netlist with Yosys, and uploads the hardware artifact. A separate SKY130 workflow diagnoses Docker/OpenLane, generates a fresh demo design, attempts the OpenLane 2 Classic physical flow, and uploads logs/results even when the tool exits unsuccessfully. A failed run is not a physical-design result; review the uploaded diagnostics before treating the flow as operational.
 
