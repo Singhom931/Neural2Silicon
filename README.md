@@ -184,6 +184,20 @@ the generated deck. The P+ poly model's published operating range is up to 5 V
 across the device and 500 µA/µm, with preferred current density at or below
 100 µA/µm.
 
+### SKY130 analog simulation command
+
+After installing a complete SKY130A PDK and ngspice, generate or simulate
+the PDK-backed resistor crossbar:
+
+    n2s sky130-analog-spice model.json input.npy --pdk-root ~/.volare --corner tt --simulate --output output/sky130-analog
+
+The command requires both \`libs.tech/ngspice/sky130.lib.spice\` and
+\`libs.ref/sky130_fd_pr/spice\`. It writes the PDK resistor geometry, deck,
+simulation log and output comparison report. The default numerical comparison
+uses a 2% relative tolerance and 10 µV absolute tolerance against the
+floating-point IR; a mismatch is a failed simulation check, not silently
+accepted as a successful analog mapping.
+
 ## Roadmap
 
 - [x] Repository and project skeleton

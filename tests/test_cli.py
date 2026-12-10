@@ -6,7 +6,7 @@ import torch
 from torch import nn
 
 from n2s.cli import (
-    _analog_spice, _demo, _fixedpoint_ir, _inspect_openlane,
+    _analog_spice, _demo, _fixedpoint_ir, _inspect_openlane, _sky130_analog_spice,
     _quantize_ir, _verilog_ir,
 )
 from n2s.export import export_json
@@ -173,3 +173,77 @@ def test_calibrate_analog_device_cli_rejects_malformed_fixed_parameter(tmp_path)
             ["not-an-assignment"],
             None,
         )
+
+
+
+def _make_fake_sky130_pdk(root):
+    pdk = root / "sky130A"
+    library_dir = pdk / "libs.tech" / "ngspice"
+    primitive_dir = pdk / "libs.ref" / "sky130_fd_pr" / "spice"
+    library_dir.mkdir(parents=True)
+    primitive_dir.mkdir(parents=True)
+    (library_dir / "sky130.lib.spice").write_text(
+        ".lib tt\n.endl tt\n", encoding="utf-8"
+    )
+    return pdk
+
+
+def test_sky130_analog_spice_cli_writes_deck_and_report(tmp_path):
+    model = nn.Sequential(nn.Linear(3, 4), nn.ReLU(), nn.Linear(4, 2)).eval()
+    graph = from_pytorch(model, torch.randn(1, 3))
+    source = export_json(graph, tmp_path / "model.json")
+    input_path = tmp_path / "input.npy"
+    np.save(input_path, np.asarray([0.1, -0.2, 0.3], dtype=np.float32))
+    _make_fake_sky130_pdk(tmp_path)
+    output = tmp_path / "sky130-analog"
+
+    assert _sky130_analog_spice(
+        str(source), str(input_path), str(tmp_path), str(output),
+        "tt", 10e-6, 100e-6, 0.1, 0.69, 300.0, False,
+    ) == 0
+    assert (output / "sky130_analog_model.cir").is_file()
+    report = json.loads(
+        (output / "sky130_analog_report.json").read_text(encoding="utf-8")
+    )
+    assert report["resistor_model"] == "sky130_fd_pr__res_high_po"
+    assert report["simulation_performed"] is False
+    assert report["resistor_count"] == 40
+    assert report["max_resistor_current_density_ua_per_um"] < 100
+
+
+def test_sky130_analog_spice_cli_simulates_and_compares_output(tmp_path, monkeypatch):
+    model = nn.Sequential(nn.Linear(3, 2)).eval()
+    graph = from_pytorch(model, torch.randn(1, 3))
+    source = export_json(graph, tmp_path / "model.json")
+    input_path = tmp_path / "input.npy"
+    np.save(input_path, np.asarray([[0.1, -0.2, 0.3]], dtype=np.float32))
+    _make_fake_sky130_pdk(tmp_path)
+    output = tmp_path / "sky130-analog"
+
+    def fake_run_ngspice(deck_path, output_dir):
+        report = json.loads(
+            (output_dir / "sky130_analog_report.json").read_text(encoding="utf-8")
+        )
+        voltages = {
+            name: float(value) * 0.1
+            for name, value in zip(
+                report["output_nodes"], report["reference_output"]
+            )
+        }
+        return {
+            "schema": "n2s.ngspice-run-report/v1",
+            "simulation_performed": True,
+            "all_output_voltages_parsed": True,
+            "output_nodes": report["output_nodes"],
+            "output_voltages": voltages,
+        }
+
+    monkeypatch.setattr("n2s.backend.spice.run_ngspice", fake_run_ngspice)
+    assert _sky130_analog_spice(
+        str(source), str(input_path), str(tmp_path), str(output),
+        "tt", 10e-6, 100e-6, 0.1, 0.69, 300.0, True,
+    ) == 0
+    simulation = json.loads(
+        (output / "sky130_ngspice_report.json").read_text(encoding="utf-8")
+    )
+    assert simulation["numerical_validation"]["passed"] is True

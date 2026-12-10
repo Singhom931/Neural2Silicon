@@ -223,6 +223,10 @@ def test_generate_sky130_resistor_crossbar_uses_pdk_model(tmp_path):
     graph = from_pytorch(model, torch.randn(1, 3))
     ngspice_dir = tmp_path / "sky130A" / "libs.tech" / "ngspice"
     ngspice_dir.mkdir(parents=True)
+    primitive_dir = (
+        tmp_path / "sky130A" / "libs.ref" / "sky130_fd_pr" / "spice"
+    )
+    primitive_dir.mkdir(parents=True)
     library = ngspice_dir / "sky130.lib.spice"
     library.write_text(".lib tt\n.endl tt\n", encoding="utf-8")
 

@@ -298,6 +298,97 @@ def _analog_spice(
 
 
 
+
+def _sky130_analog_spice(
+    model_path: str,
+    input_path: str,
+    pdk_root: str,
+    output_dir: str,
+    corner: str,
+    g_min: float,
+    g_max: float,
+    v_ref: float,
+    resistor_width_um: float,
+    max_resistor_length_um: float,
+    simulate: bool,
+) -> int:
+    from n2s.backend.sky130_analog import generate_sky130_resistor_crossbar
+    from n2s.backend.spice import run_ngspice
+    from n2s.export import load_json
+
+    graph = load_json(model_path)
+    loaded = np.load(input_path, allow_pickle=False)
+    if isinstance(loaded, np.lib.npyio.NpzFile):
+        try:
+            if not loaded.files:
+                raise ValueError("Input NPZ file contains no arrays.")
+            sample = loaded[loaded.files[0]]
+        finally:
+            loaded.close()
+    else:
+        sample = loaded
+
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    deck, report = generate_sky130_resistor_crossbar(
+        graph,
+        sample,
+        pdk_root=pdk_root,
+        corner=corner,
+        g_min=g_min,
+        g_max=g_max,
+        v_ref=v_ref,
+        resistor_width_um=resistor_width_um,
+        max_resistor_length_um=max_resistor_length_um,
+    )
+    deck_path = destination / "sky130_analog_model.cir"
+    deck_path.write_text(deck, encoding="utf-8")
+    report["deck"] = str(deck_path.resolve())
+    report_path = destination / "sky130_analog_report.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+
+    if not simulate:
+        print("SKY130 resistor deck generated. Use --simulate to run it with ngspice.")
+        return 0
+
+    simulation = run_ngspice(deck_path, destination)
+    expected_volts = (
+        np.asarray(report["reference_output"], dtype=np.float64) * float(v_ref)
+    )
+    nodes = report["output_nodes"]
+    if not simulation["all_output_voltages_parsed"]:
+        validation = {
+            "passed": False,
+            "reason": "ngspice output-node voltages could not all be parsed.",
+        }
+    else:
+        actual_volts = np.asarray(
+            [simulation["output_voltages"][node] for node in nodes],
+            dtype=np.float64,
+        )
+        errors = actual_volts - expected_volts
+        validation = {
+            "passed": bool(np.allclose(actual_volts, expected_volts, rtol=0.02, atol=1e-5)),
+            "reference_output_volts": expected_volts.tolist(),
+            "simulated_output_volts": actual_volts.tolist(),
+            "max_absolute_error_volts": (
+                float(np.max(np.abs(errors))) if errors.size else 0.0
+            ),
+            "rtol": 0.02,
+            "atol": 1e-5,
+        }
+    simulation["numerical_validation"] = validation
+    simulation["comparison_target"] = (
+        "floating-point N2S IR; PDK device-model deviation is reported, not assumed zero"
+    )
+    simulation_path = destination / "sky130_ngspice_report.json"
+    simulation_path.write_text(json.dumps(simulation, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(simulation, indent=2))
+    return 0 if validation["passed"] else 1
+
+
+
 def _calibrate_analog_device(
     model_file: str,
     output_dir: str,
@@ -414,6 +505,20 @@ def main() -> None:
     inspect_parser.add_argument("design_dir", help="prepared OpenLane design directory")
     inspect_parser.add_argument("--run-dir", default=None, help="specific OpenLane run directory; defaults to latest run")
     inspect_parser.add_argument("--output", default=None, help="inspection JSON output path")
+    sky130_analog_parser = subparsers.add_parser(
+        "sky130-analog-spice",
+        help="generate and optionally simulate a SKY130 P+ poly resistor crossbar",
+    )
+    sky130_analog_parser.add_argument("model", help="path to N2S model.json")
+    sky130_analog_parser.add_argument("input", help="one input vector in .npy or .npz form")
+    sky130_analog_parser.add_argument("--pdk-root", required=True, help="complete SKY130 PDK root")
+    sky130_analog_parser.add_argument("--corner", default="tt", choices=["tt", "ss", "ff", "sf", "fs"])
+    sky130_analog_parser.add_argument("--g-min", type=float, default=10e-6)
+    sky130_analog_parser.add_argument("--g-max", type=float, default=100e-6)
+    sky130_analog_parser.add_argument("--v-ref", type=float, default=0.1)
+    sky130_analog_parser.add_argument("--resistor-width-um", type=float, default=0.69)
+    sky130_analog_parser.add_argument("--max-resistor-length-um", type=float, default=300.0)
+    sky130_analog_parser.add_argument("--simulate", action="store_true", help="run ngspice using the PDK model")
     calibration_parser = subparsers.add_parser(
         "calibrate-analog-device",
         help="measure a supplied SPICE device subcircuit's conductance range with ngspice",
@@ -478,6 +583,15 @@ def main() -> None:
                 args.model, args.input, args.output,
                 args.g_min, args.g_max, args.v_ref, args.simulate,
                 args.device_calibration,
+            )
+        )
+    if args.command == "sky130-analog-spice":
+        raise SystemExit(
+            _sky130_analog_spice(
+                args.model, args.input, args.pdk_root, args.output,
+                args.corner, args.g_min, args.g_max, args.v_ref,
+                args.resistor_width_um, args.max_resistor_length_um,
+                args.simulate,
             )
         )
 

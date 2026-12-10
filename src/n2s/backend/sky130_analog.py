@@ -95,12 +95,15 @@ def _resolve_sky130_spice_library(pdk_root: str | Path) -> tuple[Path, Path]:
     candidates = [root, root / "sky130A"]
     for candidate in candidates:
         library = candidate / "libs.tech" / "ngspice" / "sky130.lib.spice"
-        if library.is_file():
+        primitive_models = candidate / "libs.ref" / "sky130_fd_pr" / "spice"
+        if library.is_file() and primitive_models.is_dir():
             return candidate, library.resolve()
-    expected = root / "sky130A" / "libs.tech" / "ngspice" / "sky130.lib.spice"
+    expected = root / "sky130A"
     raise FileNotFoundError(
-        "Could not find the SKY130 ngspice model library. Expected "
-        f"{expected} or <pdk-root>/libs.tech/ngspice/sky130.lib.spice."
+        "Could not find a complete SKY130 ngspice model tree. Expected "
+        f"{expected / 'libs.tech' / 'ngspice' / 'sky130.lib.spice'} and "
+        f"{expected / 'libs.ref' / 'sky130_fd_pr' / 'spice'} (or the "
+        "corresponding paths directly under <pdk-root>)."
     )
 
 
@@ -155,6 +158,11 @@ def generate_sky130_resistor_crossbar(
         )
     if not np.all(np.isfinite(samples)):
         raise ValueError("Input contains NaN or infinity.")
+    max_input_voltage = float(np.max(np.abs(samples[0] * v_ref))) if samples.size else 0.0
+    if max_input_voltage > 5.0:
+        raise ValueError(
+            f"Input voltage {max_input_voltage:.4g} V exceeds the 5 V P+ poly model range."
+        )
 
     tensor_nodes: dict[str, list[str]] = {
         input_spec.name: [f"n2s_input_{index}" for index in range(samples.shape[1])]
@@ -180,14 +188,29 @@ def generate_sky130_resistor_crossbar(
     layer_reports: list[dict[str, Any]] = []
     resistor_geometries: list[dict[str, float]] = []
     resistor_index = 0
+    max_current_density_ua_per_um = 0.0
 
-    def add_pdk_resistor(label: str, node_a: str, node_b: str, target: float) -> None:
+    def add_pdk_resistor(
+        label: str, node_a: str, node_b: str, target: float, input_voltage: float
+    ) -> None:
+        nonlocal max_current_density_ua_per_um
         nonlocal resistor_index
         geometry = sky130_res_high_po_geometry(
             target,
             width_um=resistor_width_um,
             max_length_um=max_resistor_length_um,
         )
+        current_density = (
+            abs(float(input_voltage)) / float(target) * 1e6 / float(resistor_width_um)
+        )
+        max_current_density_ua_per_um = max(
+            max_current_density_ua_per_um, current_density
+        )
+        if current_density > 500.0:
+            raise ValueError(
+                f"Resistor current density {current_density:.3f} uA/um exceeds "
+                "the documented 500 uA/um P+ poly device limit."
+            )
         lines.append(
             f"X_N2S_R{resistor_index}_{label} {node_a} {node_b} "
             f"{_RESISTOR_MODEL} w={geometry['width_um']:.4f} "
@@ -262,12 +285,14 @@ def generate_sky130_resistor_crossbar(
                         input_node,
                         sum_positive,
                         1.0 / g_positive,
+                        float(samples[0, input_index] * v_ref),
                     )
                     add_pdk_resistor(
                         f"L{layer_index}_N{output_index}_I{input_index}_N",
                         input_node,
                         sum_negative,
                         1.0 / g_negative,
+                        float(samples[0, input_index] * v_ref),
                     )
 
                 bias_current = float(v_ref * scale * bias[output_index])
@@ -390,6 +415,11 @@ def generate_sky130_resistor_crossbar(
         "resistor_width_um": float(resistor_width_um),
         "resistor_count": resistor_index,
         "resistor_geometry": resistor_geometries,
+        "max_input_voltage_v": max_input_voltage,
+        "max_resistor_current_density_ua_per_um": float(max_current_density_ua_per_um),
+        "preferred_current_density_limit_ua_per_um": 100.0,
+        "documented_absolute_current_density_limit_ua_per_um": 500.0,
+        "preferred_current_density_exceeded": bool(max_current_density_ua_per_um > 100.0),
         "max_resistor_length_um": float(max_resistor_length_um),
         "g_min_siemens": float(g_min),
         "g_max_siemens": float(g_max),
