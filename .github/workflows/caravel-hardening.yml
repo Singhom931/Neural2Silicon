@@ -1,0 +1,145 @@
+name: Caravel macro and wrapper hardening
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/caravel-hardening.yml"
+      - "examples/caravel/**"
+      - "src/n2s/backend/openlane.py"
+      - "src/n2s/backend/verilog.py"
+      - "src/n2s/fixedpoint.py"
+      - "src/n2s/cli.py"
+
+concurrency:
+  group: caravel-hardening-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  caravel-hardening:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Neural2Silicon and OpenLane 2
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+          python -m pip install openlane
+      - name: Prepare pinned Caravel fixed geometry
+        run: python examples/caravel/scripts/setup_caravel.py
+      - name: Check Docker and reclaim disk before OpenLane
+        run: |
+          docker version
+          df -h /
+          sudo apt-get clean
+          rm -rf "$HOME/.cache/pip"
+          sudo docker system prune -af --volumes || true
+          df -h /
+      - name: Generate deterministic 4-4-2 Caravel test macro
+        run: |
+          mkdir -p examples/caravel/build/n2s_generated
+          python - <<'PY'
+          import numpy as np
+          from n2s.export import export_json
+          from n2s.ir import ModelGraph, Node, Parameter, TensorSpec, validate_graph
+
+          rng = np.random.default_rng(7)
+          parameters = {
+              "layer_0.weight": Parameter.from_array(
+                  "layer_0.weight", rng.normal(0, 0.25, (4, 4)).astype(np.float32), "weight"
+              ),
+              "layer_0.bias": Parameter.from_array(
+                  "layer_0.bias", rng.normal(0, 0.08, (4,)).astype(np.float32), "bias"
+              ),
+              "layer_2.weight": Parameter.from_array(
+                  "layer_2.weight", rng.normal(0, 0.25, (2, 4)).astype(np.float32), "weight"
+              ),
+              "layer_2.bias": Parameter.from_array(
+                  "layer_2.bias", rng.normal(0, 0.08, (2,)).astype(np.float32), "bias"
+              ),
+          }
+          graph = ModelGraph(
+              name="n2s_demo_compact_ir",
+              framework="numpy",
+              inputs=[TensorSpec("input_0", [None, 4])],
+              outputs=[TensorSpec("tensor_2", [None, 2])],
+              nodes=[
+                  Node(
+                      "layer_0_linear", "Linear", ["input_0"], ["tensor_0"],
+                      attributes={"has_bias": True},
+                      parameters=["layer_0.weight", "layer_0.bias"],
+                  ),
+                  Node("layer_1_relu", "ReLU", ["tensor_0"], ["tensor_1"]),
+                  Node(
+                      "layer_2_linear", "Linear", ["tensor_1"], ["tensor_2"],
+                      attributes={"has_bias": True},
+                      parameters=["layer_2.weight", "layer_2.bias"],
+                  ),
+              ],
+              parameters=parameters,
+              metadata={"purpose": "Caravel wrapper integration smoke-test fixture"},
+          )
+          validate_graph(graph)
+          export_json(graph, "examples/caravel/build/n2s_generated/model.json")
+          np.save(
+              "examples/caravel/build/n2s_generated/calibration.npy",
+              rng.normal(size=(512, 4)).astype(np.float32),
+          )
+          PY
+          n2s verilog-ir \
+            examples/caravel/build/n2s_generated/model.json \
+            examples/caravel/build/n2s_generated/calibration.npy \
+            --module n2s_core \
+            --output examples/caravel/build/n2s_generated
+      - name: Harden N2S Caravel macro
+        id: harden_macro
+        timeout-minutes: 100
+        run: |
+          python -m openlane --docker-no-tty --dockerized --flow Classic \
+            examples/caravel/openlane/n2s_caravel_user_project/config.json
+      - name: Package hardened macro GDS, LEF, netlist and corner SPEFs
+        id: package_macro
+        if: steps.harden_macro.outcome == 'success'
+        run: python examples/caravel/scripts/package_caravel_macro.py
+      - name: Harden Caravel fixed-geometry user project wrapper
+        id: harden_wrapper
+        if: steps.package_macro.outcome == 'success'
+        timeout-minutes: 110
+        run: |
+          python -m openlane --docker-no-tty --dockerized --flow Classic \
+            examples/caravel/openlane/user_project_wrapper/config.json
+      - name: Check Caravel macro physical result
+        if: steps.harden_macro.outcome == 'success'
+        run: |
+          python examples/caravel/scripts/check_caravel_physical.py \
+            --design-dir examples/caravel/openlane/n2s_caravel_user_project \
+            --output examples/caravel/build/macro_physical_gate.json
+      - name: Check Caravel wrapper physical result
+        if: steps.harden_wrapper.outcome == 'success'
+        run: |
+          python examples/caravel/scripts/check_caravel_physical.py \
+            --design-dir examples/caravel/openlane/user_project_wrapper \
+            --output examples/caravel/build/wrapper_physical_gate.json
+      - name: Upload Caravel hardening artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n2s-caravel-hardening-${{ github.sha }}
+          path: |
+            examples/caravel/build/
+            examples/caravel/gds/
+            examples/caravel/lef/
+            examples/caravel/verilog/gl/
+            examples/caravel/spef/multicorner/
+            examples/caravel/openlane/n2s_caravel_user_project/runs/*/final/
+            examples/caravel/openlane/user_project_wrapper/runs/*/final/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Mark failed or incomplete Caravel hardening
+        if: always() && (steps.harden_macro.outcome != 'success' || steps.package_macro.outcome != 'success' || steps.harden_wrapper.outcome != 'success')
+        run: exit 1
