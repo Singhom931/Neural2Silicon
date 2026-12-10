@@ -43,6 +43,11 @@ class FixedPointLayer:
     weight: QuantizedTensor | None = None
     bias_int32: list[int] | None = None
     bias_scale: list[float] | None = None
+    weight_parameter: str | None = None
+    bias_parameter: str | None = None
+    requant_multipliers: list[int] | None = None
+    requant_shifts: list[int] | None = None
+    attributes: dict[str, Any] | None = None
 
 
 @dataclass
@@ -62,14 +67,13 @@ class FixedPointModel:
     def output_name(self) -> str:
         return self.graph.outputs[0].name
 
-    def run_integer(self, input_data: np.ndarray) -> np.ndarray:
-        """Run the quantized network and return the signed INT8 output tensor."""
-        if len(self.graph.inputs) != 1 or len(self.graph.outputs) != 1:
-            raise NotImplementedError("Fixed-point inference currently requires one input and one output.")
-        if not self.layers:
-            raise ValueError("Fixed-point model has no executable layers.")
-
+    def quantize_input(self, input_data: np.ndarray) -> np.ndarray:
+        """Convert real-valued input features to the model's signed INT8 input format."""
         x = np.asarray(input_data)
+        if not np.issubdtype(x.dtype, np.number):
+            raise TypeError("Input must be a numeric array.")
+        if not np.all(np.isfinite(x)):
+            raise ValueError("Input contains NaN or infinity.")
         input_spec = self.graph.inputs[0]
         if x.ndim != len(input_spec.shape):
             raise ValueError(
@@ -77,15 +81,37 @@ class FixedPointModel:
             )
         for axis, (expected, actual) in enumerate(zip(input_spec.shape, x.shape)):
             if isinstance(expected, int) and expected != actual:
-                raise ValueError(
-                    f"Input dimension {axis} is {actual}; expected {expected}."
-                )
-        if not np.all(np.isfinite(x)):
-            raise ValueError("Input contains NaN or infinity.")
+                raise ValueError(f"Input dimension {axis} is {actual}; expected {expected}.")
+        scale = self.activation_ranges[self.input_name].scale
+        return np.clip(
+            np.rint(x.astype(np.float64) / scale), _INT8_MIN, _INT8_MAX
+        ).astype(np.int8)
 
-        input_scale = self.activation_ranges[self.input_name].scale
-        qx = np.clip(np.rint(x.astype(np.float64) / input_scale),
-                     _INT8_MIN, _INT8_MAX).astype(np.int8)
+    def run_quantized(self, input_data: np.ndarray) -> np.ndarray:
+        """Execute the network using an already-quantized INT8 input tensor.
+
+        This method keeps the complete network datapath integer-only. Input
+        encoding and output decoding happen at the model boundary.
+        """
+        if len(self.graph.inputs) != 1 or len(self.graph.outputs) != 1:
+            raise NotImplementedError("Fixed-point inference currently requires one input and one output.")
+        if not self.layers:
+            raise ValueError("Fixed-point model has no executable layers.")
+
+        qx = np.asarray(input_data)
+        if not np.issubdtype(qx.dtype, np.integer):
+            raise TypeError("run_quantized expects an integer input tensor.")
+        if np.any(qx < _INT8_MIN) or np.any(qx > _INT8_MAX):
+            raise ValueError("Quantized input values must be in the symmetric INT8 range [-127, 127].")
+        input_spec = self.graph.inputs[0]
+        if qx.ndim != len(input_spec.shape):
+            raise ValueError(
+                f"Input rank {qx.ndim} does not match expected rank {len(input_spec.shape)}."
+            )
+        for axis, (expected, actual) in enumerate(zip(input_spec.shape, qx.shape)):
+            if isinstance(expected, int) and expected != actual:
+                raise ValueError(f"Input dimension {axis} is {actual}; expected {expected}.")
+        qx = qx.astype(np.int8, copy=False)
 
         for layer in self.layers:
             if layer.op_type == "Linear":
@@ -94,28 +120,21 @@ class FixedPointModel:
                 weight = np.asarray(layer.weight.values, dtype=np.int64)
                 accum = np.matmul(qx.astype(np.int64), weight.T)
                 if layer.bias_int32 is not None:
-                    bias = np.asarray(layer.bias_int32, dtype=np.int64)
-                    accum = accum + bias
+                    accum = accum + np.asarray(layer.bias_int32, dtype=np.int64)
                 if np.any(accum < _INT32_MIN) or np.any(accum > _INT32_MAX):
-                    raise OverflowError(
-                        f"INT32 accumulator overflow in layer {layer.node_name!r}."
-                    )
-                assert layer.weight.axis is not None
-                output_multipliers = [
-                    layer.input_scale * scale / layer.output_scale
-                    for scale in layer.weight.scales
-                ]
-                qx = _requantize_per_last_channel(accum, output_multipliers)
+                    raise OverflowError(f"INT32 accumulator overflow in layer {layer.node_name!r}.")
+                qx = _requantize_per_last_channel_encoded(
+                    accum, layer.requant_multipliers or [], layer.requant_shifts or []
+                )
             else:
                 if layer.op_type == "ReLU":
                     source = np.maximum(qx.astype(np.int16), 0).astype(np.int64)
                 elif layer.op_type in ("Identity", "Flatten"):
                     source = qx.astype(np.int64)
                     if layer.op_type == "Flatten":
-                        # PyTorch Flatten dimensions refer to the full tensor;
-                        # the graph frontend keeps the batch axis intact.
-                        start = int(layer_attributes(self.graph, layer.node_name)["start_dim"])
-                        end = int(layer_attributes(self.graph, layer.node_name).get("end_dim", -1))
+                        attributes = layer.attributes or {}
+                        start = int(attributes.get("start_dim", 1))
+                        end = int(attributes.get("end_dim", -1))
                         if start < 0:
                             start += source.ndim
                         if end < 0:
@@ -131,10 +150,17 @@ class FixedPointModel:
                     raise NotImplementedError(
                         f"Fixed-point backend does not support {layer.op_type!r}."
                     )
-                ratio = layer.input_scale / layer.output_scale
-                qx = _requantize_scalar(source, ratio)
+                multipliers = layer.requant_multipliers or []
+                shifts = layer.requant_shifts or []
+                if len(multipliers) != 1 or len(shifts) != 1:
+                    raise ValueError(f"Invalid requantization constants for {layer.node_name!r}.")
+                qx = _requantize_scalar_encoded(source, multipliers[0], shifts[0])
 
         return np.asarray(qx, dtype=np.int8)
+
+    def run_integer(self, input_data: np.ndarray) -> np.ndarray:
+        """Quantize real input at the boundary, then run the integer datapath."""
+        return self.run_quantized(self.quantize_input(input_data))
 
     def predict(self, input_data: np.ndarray) -> np.ndarray:
         """Return dequantized floating-point outputs for comparison and convenience."""
@@ -158,6 +184,10 @@ class FixedPointModel:
                     "output_scale": item.output_scale,
                     "weight_scales": item.weight.scales if item.weight else None,
                     "bias_int32": item.bias_int32,
+                    "weight_parameter": item.weight_parameter,
+                    "bias_parameter": item.bias_parameter,
+                    "requant_multipliers": item.requant_multipliers,
+                    "requant_shifts": item.requant_shifts,
                 }
                 for item in self.layers
             ],
@@ -203,6 +233,11 @@ class FixedPointModel:
                     "weight": layer.weight.to_dict() if layer.weight else None,
                     "bias_int32": layer.bias_int32,
                     "bias_scale": layer.bias_scale,
+                    "weight_parameter": layer.weight_parameter,
+                    "bias_parameter": layer.bias_parameter,
+                    "requant_multipliers": layer.requant_multipliers,
+                    "requant_shifts": layer.requant_shifts,
+                    "attributes": layer.attributes,
                 }
                 for layer in self.layers
             ],
@@ -279,8 +314,11 @@ def _float_trace(graph: ModelGraph, input_batch: np.ndarray) -> dict[str, np.nda
 def _activation_range(name: str, values: list[np.ndarray]) -> ActivationRange:
     if not values:
         raise ValueError(f"No calibration values were collected for {name!r}.")
-    minimum = min(float(np.min(item)) for item in values if item.size)
-    maximum = max(float(np.max(item)) for item in values if item.size)
+    non_empty = [np.asarray(item) for item in values if np.asarray(item).size]
+    if not non_empty:
+        raise ValueError(f"Calibration values for {name!r} are all empty.")
+    minimum = min(float(np.min(item)) for item in non_empty)
+    maximum = max(float(np.max(item)) for item in non_empty)
     if not math.isfinite(minimum) or not math.isfinite(maximum):
         raise ValueError(f"Calibration values for {name!r} contain NaN or infinity.")
     max_abs = max(abs(minimum), abs(maximum))
@@ -318,6 +356,38 @@ def _quantize_multiplier(real_multiplier: float) -> tuple[int, int]:
 def _multiply_by_quantized_multiplier(value: int, multiplier: int, exponent: int) -> int:
     product = int(value) * int(multiplier)
     return _round_divide_by_power_of_two(product, 31 - exponent)
+
+def _requantize_scalar_encoded(
+    values: np.ndarray, multiplier: int, exponent: int
+) -> np.ndarray:
+    source = np.asarray(values, dtype=np.int64)
+    result = np.empty(source.shape, dtype=np.int64)
+    source_flat = source.reshape(-1)
+    result_flat = result.reshape(-1)
+    for index, value in enumerate(source_flat):
+        result_flat[index] = _multiply_by_quantized_multiplier(
+            int(value), multiplier, exponent
+        )
+    return np.clip(result, _INT8_MIN, _INT8_MAX).astype(np.int8)
+
+
+def _requantize_per_last_channel_encoded(
+    values: np.ndarray, multipliers: list[int], exponents: list[int]
+) -> np.ndarray:
+    source = np.asarray(values, dtype=np.int64)
+    if source.ndim == 0 or source.shape[-1] != len(multipliers) or len(multipliers) != len(exponents):
+        raise ValueError("Per-channel requantization constants do not match the last dimension.")
+    result = np.empty(source.shape, dtype=np.int64)
+    source_flat = source.reshape(-1)
+    result_flat = result.reshape(-1)
+    channels = source.shape[-1]
+    for index, value in enumerate(source_flat):
+        channel = index % channels
+        result_flat[index] = _multiply_by_quantized_multiplier(
+            int(value), multipliers[channel], exponents[channel]
+        )
+    return np.clip(result, _INT8_MIN, _INT8_MAX).astype(np.int8)
+
 
 
 def _requantize_scalar(values: np.ndarray, real_multiplier: float) -> np.ndarray:
@@ -439,12 +509,19 @@ def compile_fixed_point(
             else:
                 bias_int32 = [0] * len(weight.scales)
                 bias_scale = [input_scale * scale for scale in weight.scales]
+            ratios = [input_scale * scale / output_scale for scale in weight.scales]
+            encoded = [_quantize_multiplier(item) for item in ratios]
+            bias_name = node.parameters[1] if node.attributes.get("has_bias", False) else None
             layers.append(
                 FixedPointLayer(
                     node_name=node.name, op_type=node.op_type,
                     input_name=input_name, output_name=output_name,
                     input_scale=input_scale, output_scale=output_scale,
                     weight=weight, bias_int32=bias_int32, bias_scale=bias_scale,
+                    weight_parameter=weight_name, bias_parameter=bias_name,
+                    requant_multipliers=[item[0] for item in encoded],
+                    requant_shifts=[item[1] for item in encoded],
+                    attributes=dict(node.attributes),
                 )
             )
         elif node.op_type in ("ReLU", "Identity", "Flatten"):
@@ -453,11 +530,15 @@ def compile_fixed_point(
                 end = int(node.attributes.get("end_dim", -1))
                 if start == 0:
                     raise NotImplementedError("Fixed-point Flatten cannot flatten the batch axis.")
+            multiplier, exponent = _quantize_multiplier(input_scale / output_scale)
             layers.append(
                 FixedPointLayer(
                     node_name=node.name, op_type=node.op_type,
                     input_name=input_name, output_name=output_name,
                     input_scale=input_scale, output_scale=output_scale,
+                    requant_multipliers=[multiplier],
+                    requant_shifts=[exponent],
+                    attributes=dict(node.attributes),
                 )
             )
         else:

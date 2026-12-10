@@ -46,10 +46,24 @@ def test_fixedpoint_supports_dynamic_batch_and_reports_scales():
 
 
 def test_fixedpoint_rejects_unsupported_operator():
-    model = nn.Sequential(nn.Linear(4, 4), nn.Sigmoid()).eval()
-    graph = from_pytorch  # keep the failure assertion focused on compiler input validation
-    with pytest.raises(Exception):
-        from_pytorch(model, torch.randn(1, 4))
+    model = make_model()
+    graph = from_pytorch(model, torch.randn(1, 4))
+    graph.nodes[1].op_type = "Sigmoid"
+    with pytest.raises(NotImplementedError, match="Sigmoid"):
+        compile_fixed_point(graph, torch.randn(32, 4))
+
+
+def test_integer_input_path_uses_serialized_q31_constants():
+    model = make_model()
+    graph = from_pytorch(model, torch.randn(1, 4))
+    fixed = compile_fixed_point(graph, torch.randn(64, 4))
+    sample = torch.randn(11, 4).numpy()
+    quantized_input = fixed.quantize_input(sample)
+    assert quantized_input.dtype == np.int8
+    assert np.array_equal(fixed.run_integer(sample), fixed.run_quantized(quantized_input))
+    artifact = fixed.to_dict()
+    assert all(layer["requant_multipliers"] for layer in artifact["layers"])
+    assert all(layer["requant_shifts"] for layer in artifact["layers"])
 
 
 def test_fixedpoint_rejects_empty_calibration_data():
