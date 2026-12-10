@@ -4,7 +4,10 @@ import numpy as np
 import torch
 from torch import nn
 
-from n2s.cli import _analog_spice, _demo, _fixedpoint_ir, _quantize_ir, _verilog_ir
+from n2s.cli import (
+    _analog_spice, _demo, _fixedpoint_ir, _inspect_openlane,
+    _quantize_ir, _verilog_ir,
+)
 from n2s.export import export_json
 from n2s.frontend.pytorch import from_pytorch
 
@@ -100,3 +103,22 @@ def test_analog_spice_cli_writes_deck_and_mapping_report(tmp_path):
     assert report["backend"] == "ideal_differential_conductance_crossbar"
     assert report["simulation_performed"] is False
     assert len(report["layers"]) == 3
+
+
+
+def test_inspect_openlane_cli_writes_json_report(tmp_path):
+    design_dir = tmp_path / "design"
+    run_dir = design_dir / "runs" / "RUN_CLI"
+    final_dir = run_dir / "final"
+    (final_dir / "gds").mkdir(parents=True)
+    (final_dir / "gds" / "chip.gds").write_bytes(b"GDS")
+    (final_dir / "metrics.json").write_text(
+        json.dumps({"timing__setup__ws": -0.1}), encoding="utf-8"
+    )
+    output = tmp_path / "reports" / "inspection.json"
+
+    assert _inspect_openlane(str(design_dir), None, str(output)) == 0
+    report = json.loads(output.read_text(encoding="utf-8"))
+    assert report["run_tag"] == "RUN_CLI"
+    assert report["gds_generated"] is True
+    assert report["signoff_verified"] is False

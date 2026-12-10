@@ -289,6 +289,27 @@ def _analog_spice(
         print("SPICE deck generated. Use --simulate to run ngspice.")
     return 0
 
+
+
+def _inspect_openlane(
+    design_dir: str,
+    run_dir: str | None,
+    output_path: str | None,
+) -> int:
+    from n2s.backend.openlane import inspect_openlane_results
+
+    report = inspect_openlane_results(design_dir, run_dir)
+    destination = (
+        Path(output_path).expanduser().resolve()
+        if output_path
+        else Path(design_dir).expanduser().resolve() / "openlane_inspection.json"
+    )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    print(f"\nOpenLane inspection report written to: {destination}")
+    return 0 if report["run_directory_found"] else 1
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="n2s", description="Neural network to hardware compiler (early development)."
@@ -339,6 +360,12 @@ def main() -> None:
     openlane_parser.add_argument("design_dir", help="directory containing SKY130 config.json and src/")
     openlane_parser.add_argument("--pdk-root", default=None, help="existing Volare/PDK root directory")
     openlane_parser.add_argument("--dockerized", action="store_true", help="run OpenLane through Docker")
+    inspect_parser = subparsers.add_parser(
+        "inspect-openlane", help="inventory generated OpenLane layout, metrics and signoff reports"
+    )
+    inspect_parser.add_argument("design_dir", help="prepared OpenLane design directory")
+    inspect_parser.add_argument("--run-dir", default=None, help="specific OpenLane run directory; defaults to latest run")
+    inspect_parser.add_argument("--output", default=None, help="inspection JSON output path")
     analog_parser = subparsers.add_parser(
         "analog-spice", help="generate an ideal differential-conductance SPICE crossbar deck"
     )
@@ -370,6 +397,10 @@ def main() -> None:
     if args.command == "run-openlane-sky130":
         raise SystemExit(
             _run_openlane_sky130(args.design_dir, args.pdk_root, args.dockerized)
+        )
+    if args.command == "inspect-openlane":
+        raise SystemExit(
+            _inspect_openlane(args.design_dir, args.run_dir, args.output)
         )
     if args.command == "analog-spice":
         raise SystemExit(
