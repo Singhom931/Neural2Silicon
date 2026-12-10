@@ -57,6 +57,35 @@
         "max_*": [
           "dir::../../spef/multicorner/n2s_caravel_user_project.max.spef"
         ]
+      },
+      "lib": {
+        "min_ff_n40C_1v95": [
+          "dir::../../lib/multicorner/min_ff_n40C_1v95/n2s_caravel_user_project__min_ff_n40C_1v95.lib"
+        ],
+        "min_ss_100C_1v60": [
+          "dir::../../lib/multicorner/min_ss_100C_1v60/n2s_caravel_user_project__min_ss_100C_1v60.lib"
+        ],
+        "min_tt_025C_1v80": [
+          "dir::../../lib/multicorner/min_tt_025C_1v80/n2s_caravel_user_project__min_tt_025C_1v80.lib"
+        ],
+        "nom_ff_n40C_1v95": [
+          "dir::../../lib/multicorner/nom_ff_n40C_1v95/n2s_caravel_user_project__nom_ff_n40C_1v95.lib"
+        ],
+        "nom_ss_100C_1v60": [
+          "dir::../../lib/multicorner/nom_ss_100C_1v60/n2s_caravel_user_project__nom_ss_100C_1v60.lib"
+        ],
+        "nom_tt_025C_1v80": [
+          "dir::../../lib/multicorner/nom_tt_025C_1v80/n2s_caravel_user_project__nom_tt_025C_1v80.lib"
+        ],
+        "max_ff_n40C_1v95": [
+          "dir::../../lib/multicorner/max_ff_n40C_1v95/n2s_caravel_user_project__max_ff_n40C_1v95.lib"
+        ],
+        "max_ss_100C_1v60": [
+          "dir::../../lib/multicorner/max_ss_100C_1v60/n2s_caravel_user_project__max_ss_100C_1v60.lib"
+        ],
+        "max_tt_025C_1v80": [
+          "dir::../../lib/multicorner/max_tt_025C_1v80/n2s_caravel_user_project__max_tt_025C_1v80.lib"
+        ]
       }
     }
   },
