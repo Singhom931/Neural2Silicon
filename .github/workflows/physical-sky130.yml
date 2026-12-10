@@ -20,8 +20,8 @@ on:
       - "src/n2s/cli.py"
 
 concurrency:
-  group: sky130-physical-design-${{ github.run_id }}
-  cancel-in-progress: false
+  group: sky130-physical-design-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   physical-design:
