@@ -1,0 +1,57 @@
+name: SKY130 physical design
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/physical-sky130.yml"
+      - "src/n2s/backend/openlane.py"
+      - "src/n2s/backend/verilog.py"
+      - "src/n2s/cli.py"
+
+concurrency:
+  group: sky130-physical-design
+  cancel-in-progress: false
+
+jobs:
+  physical-design:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Neural2Silicon and OpenLane 2
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[pytorch]"
+          python -m pip install openlane
+      - name: Verify Dockerized OpenLane installation
+        run: openlane --dockerized --smoke-test
+      - name: Generate demo model and calibration data
+        run: |
+          mkdir -p artifacts
+          n2s demo --output artifacts/demo
+          python -c "import numpy as np; np.save('artifacts/calibration.npy', np.random.default_rng(7).normal(size=(512,8)).astype(np.float32))"
+      - name: Generate hardwired RTL and SKY130 project
+        run: |
+          n2s verilog-ir artifacts/demo/model.json artifacts/calibration.npy --module n2s_core --output artifacts/verilog
+      - name: Run OpenLane 2 Classic on SKY130A
+        id: openlane
+        continue-on-error: true
+        run: |
+          n2s run-openlane-sky130 artifacts/verilog/sky130_openlane --dockerized
+      - name: Upload physical-design results and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: n2s-sky130-physical-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Mark failed physical-design run
+        if: steps.openlane.outcome != 'success'
+        run: exit 1
