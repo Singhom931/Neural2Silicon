@@ -29,20 +29,13 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[pytorch]"
           python -m pip install openlane
-      - name: Diagnose Docker and smoke-test OpenLane
-        id: smoke_test
-        continue-on-error: true
+      - name: Diagnose Docker and OpenLane installation
         run: |
           mkdir -p artifacts/diagnostics
           docker version > artifacts/diagnostics/docker-version.log 2>&1 || true
           docker info > artifacts/diagnostics/docker-info.log 2>&1 || true
-          python -m pip show openlane > artifacts/diagnostics/openlane-package.log 2>&1 || true
-          set +e
-          python -m openlane --dockerized --smoke-test 2>&1 | tee artifacts/diagnostics/openlane-smoke-test.log
-          smoke_status=${PIPESTATUS[0]}
-          printf '%s\\n' "$smoke_status" > artifacts/diagnostics/openlane-smoke-test.exit-code
-          echo "OpenLane smoke-test exit code: $smoke_status"
-          exit "$smoke_status"
+          python -m pip show openlane > artifacts/diagnostics/openlane-package.log 2>&1
+          python -c "import openlane, sys; print('OpenLane import:', openlane.__file__); print('Python:', sys.version)"
       - name: Generate demo model and calibration data
         run: |
           mkdir -p artifacts
@@ -54,6 +47,7 @@ jobs:
       - name: Run OpenLane 2 Classic on SKY130A
         id: openlane
         continue-on-error: true
+        timeout-minutes: 105
         run: |
           n2s run-openlane-sky130 artifacts/verilog/sky130_openlane --dockerized
       - name: Upload physical-design results and logs

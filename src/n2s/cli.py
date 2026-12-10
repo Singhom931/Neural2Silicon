@@ -163,7 +163,7 @@ def _verilog_ir(
         "module": module_name,
         "language": "SystemVerilog",
         "architecture": "combinational_single_sample_dense_datapath",
-        "weight_implementation": "signed constants embedded in multiplier arithmetic",
+        "weight_implementation": "canonical signed-digit constants embedded as shift/add arithmetic",
         "bias_implementation": "signed INT32 constants embedded in accumulator arithmetic",
         "weight_rom_or_ram_inference": False,
         "simulated": False,

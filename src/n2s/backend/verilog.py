@@ -26,6 +26,49 @@ def _unsigned_literal(width: int, value: int) -> str:
     return f"{width}'h{value:0{digits}x}"
 
 
+
+
+def _csd_terms(value: int) -> list[tuple[int, int]]:
+    """Return signed-digit terms (coefficient, shift) for an integer constant.
+
+    Canonical signed digits use only -1, 0 and +1, with no adjacent non-zero
+    digits. This limits the number of add/subtract operations for a constant.
+    """
+    if not isinstance(value, int):
+        raise TypeError("CSD coefficients must be integers.")
+    if value == 0:
+        return []
+    sign = -1 if value < 0 else 1
+    magnitude = abs(value)
+    terms: list[tuple[int, int]] = []
+    shift = 0
+    while magnitude:
+        digit = 0
+        if magnitude & 1:
+            digit = 2 - (magnitude & 3)
+            magnitude -= digit
+        if digit:
+            terms.append((sign * digit, shift))
+        magnitude >>= 1
+        shift += 1
+    return terms
+
+
+def _constant_product_expression(input_name: str, coefficient: int) -> str:
+    """Build a signed 16-bit shift/add expression for an INT8 input constant."""
+    terms = _csd_terms(coefficient)
+    if not terms:
+        return "16'sd0"
+    extended = f"$signed({{{{8{{{input_name}[7]}}}}, {input_name}}})"
+    expression = ""
+    for sign, shift in terms:
+        term = f"({extended} <<< {shift})"
+        if not expression:
+            expression = term if sign > 0 else f"-{term}"
+        else:
+            expression += f" {'+' if sign > 0 else '-'} {term}"
+    return expression
+
 def _validate_model(model: FixedPointModel) -> tuple[int, int]:
     if (model.weight_bits, model.activation_bits, model.accumulator_bits) != (8, 8, 32):
         raise NotImplementedError("RTL requires INT8 weights/activations and INT32 accumulators.")
@@ -203,8 +246,11 @@ def generate_verilog(model: FixedPointModel, module_name: str = "n2s_model") -> 
                     weight_value = layer.weight.values[output][input_index]
                     lines.append(f"    logic signed [15:0] {product_name};")
                     lines.append(
-                        f"    assign {product_name} = $signed({previous[input_index]}) * "
-                        f"{_literal(8, weight_value)};"
+                        f"    // CSD coefficient {weight_value}; trained weight embedded as shift/add logic."
+                    )
+                    lines.append(
+                        f"    assign {product_name} = "
+                        f"{_constant_product_expression(previous[input_index], weight_value)};"
                     )
                     products.append(product_name)
 

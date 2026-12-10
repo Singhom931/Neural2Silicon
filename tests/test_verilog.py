@@ -7,7 +7,12 @@ import pytest
 torch = pytest.importorskip("torch")
 from torch import nn
 
-from n2s.backend.verilog import export_verilog, generate_verilog
+from n2s.backend.verilog import (
+    _constant_product_expression,
+    _csd_terms,
+    export_verilog,
+    generate_verilog,
+)
 from n2s.fixedpoint import compile_fixed_point
 from n2s.frontend.pytorch import from_pytorch
 
@@ -35,7 +40,13 @@ def test_verilog_embeds_weights_as_constant_arithmetic():
     assert "rom" not in code.lower()
     assert "ram" not in code.lower()
     value = fixed.layers[0].weight.values[0][0]
-    assert f"8'sh{(int(value) & 0xff):02x}" in source
+    product_line = next(
+        line for line in source.splitlines()
+        if "assign layer_0_neuron_0_product_0 =" in line
+    )
+    assert f"CSD coefficient {value}" in source
+    assert "<<<" in product_line or value == 0
+    assert " * " not in product_line
 
 
 def test_verilog_relu_and_identity_are_combinational():
@@ -130,3 +141,21 @@ def test_verilog_rejects_possible_int32_accumulator_overflow():
     fixed.layers[0].bias_int32[0] = (1 << 31) - 1
     with pytest.raises(OverflowError, match="INT32 accumulator may overflow"):
         generate_verilog(fixed)
+
+
+
+@pytest.mark.parametrize("value", list(range(-127, 128)))
+def test_csd_terms_reconstruct_all_symmetric_int8_weights(value):
+    terms = _csd_terms(value)
+    reconstructed = sum(digit * (1 << shift) for digit, shift in terms)
+    assert reconstructed == value
+    assert all(digit in (-1, 1) for digit, _shift in terms)
+    shifts = [shift for _digit, shift in terms]
+    assert all(right - left > 1 for left, right in zip(shifts, shifts[1:]))
+
+
+def test_constant_product_expression_handles_zero_and_signed_weights():
+    assert _constant_product_expression("sample", 0) == "16'sd0"
+    assert "<<<" not in _constant_product_expression("sample", 1)
+    assert "-" in _constant_product_expression("sample", -127)
+    assert "*" not in _constant_product_expression("sample", 127)

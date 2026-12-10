@@ -100,7 +100,7 @@ The general weight-quantization pass uses signed symmetric uniform quantization 
 
 The fixed-point simulator and RTL use signed INT8 weights and activations, INT32 biases and accumulators, and Q31 integer multipliers for requantization. Calibration is offline and currently uses symmetric min/max ranges.
 
-The SystemVerilog backend emits constant multiplications, signed adder chains, combinational activation logic and Q31 requantization without weight ROM/RAM inference. RTL generation is validated by Icarus simulation against the fixed-point reference. Yosys synthesis produces technology-independent generic cells; generic cell counts are not a foundry-specific area estimate. The requantization multiplier datapath uses a 64-bit signed product.
+The SystemVerilog backend emits canonical signed-digit (CSD) shift/add networks for trained INT8 weight constants, signed accumulator chains, combinational activation logic and Q31 requantization without weight ROM/RAM inference. RTL generation is validated by Icarus simulation against the fixed-point reference. Yosys synthesis produces technology-independent generic cells; generic cell counts are not a foundry-specific area estimate. The requantization multiplier datapath uses a 64-bit signed product.
 
 The SKY130/OpenLane package is a physical-design starting point, not a completed ASIC. No standard-cell mapping, placed/routed layout, timing closure, DRC/LVS clean result, GDSII, or fabricated-silicon result is claimed until the actual OpenLane run and reports have been reviewed.
 
@@ -132,7 +132,7 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 
 ## Continuous integration
 
-The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog and Yosys, runs pytest, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow uses a validated compact 4-4-2 MLP fixture, records Docker/OpenLane diagnostics, streams the physical-flow log to the CI output and disk, and uploads generated design files and results for inspection.
+The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog and Yosys, runs pytest, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow uses a validated compact 4-4-2 MLP fixture, records Docker/OpenLane installation and daemon diagnostics without launching a separate smoke-test container, streams the physical-flow log to the CI output and disk, and uploads generated design files and results for inspection.
 
 ## Safety
 
