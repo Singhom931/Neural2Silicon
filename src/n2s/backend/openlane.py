@@ -236,12 +236,12 @@ def prepare_sky130_design(
         "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 250,
         "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 30,
         "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 30,
-        # Use iterative global-route antenna repair without heuristic bulk diode insertion.
-        # The previous heuristic pass inserted 2,879 diodes and caused 251 previously
-        # compliant fanout-buffer outputs to exceed the max-fanout constraint.
+        # Prefer targeted global-route antenna repair over heuristic bulk insertion.
+        # The earlier heuristic-enabled run was associated with hundreds of fanout
+        # violations, so keep the bulk pass disabled and use a wider GRT repair margin.
         "RUN_HEURISTIC_DIODE_INSERTION": False,
         "GRT_ANTENNA_ITERS": 10,
-        "GRT_ANTENNA_MARGIN": 15,
+        "GRT_ANTENNA_MARGIN": 30,
         # Keep clock-tree metal off the lowest signal layer where practical.
         "RT_CLOCK_MIN_LAYER": "met2",
         "pdk::sky130A": {
@@ -343,7 +343,7 @@ antenna and final-view reports.
             "grt_design_repair_max_slew_margin_percent": 30,
             "grt_design_repair_max_cap_margin_percent": 30,
             "grt_antenna_iterations": 10,
-            "grt_antenna_margin_percent": 25,
+            "grt_antenna_margin_percent": 30,
             "clock_min_routing_layer": "met2",
         },
         "interface_latency_cycles": 1,
