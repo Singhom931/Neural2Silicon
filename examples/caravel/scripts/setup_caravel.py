@@ -40,18 +40,17 @@ def main() -> int:
     shutil.copy2(source_pin_order, target_pin_order)
 
     config = json.loads((wrapper_dir / "config.json").read_text(encoding="utf-8"))
-    pdk_config = config.get("pdk::sky130A", {})
-    expected_die = "0 0 2920 3520"
+    expected_die = [0, 0, 2920, 3520]
     if config.get("DIE_AREA") != expected_die:
         raise SystemExit(
             f"Caravel fixed wrapper die area must be {expected_die!r}; "
-            f"found {pdk_config.get('DIE_AREA')!r}."
+            f"found {config.get('DIE_AREA')!r}."
         )
     expected_def = "dir::fixed_dont_change/user_project_wrapper.def"
     if config.get("FP_DEF_TEMPLATE") != expected_def:
         raise SystemExit(
             f"FP_DEF_TEMPLATE must point to {expected_def!r}; "
-            f"found {pdk_config.get('FP_DEF_TEMPLATE')!r}."
+            f"found {config.get('FP_DEF_TEMPLATE')!r}."
         )
     if config.get("FP_PIN_ORDER_CFG") != "dir::pin_order.cfg":
         raise SystemExit("FP_PIN_ORDER_CFG must point to the harness pin_order.cfg.")
