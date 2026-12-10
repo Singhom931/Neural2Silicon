@@ -235,10 +235,15 @@ def prepare_sky130_design(
         ],
         "CLOCK_PORT": "clk",
         "CLOCK_PERIOD": float(clock_period_ns),
-        # The latest CTS run still had four leaf clock buffers over fanout 6.
-        # Tighten sink clustering to encourage a deeper, lower-fanout tree.
+        # The latest CTS run still had four clock-tree branches above fanout 6.
+        # One-sink clusters alone did not change the resulting tree. Limit the
+        # CTS capacitance characterization range to encourage more buffering:
+        # SKY130 dfrtp clock pins are ~1.79 fF each; six loads are ~10.7 fF
+        # before wire capacitance. 8 fF is an intentionally conservative
+        # experiment, not a foundry max-cap rule or guaranteed fanout target.
         "CTS_SINK_CLUSTERING_SIZE": 1,
         "CTS_SINK_CLUSTERING_MAX_DIAMETER": 10,
+        "CTS_MAX_CAP": 0.008,
         # OpenLane Classic disables post-GRT repair by default. Enable it
         # with bounded wire-length and slew/capacitance repair margins.
         "RUN_POST_GRT_DESIGN_REPAIR": True,
@@ -251,10 +256,12 @@ def prepare_sky130_design(
         "RUN_HEURISTIC_DIODE_INSERTION": False,
         "GRT_ANTENNA_ITERS": 10,
         "GRT_ANTENNA_MARGIN": 15,
-        # Final DRT introduced three residual met1 antenna violations after GRT repair.
-        # Enable the DRT repair loop to repair and reroute post-route antenna violations.
-        "DRT_ANTENNA_REPAIR_ITERS": 3,
-        "DRT_ANTENNA_MARGIN": 15,
+        # OpenLane 2.3.10's DetailedRouting step does not expose DRT antenna
+        # repair iteration controls. The earlier DRT_ANTENNA_* config keys were
+        # silently ignored. Force signal detailed routing to start at met2 so
+        # long met1 segments are avoided; short cell-pin access may still use
+        # met1 and must be checked in the final antenna report.
+        "DRT_MIN_LAYER": "met2",
         # Keep clock-tree metal off the lowest signal layer where practical.
         "RT_CLOCK_MIN_LAYER": "met2",
         "pdk::sky130A": {
@@ -294,10 +301,14 @@ Clock period constraint: {float(clock_period_ns)} ns (initial conservative targe
 ## Timing assumptions
 
 The generated PNR and signoff SDC files are `constraints.sdc` and
-`signoff_constraints.sdc`, respectively. CTS sink clustering is set to one sink
-per cluster for the current low-fanout experiment. Detailed routing performs up
-to three antenna-repair/reroute iterations with a 15% margin, targeting residual
-antenna violations that remained after the global-route repair stage. Both constrain a {float(clock_period_ns):.4f} ns clock,
+`signoff_constraints.sdc`, respectively. CTS uses one-sink clustering, a 10 um
+cluster diameter and an 0.008 pF characterization cap to encourage a deeper,
+lower-load clock tree. The cap is an experiment informed by SKY130 sequential
+clock-pin loads, not a guaranteed fanout constraint. Detailed routing starts
+at met2 to reduce long met1 signal segments. OpenLane 2.3.10 does not expose a
+post-detailed-route antenna-repair loop in its DetailedRouting step; the earlier
+`DRT_ANTENNA_*` keys were ignored. Final detailed-route antenna checks remain
+mandatory. Both SDCs constrain a {float(clock_period_ns):.4f} ns clock,
 {float(io_delay_ns):.4f} ns input/output delays, {float(output_load_pf):.6f} pF output loads,
 0.15 ns clock transition, 0.25 ns clock uncertainty, 1.5 ns max transition,
 and 0.2 pF max capacitance. The PNR SDC uses max fanout 4 to leave room for
@@ -358,8 +369,8 @@ antenna and final-view reports.
             "max_fanout_constraint": 6,
             "cts_sink_clustering_size": 1,
             "cts_sink_clustering_max_diameter_um": 10,
-            "detailed_route_antenna_repair_iterations": 3,
-            "detailed_route_antenna_margin_percent": 15,
+            "cts_max_cap_pf": 0.008,
+            "detailed_route_min_layer": "met2",
             "pnr_sdc_max_fanout_target": 4,
             "signoff_sdc_max_fanout": 6,
             "grt_design_repair_max_wire_length_um": 250,
