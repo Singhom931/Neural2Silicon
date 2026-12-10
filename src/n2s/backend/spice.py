@@ -354,6 +354,20 @@ def run_ngspice(
         completed.stdout + ("\nSTDERR:\n" + completed.stderr if completed.stderr else ""),
         encoding="utf-8",
     )
+    deck_text = deck.read_text(encoding="utf-8")
+    output_nodes = re.findall(
+        r"(?im)^\s*print\s+v\(\s*([^)]+?)\s*\)\s*$", deck_text
+    )
+    console_text = completed.stdout + "\n" + completed.stderr
+    output_voltages: dict[str, float] = {}
+    for node in output_nodes:
+        match = re.search(
+            rf"(?im)^\s*v\(\s*{re.escape(node)}\s*\)\s*=\s*"
+            rf"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
+            console_text,
+        )
+        if match:
+            output_voltages[node] = float(match.group(1))
     report = {
         "schema": "n2s.ngspice-run-report/v1",
         "tool": "ngspice",
@@ -362,6 +376,9 @@ def run_ngspice(
         "log": str(log_path),
         "exit_code": int(completed.returncode),
         "simulation_performed": completed.returncode == 0,
+        "output_nodes": output_nodes,
+        "output_voltages": output_voltages,
+        "all_output_voltages_parsed": len(output_voltages) == len(output_nodes),
     }
     (destination / "ngspice_report.json").write_text(
         json.dumps(report, indent=2) + "\n", encoding="utf-8"

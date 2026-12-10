@@ -254,7 +254,37 @@ def _analog_spice(
     print(json.dumps(report, indent=2))
     if simulate:
         simulation = run_ngspice(deck_path, destination)
+        expected_volts = (
+            np.asarray(report["reference_output"], dtype=np.float64)
+            * float(report["output_voltage_scale"])
+        )
+        nodes = report["output_nodes"]
+        if not simulation["all_output_voltages_parsed"]:
+            simulation["numerical_validation"] = {
+                "passed": False,
+                "reason": "ngspice output-node voltages could not all be parsed",
+            }
+        else:
+            actual_volts = np.asarray(
+                [simulation["output_voltages"][node] for node in nodes],
+                dtype=np.float64,
+            )
+            errors = actual_volts - expected_volts
+            passed = bool(np.allclose(actual_volts, expected_volts, rtol=1e-5, atol=1e-7))
+            simulation["numerical_validation"] = {
+                "passed": passed,
+                "reference_output_volts": expected_volts.tolist(),
+                "simulated_output_volts": actual_volts.tolist(),
+                "max_absolute_error_volts": float(np.max(np.abs(errors))) if errors.size else 0.0,
+                "rtol": 1e-5,
+                "atol": 1e-7,
+            }
+        (destination / "ngspice_report.json").write_text(
+            json.dumps(simulation, indent=2), encoding="utf-8"
+        )
         print(json.dumps(simulation, indent=2))
+        if not simulation["numerical_validation"]["passed"]:
+            return 1
     else:
         print("SPICE deck generated. Use --simulate to run ngspice.")
     return 0

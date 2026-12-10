@@ -91,5 +91,16 @@ def test_generated_spice_deck_executes_with_ngspice(tmp_path):
     deck_path.write_text(deck, encoding="utf-8")
     simulation = run_ngspice(deck_path, tmp_path)
     assert simulation["simulation_performed"] is True
+    assert simulation["all_output_voltages_parsed"] is True
+    simulated_output = [
+        simulation["output_voltages"][node] for node in report["output_nodes"]
+    ]
+    expected_output_volts = (
+        np.asarray(report["reference_output"], dtype=np.float64)
+        * report["output_voltage_scale"]
+    )
+    np.testing.assert_allclose(
+        simulated_output, expected_output_volts, rtol=1e-5, atol=1e-7
+    )
     log = (tmp_path / "ngspice.log").read_text(encoding="utf-8")
     assert "No. of Data Rows" in log or "v(n2s_" in log.lower()
