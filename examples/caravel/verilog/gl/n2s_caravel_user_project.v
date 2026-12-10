@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Black-box declaration used while hardening the Caravel wrapper.
-// Replace with the actual gate-level macro netlist produced by OpenLane.
+// Black-box declaration replaced by the hardened Caravel user-project macro netlist.
 `default_nettype none
-module n2s_caravel_user_project (
+module n2s_caravel_user_project #(
+    parameter BITS = 16
+) (
 `ifdef USE_POWER_PINS
     inout vccd1,
     inout vssd1,
@@ -20,9 +21,9 @@ module n2s_caravel_user_project (
     input [127:0] la_data_in,
     output [127:0] la_data_out,
     input [127:0] la_oenb,
-    input [15:0] io_in,
-    output [15:0] io_out,
-    output [15:0] io_oeb,
+    input [BITS-1:0] io_in,
+    output [BITS-1:0] io_out,
+    output [BITS-1:0] io_oeb,
     output [2:0] irq
 );
 endmodule
