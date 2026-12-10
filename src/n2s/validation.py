@@ -137,3 +137,33 @@ def evaluate_numpy(
     if len(outputs) == 1:
         return next(iter(outputs.values()))
     return outputs
+
+
+def compare_outputs(
+    source_model: Any,
+    graph: ModelGraph,
+    test_input: Any,
+    *,
+    atol: float = 1e-6,
+    rtol: float = 1e-5,
+) -> dict[str, float | bool]:
+    """Compare source PyTorch output against the NumPy IR evaluator."""
+    import torch
+
+    was_training = source_model.training
+    source_model.eval()
+    try:
+        with torch.no_grad():
+            expected = source_model(test_input).detach().cpu().numpy()
+    finally:
+        source_model.train(was_training)
+    actual = evaluate_numpy(graph, test_input.detach().cpu().numpy())
+    if isinstance(actual, dict):
+        raise ValueError("compare_outputs currently expects a single-output PyTorch model.")
+    error = float(np.max(np.abs(expected - actual))) if expected.size else 0.0
+    return {
+        "passed": bool(np.allclose(expected, actual, atol=atol, rtol=rtol)),
+        "max_absolute_error": error,
+        "atol": atol,
+        "rtol": rtol,
+    }
