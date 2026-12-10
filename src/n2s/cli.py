@@ -214,6 +214,51 @@ def _run_openlane_sky130(
     return 0
 
 
+
+
+def _analog_spice(
+    model_path: str,
+    input_path: str,
+    output_dir: str,
+    g_min: float,
+    g_max: float,
+    v_ref: float,
+    simulate: bool,
+) -> int:
+    from n2s.backend.spice import generate_spice, run_ngspice
+    from n2s.export import load_json
+
+    graph = load_json(model_path)
+    loaded = np.load(input_path, allow_pickle=False)
+    if isinstance(loaded, np.lib.npyio.NpzFile):
+        try:
+            if not loaded.files:
+                raise ValueError("Input NPZ file contains no arrays.")
+            sample = loaded[loaded.files[0]]
+        finally:
+            loaded.close()
+    else:
+        sample = loaded
+
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    deck, report = generate_spice(
+        graph, sample, g_min=g_min, g_max=g_max, v_ref=v_ref
+    )
+    deck_path = destination / "analog_model.cir"
+    deck_path.write_text(deck, encoding="utf-8")
+    report["deck"] = str(deck_path.resolve())
+    (destination / "analog_report.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8"
+    )
+    print(json.dumps(report, indent=2))
+    if simulate:
+        simulation = run_ngspice(deck_path, destination)
+        print(json.dumps(simulation, indent=2))
+    else:
+        print("SPICE deck generated. Use --simulate to run ngspice.")
+    return 0
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="n2s", description="Neural network to hardware compiler (early development)."
@@ -264,6 +309,15 @@ def main() -> None:
     openlane_parser.add_argument("design_dir", help="directory containing SKY130 config.json and src/")
     openlane_parser.add_argument("--pdk-root", default=None, help="existing Volare/PDK root directory")
     openlane_parser.add_argument("--dockerized", action="store_true", help="run OpenLane through Docker")
+    analog_parser = subparsers.add_parser(
+        "analog-spice", help="generate an ideal differential-conductance SPICE crossbar deck"
+    )
+    analog_parser.add_argument("model", help="path to N2S model.json")
+    analog_parser.add_argument("input", help="one input feature vector in .npy or .npz form")
+    analog_parser.add_argument("--g-min", type=float, default=1e-6, help="minimum conductance in siemens")
+    analog_parser.add_argument("--g-max", type=float, default=1e-4, help="maximum conductance in siemens")
+    analog_parser.add_argument("--v-ref", type=float, default=0.1, help="input voltage scale in volts")
+    analog_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
     args = parser.parse_args()
     if args.command == "demo":
         raise SystemExit(_demo(args.output, compact=args.compact))
@@ -285,6 +339,13 @@ def main() -> None:
     if args.command == "run-openlane-sky130":
         raise SystemExit(
             _run_openlane_sky130(args.design_dir, args.pdk_root, args.dockerized)
+        )
+    if args.command == "analog-spice":
+        raise SystemExit(
+            _analog_spice(
+                args.model, args.input, args.output,
+                args.g_min, args.g_max, args.v_ref, args.simulate,
+            )
         )
 
 

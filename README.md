@@ -64,6 +64,14 @@ Run generic logic synthesis:
 
     n2s synthesize-verilog output/verilog/model.sv --module n2s_core --output output/synthesis
 
+Generate an ideal differential-conductance SPICE deck for one input sample:
+
+    n2s analog-spice output/demo/model.json input.npy --output output/analog
+
+Run the generated deck with ngspice (optional):
+
+    n2s analog-spice output/demo/model.json input.npy --output output/analog --simulate
+
 Run the SKY130A OpenLane 2 Classic flow (requires OpenLane and a compatible PDK):
 
     n2s run-openlane-sky130 output/verilog/sky130_openlane --dockerized
@@ -102,6 +110,8 @@ The fixed-point simulator and RTL use signed INT8 weights and activations, INT32
 
 The SystemVerilog backend emits canonical signed-digit (CSD) shift/add networks for trained INT8 weight constants, signed accumulator chains, combinational activation logic and Q31 requantization without weight ROM/RAM inference. RTL generation is validated by Icarus simulation against the fixed-point reference. Yosys synthesis produces technology-independent generic cells; generic cell counts are not a foundry-specific area estimate. The requantization multiplier datapath uses a 64-bit signed product.
 
+The initial analog backend translates supported sequential dense graphs into an ideal differential-conductance crossbar. Signed weights are represented by paired conductances, bias terms by current sources, ReLU by ideal behavioral sources and linear-layer outputs by ideal virtual-ground/transimpedance abstractions. The SPICE generator can be used without ngspice; `--simulate` runs the generated operating-point deck when ngspice is installed. This is an architectural model, not a PDK-calibrated device simulation.
+
 The SKY130/OpenLane package is a physical-design starting point, not a completed ASIC. No standard-cell mapping, placed/routed layout, timing closure, DRC/LVS clean result, GDSII, or fabricated-silicon result is claimed until the actual OpenLane run and reports have been reviewed.
 
 ## Design principles
@@ -128,7 +138,8 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 - [x] Clocked SKY130 wrapper and OpenLane 2 design configuration
 - [ ] OpenLane floorplan, placement, clock-tree synthesis and routing
 - [ ] Timing/DRC/LVS/antenna report review and GDSII inspection
-- [ ] Analog conductance mapping and SPICE backend
+- [x] Initial ideal differential-conductance mapping and SPICE deck generation
+- [ ] PDK-calibrated analog devices, parasitics and transistor-level characterization
 
 ## Continuous integration
 
