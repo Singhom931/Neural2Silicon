@@ -24,7 +24,10 @@ _PHASE_LABELS = {
 
 
 def _quote_yosys_path(path: Path) -> str:
-    return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    # Yosys command strings and RTLIL source attributes do not reliably round-trip
+    # Windows backslash paths across separate processes. Forward slashes are
+    # accepted by Windows and keep the serialized RTLIL strings unambiguous.
+    return '"' + path.resolve().as_posix().replace('"', '\\"') + '"'
 
 
 def _sha256(path: Path) -> str:
