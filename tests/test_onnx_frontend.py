@@ -40,6 +40,9 @@ def test_import_onnx_gemm_relu_and_match_reference_evaluator():
     np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
     assert graph.parameter_count() == 3 * 4 + 3 + 2 * 3 + 2
     assert graph.inputs[0].shape == ["batch", 4]
+    assert graph.parameters["W1"].role == "weight"
+    assert graph.parameters["B1"].role == "bias"
+    assert graph.metadata["parameter_axes"] == {"W1": 0, "W2": 0}
 
 
 def test_unsupported_onnx_operator_fails_explicitly():

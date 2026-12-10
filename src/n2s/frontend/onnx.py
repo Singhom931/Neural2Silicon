@@ -82,6 +82,48 @@ def from_onnx(model_or_path: Any, *, model_name: str | None = None) -> ModelGrap
         )
 
     initializer_names = set(parameters)
+
+    # Infer semantic roles for constant operands used as weights or biases.
+    parameter_roles = {name: {"initializer"} for name in initializer_names}
+    parameter_axes: dict[str, set[int]] = {}
+    for node_proto in graph_proto.node:
+        attrs = {
+            attribute.name: _attribute_to_python(onnx.helper.get_attribute_value(attribute))
+            for attribute in node_proto.attribute
+        }
+        if node_proto.op_type == "Gemm":
+            if len(node_proto.input) > 1 and node_proto.input[1] in initializer_names:
+                weight_name = node_proto.input[1]
+                parameter_roles[weight_name].add("weight")
+                # ONNX Gemm B is KxN when transB=0, NxK when transB=1.
+                axis = 0 if int(attrs.get("transB", 0)) else 1
+                parameter_axes.setdefault(weight_name, set()).add(axis)
+            if len(node_proto.input) > 2 and node_proto.input[2] in initializer_names:
+                parameter_roles[node_proto.input[2]].add("bias")
+        elif node_proto.op_type == "MatMul":
+            for operand_index in (0, 1):
+                if len(node_proto.input) > operand_index:
+                    operand = node_proto.input[operand_index]
+                    if operand in initializer_names:
+                        parameter_roles[operand].add("weight")
+                        # A constant left operand contributes output rows; a right
+                        # operand contributes output columns.
+                        axis = 0 if operand_index == 0 else -1
+                        parameter_axes.setdefault(operand, set()).add(axis)
+
+    for name, parameter in list(parameters.items()):
+        roles = parameter_roles[name] - {"initializer"}
+        role = next(iter(roles)) if len(roles) == 1 else "initializer"
+        parameters[name] = Parameter(
+            name=parameter.name, shape=parameter.shape, dtype=parameter.dtype,
+            values=parameter.values, role=role,
+        )
+    resolved_axes = {
+        name: next(iter(axes))
+        for name, axes in parameter_axes.items()
+        if len(axes) == 1 and parameters[name].role == "weight"
+    }
+
     inputs = [
         _tensor_spec(value_info, onnx)
         for value_info in graph_proto.input
@@ -131,6 +173,7 @@ def from_onnx(model_or_path: Any, *, model_name: str | None = None) -> ModelGrap
             "producer_version": model.producer_version,
             "opsets": opsets,
             "supported_frontend": "onnx",
+            "parameter_axes": resolved_axes,
             "shape_inference_error": shape_inference_error,
         },
     )
