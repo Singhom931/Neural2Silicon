@@ -279,8 +279,13 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
         except (OSError, json.JSONDecodeError) as exc:
             metrics_error = str(exc)
 
-    report_root = selected / "reports"
-    report_files = collect(report_root, lambda p: p.suffix.lower() in {".rpt", ".lydrc", ".json", ".csv", ".log", ".txt"})
+    # OpenLane 2 stores reports in numbered step directories; some flows also
+    # create a top-level reports/ tree. Search the complete run directory.
+    report_files = collect(
+        selected,
+        lambda p: p.suffix.lower()
+        in {".rpt", ".lydrc", ".json", ".csv", ".log", ".txt"},
+    )
     by_name = lambda terms: [p for p in report_files if any(t in Path(p).name.lower() for t in terms)]
     reports = {
         "timing": by_name(("sta", "timing")) + [p for p in report_files if Path(p).name.lower() in {"summary.rpt", "checks.rpt", "max.rpt", "min.rpt"}],

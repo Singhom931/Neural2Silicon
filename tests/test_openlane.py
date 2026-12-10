@@ -224,10 +224,15 @@ def test_inspect_openlane_results_inventories_final_views_and_reports(tmp_path):
     design_dir = tmp_path / "design"
     run_dir = design_dir / "runs" / "RUN_TEST"
     final_dir = run_dir / "final"
-    report_dir = run_dir / "reports" / "signoff"
+    report_dirs = [
+        run_dir / "65-openroad-stapostpnr",
+        run_dir / "66-klayout-drc",
+        run_dir / "67-netgen-lvs",
+        run_dir / "68-klayout-antenna",
+    ]
     for directory in [
         final_dir / "gds", final_dir / "def", final_dir / "odb", final_dir / "sdc",
-        report_dir, run_dir / "31-openroad-floorplan",
+        *report_dirs, run_dir / "31-openroad-floorplan",
         run_dir / "45-openroad-globalplacement", run_dir / "52-openroad-cts",
         run_dir / "61-openroad-detailedrouting",
     ]:
@@ -241,10 +246,10 @@ def test_inspect_openlane_results_inventories_final_views_and_reports(tmp_path):
         encoding="utf-8",
     )
     (final_dir / "metrics.csv").write_text("metric,value\n", encoding="utf-8")
-    (report_dir / "sta-summary.rpt").write_text("WNS: -0.2\n", encoding="utf-8")
-    (report_dir / "magic-drc.rpt").write_text("0 violations\n", encoding="utf-8")
-    (report_dir / "netgen-lvs.rpt").write_text("Circuits match\n", encoding="utf-8")
-    (report_dir / "antenna.rpt").write_text("Antenna report\n", encoding="utf-8")
+    (report_dirs[0] / "summary.rpt").write_text("WNS: -0.2\n", encoding="utf-8")
+    (report_dirs[1] / "drc.lydrc").write_text("0 violations\n", encoding="utf-8")
+    (report_dirs[2] / "netgen-lvs.rpt").write_text("Circuits match\n", encoding="utf-8")
+    (report_dirs[3] / "antenna.rpt").write_text("Antenna report\n", encoding="utf-8")
 
     report = inspect_openlane_results(design_dir)
 
@@ -264,6 +269,7 @@ def test_inspect_openlane_results_inventories_final_views_and_reports(tmp_path):
     assert len(report["reports"]["lvs"]) == 1
     assert len(report["reports"]["antenna"]) == 1
     assert len(report["reports"]["timing"]) == 1
+    assert "65-openroad-stapostpnr" in report["reports"]["timing"][0]
     assert report["verification"]["drc"] == "report_found_review_required"
     assert report["signoff_verified"] is False
     assert report["ready_for_physical_review"] is True
