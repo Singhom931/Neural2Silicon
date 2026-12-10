@@ -62,8 +62,8 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert config["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] == 30
     assert config["GRT_DESIGN_REPAIR_MAX_CAP_PCT"] == 30
     assert config["pdk::sky130A"]["MAX_TRANSITION_CONSTRAINT"] == 1.5
-    assert config["RUN_HEURISTIC_DIODE_INSERTION"] is True
-    assert config["HEURISTIC_ANTENNA_THRESHOLD"] == 90
+    assert config["RUN_HEURISTIC_DIODE_INSERTION"] is False
+    assert "HEURISTIC_ANTENNA_THRESHOLD" not in config
     assert config["GRT_ANTENNA_ITERS"] == 10
     assert config["GRT_ANTENNA_MARGIN"] == 15
     assert config["RT_CLOCK_MIN_LAYER"] == "met2"
