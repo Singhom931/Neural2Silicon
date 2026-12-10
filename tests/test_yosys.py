@@ -7,7 +7,7 @@ torch = pytest.importorskip("torch")
 from torch import nn
 
 from n2s.backend.verilog import export_verilog
-from n2s.backend.yosys import synthesize_verilog
+from n2s.backend.yosys import _read_yosys_stats, synthesize_verilog
 from n2s.fixedpoint import compile_fixed_point
 from n2s.frontend.pytorch import from_pytorch
 
@@ -30,6 +30,12 @@ def test_yosys_synthesis_writes_generic_gate_netlist(tmp_path):
     assert report["physical_layout_generated"] is False
     assert (tmp_path / "synthesis" / "synthesized_netlist.v").exists()
     assert (tmp_path / "synthesis" / "synthesis_report.json").exists()
+    assert (tmp_path / "synthesis" / "yosys_stats.json").exists()
+    assert (tmp_path / "synthesis" / "checkpoints" / "latest.il").exists()
+    assert (tmp_path / "synthesis" / "checkpoints" / "state.json").exists()
+
+    resumed = synthesize_verilog(rtl_path, tmp_path / "synthesis", module_name="n2s_top")
+    assert resumed["resumed_from"] == "complete"
 
 
 def test_yosys_rejects_invalid_module_names(tmp_path):
@@ -37,3 +43,25 @@ def test_yosys_rejects_invalid_module_names(tmp_path):
     rtl.write_text("module top; endmodule\n", encoding="utf-8")
     with pytest.raises(ValueError, match="valid Verilog identifier"):
         synthesize_verilog(rtl, tmp_path / "output", module_name="not a module")
+
+
+def test_yosys_stats_reader_handles_escaped_module_names(tmp_path):
+    stats_path = tmp_path / "stats.json"
+    stats_path.write_text(
+        json.dumps(
+            {
+                "modules": {
+                    "\\n2s_top": {
+                        "num_cells": 3,
+                        "num_cells_by_type": {"$_AND_": 2, "$_NOT_": 1},
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    total, counts = _read_yosys_stats(stats_path, "n2s_top")
+
+    assert total == 3
+    assert counts == {"$_AND_": 2, "$_NOT_": 1}
