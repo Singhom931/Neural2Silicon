@@ -188,10 +188,21 @@ def _synthesize_verilog(
     verilog_path: str,
     output_dir: str,
     module_name: str = "n2s_model",
+    *,
+    resume: bool = True,
+    priority: str = "below-normal",
+    cpu_cores: int | None = 2,
 ) -> int:
     from n2s.backend.yosys import synthesize_verilog
 
-    report = synthesize_verilog(verilog_path, output_dir, module_name=module_name)
+    report = synthesize_verilog(
+        verilog_path,
+        output_dir,
+        module_name=module_name,
+        resume=resume,
+        priority=priority,
+        cpu_cores=cpu_cores,
+    )
     print(json.dumps(report, indent=2))
     print(f"\nSynthesis artifacts written to: {Path(output_dir).resolve()}")
     return 0
@@ -493,6 +504,18 @@ def main() -> None:
     synth_parser.add_argument("verilog", help="path to generated SystemVerilog")
     synth_parser.add_argument("--module", default="n2s_model", help="top-level module name")
     synth_parser.add_argument("--output", default="output/synthesis")
+    synth_parser.add_argument(
+        "--resume", action=argparse.BooleanOptionalAction, default=True,
+        help="resume from the last completed Yosys checkpoint (default: enabled)",
+    )
+    synth_parser.add_argument(
+        "--priority", choices=["low", "below-normal", "normal"], default="below-normal",
+        help="Yosys process priority; lower priority keeps the desktop more responsive",
+    )
+    synth_parser.add_argument(
+        "--cpu-cores", type=int, default=2,
+        help="restrict Yosys to this many CPU cores (default: 2; use 0 for all cores)",
+    )
     openlane_parser = subparsers.add_parser(
         "run-openlane-sky130", help="run OpenLane 2 Classic for a prepared SKY130A design"
     )
@@ -564,7 +587,16 @@ def main() -> None:
     if args.command == "verilog-ir":
         raise SystemExit(_verilog_ir(args.model, args.calibration, args.output, args.module))
     if args.command == "synthesize-verilog":
-        raise SystemExit(_synthesize_verilog(args.verilog, args.output, args.module))
+        raise SystemExit(
+            _synthesize_verilog(
+                args.verilog,
+                args.output,
+                args.module,
+                resume=args.resume,
+                priority=args.priority,
+                cpu_cores=None if args.cpu_cores == 0 else args.cpu_cores,
+            )
+        )
     if args.command == "run-openlane-sky130":
         raise SystemExit(
             _run_openlane_sky130(args.design_dir, args.pdk_root, args.dockerized)
