@@ -200,6 +200,118 @@ antenna and final-view reports.
     }
 
 
+
+
+def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None = None) -> dict[str, Any]:
+    """Inventory OpenLane final views and reports; never asserts signoff automatically."""
+    design = Path(design_dir).expanduser().resolve()
+    if not design.is_dir():
+        raise NotADirectoryError(f"OpenLane design directory does not exist: {design}")
+    if run_dir is not None:
+        selected = Path(run_dir).expanduser().resolve()
+        if not selected.is_dir():
+            raise NotADirectoryError(f"OpenLane run directory does not exist: {selected}")
+    else:
+        runs = design / "runs"
+        candidates = [p for p in runs.iterdir() if p.is_dir()] if runs.is_dir() else []
+        selected = max(candidates, key=lambda p: p.stat().st_mtime) if candidates else None
+
+    if selected is None:
+        return {
+            "schema": "n2s.openlane-inspection/v1",
+            "run_directory_found": False,
+            "final_directory_found": False,
+            "gds_generated": False,
+            "def_generated": False,
+            "metrics_available": False,
+            "reports": {"timing": [], "drc": [], "lvs": [], "antenna": []},
+            "verification": {"drc": "not_found", "lvs": "not_found", "antenna": "not_found", "timing": "not_found", "signoff_verified": False},
+            "signoff_verified": False,
+        }
+
+    final_dir = selected / "final"
+    def collect(root: Path, predicate) -> list[str]:
+        if not root.is_dir():
+            return []
+        return sorted(str(p.resolve()) for p in root.rglob("*") if p.is_file() and predicate(p))
+
+    gds = collect(final_dir, lambda p: p.suffix.lower() in {".gds", ".gdsii"} or p.name.lower().endswith(".gds.gz"))
+    defs = collect(final_dir, lambda p: p.suffix.lower() == ".def")
+    lefs = collect(final_dir, lambda p: p.suffix.lower() == ".lef")
+    odbs = collect(final_dir, lambda p: p.suffix.lower() == ".odb")
+    sdcs = collect(final_dir, lambda p: p.suffix.lower() == ".sdc")
+    metrics_json = final_dir / "metrics.json"
+    metrics_csv = final_dir / "metrics.csv"
+    metrics: dict[str, Any] = {}
+    metrics_error = None
+    if metrics_json.is_file():
+        try:
+            payload = json.loads(metrics_json.read_text(encoding="utf-8"))
+            def flatten(value: Any, prefix: str = "") -> None:
+                if isinstance(value, dict):
+                    for key, child in value.items():
+                        flatten(child, f"{prefix}.{key}" if prefix else str(key))
+                elif not isinstance(value, list):
+                    if any(term in prefix.lower() for term in ("area", "util", "timing", "wns", "tns", "power", "drc", "lvs", "antenna", "violation", "slack", "runtime")):
+                        metrics[prefix] = value
+            flatten(payload)
+        except (OSError, json.JSONDecodeError) as exc:
+            metrics_error = str(exc)
+
+    report_root = selected / "reports"
+    report_files = collect(report_root, lambda p: p.suffix.lower() in {".rpt", ".lydrc", ".json", ".csv", ".log", ".txt"})
+    by_name = lambda terms: [p for p in report_files if any(t in Path(p).name.lower() for t in terms)]
+    reports = {
+        "timing": by_name(("sta", "timing")) + [p for p in report_files if Path(p).name.lower() in {"summary.rpt", "checks.rpt", "max.rpt", "min.rpt"}],
+        "drc": by_name(("drc", "violations")),
+        "lvs": by_name(("lvs", "netgen")),
+        "antenna": by_name(("antenna",)),
+    }
+    names = sorted(p.name for p in selected.iterdir() if p.is_dir() and re.match(r"^\\d+[-_]", p.name))
+    text = " ".join(names).lower()
+    stages = {
+        "synthesis": "synthesis" in text,
+        "floorplan": "floorplan" in text,
+        "placement": "placement" in text,
+        "clock_tree_synthesis": "cts" in text or "clocktree" in text,
+        "routing": "routing" in text or "detailedroute" in text,
+        "signoff": "signoff" in text,
+    }
+    return {
+        "schema": "n2s.openlane-inspection/v1",
+        "design_dir": str(design),
+        "run_dir": str(selected.resolve()),
+        "run_tag": selected.name,
+        "run_directory_found": True,
+        "final_directory_found": final_dir.is_dir(),
+        "final_dir": str(final_dir.resolve()) if final_dir.is_dir() else None,
+        "gds_generated": bool(gds), "gds_files": gds,
+        "def_generated": bool(defs), "def_files": defs,
+        "lef_files": lefs, "odb_files": odbs, "sdc_files": sdcs,
+        "metrics_available": metrics_json.is_file() or metrics_csv.is_file(),
+        "metrics_json": str(metrics_json.resolve()) if metrics_json.is_file() else None,
+        "metrics_csv": str(metrics_csv.resolve()) if metrics_csv.is_file() else None,
+        "metrics_excerpt": metrics, "metrics_parse_error": metrics_error,
+        "resolved_config": str((selected / "resolved.json").resolve()) if (selected / "resolved.json").is_file() else None,
+        "stage_directories_seen": names, "stage_summary": stages,
+        "reports": reports,
+        "logs": {
+            "error": collect(selected, lambda p: p.name.lower() in {"error.log", "errors.log"}),
+            "warning": collect(selected, lambda p: p.name.lower() in {"warning.log", "warnings.log"}),
+        },
+        "verification": {
+            name: "report_found_review_required" if found else "not_found"
+            for name, found in ((k, bool(v)) for k, v in reports.items())
+        } | {"signoff_verified": False},
+        "signoff_verified": False,
+        "ready_for_physical_review": bool(final_dir.is_dir() and (gds or defs) and metrics_json.is_file()),
+        "notes": [
+            "Report presence does not establish a clean result; inspect report contents.",
+            "A final GDS is a generated layout view, not tapeout or signoff certification.",
+            "This inventory does not independently rerun DRC, LVS, antenna checks or multi-corner timing.",
+        ],
+    }
+
 def run_openlane(
     design_dir: str | Path,
     *,
@@ -266,6 +378,7 @@ def run_openlane(
             print(message, end="", flush=True)
 
     log_content = log_path.read_text(encoding="utf-8")
+    inspection = inspect_openlane_results(design)
     result = {
         "schema": "n2s.openlane-run-report/v1",
         "command": command,
@@ -274,12 +387,16 @@ def run_openlane(
         "flow": flow,
         "exit_code": return_code,
         "log": str(log_path),
-        "physical_design_run": return_code == 0,
+        "physical_design_run": return_code == 0 and inspection["final_directory_found"],
         "signoff_verified": False,
+        "inspection": inspection,
     }
+    report_path = design / "openlane_run_report.json"
+    result["report"] = str(report_path.resolve())
+    report_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     if return_code != 0:
         tail = log_content[-6000:]
         raise RuntimeError(
-            f"OpenLane returned exit code {return_code}. See {log_path}.\n{tail}"
+            f"OpenLane returned exit code {return_code}. See {log_path} and {report_path}.\n{tail}"
         )
     return result
