@@ -91,7 +91,12 @@ jobs:
       - name: Simulate Caravel Wishbone digital ASIC integration
         run: |
           mkdir -p artifacts/caravel
-          iverilog -g2012 -I examples/caravel/verilog/rtl -s tb_n2s_caravel_wishbone \
+          python examples/caravel/scripts/generate_bist_vectors.py \
+            --model artifacts/digital_demo/model.json \
+            --calibration artifacts/digital_demo/calibration.npy \
+            --output artifacts/caravel/n2s_bist_vectors.vh \
+            --report artifacts/caravel/n2s_bist_vectors.json
+          iverilog -g2012 -I examples/caravel/verilog/rtl -I artifacts/caravel -s tb_n2s_caravel_wishbone \
             -o artifacts/caravel/n2s_caravel_wishbone.vvp \
             artifacts/digital_demo/verilog/sky130_openlane/src/n2s_core.sv \
             artifacts/digital_demo/verilog/sky130_openlane/src/n2s_sky130_top.sv \
