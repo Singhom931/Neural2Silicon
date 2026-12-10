@@ -1,5 +1,6 @@
 import json
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -7,7 +8,7 @@ torch = pytest.importorskip("torch")
 from torch import nn
 
 from n2s.backend.verilog import export_verilog
-from n2s.backend.yosys import _read_yosys_stats, synthesize_verilog
+from n2s.backend.yosys import _quote_yosys_path, _read_yosys_stats, synthesize_verilog
 from n2s.fixedpoint import compile_fixed_point
 from n2s.frontend.pytorch import from_pytorch
 
@@ -65,3 +66,12 @@ def test_yosys_stats_reader_handles_escaped_module_names(tmp_path):
 
     assert total == 3
     assert counts == {"$_AND_": 2, "$_NOT_": 1}
+
+
+def test_yosys_path_uses_forward_slashes(tmp_path):
+    rendered = _quote_yosys_path(tmp_path / "nested" / 'model "quoted".sv')
+
+    assert rendered.startswith('"')
+    assert rendered.endswith('"')
+    assert "\\" not in rendered
+    assert 'model \\"quoted\\".sv' in rendered
