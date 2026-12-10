@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: Apache-2.0
+// Wishbone-controlled digital N2S macro.
+// 0x00 CONTROL: write bit 0=start, bit 1=clear done/overrun.
+// 0x04 INPUT: four packed signed INT8 values.
+// 0x08 OUTPUT: two packed signed INT8 values (read-only).
+// 0x0c STATUS: bit0=done, bit1=busy, bit2=overrun.
+// 0x10 ID: ASCII "N2S1".
+`default_nettype none
+module n2s_caravel_user_project #(
+    parameter BITS = 16
+) (
+`ifdef USE_POWER_PINS
+    inout vccd1,
+    inout vssd1,
+`endif
+    input wb_clk_i,
+    input wb_rst_i,
+    input wbs_stb_i,
+    input wbs_cyc_i,
+    input wbs_we_i,
+    input [3:0] wbs_sel_i,
+    input [31:0] wbs_dat_i,
+    input [31:0] wbs_adr_i,
+    output wire wbs_ack_o,
+    output wire [31:0] wbs_dat_o,
+    input  [127:0] la_data_in,
+    output wire [127:0] la_data_out,
+    input  [127:0] la_oenb,
+    input  [BITS-1:0] io_in,
+    output reg [BITS-1:0] io_out,
+    output reg [BITS-1:0] io_oeb,
+    output wire [2:0] irq
+);
+    reg wb_ack;
+    reg [31:0] input_data;
+    reg [31:0] core_input;
+    reg [15:0] result_data;
+    reg core_in_valid;
+    reg busy;
+    reg done;
+    reg overrun;
+
+    wire core_out_valid;
+    wire signed [15:0] core_output;
+    assign wbs_ack_o = wb_ack;
+
+    n2s_sky130_top u_n2s_accelerator (
+        .clk(wb_clk_i),
+        .rst_n(~wb_rst_i),
+        .in_valid(core_in_valid),
+        .in_data(core_input),
+        .out_valid(core_out_valid),
+        .out_data(core_output)
+    );
+
+    reg [31:0] read_data;
+    always @* begin
+        case (wbs_adr_i[7:2])
+            6'h00: read_data = {29'b0, overrun, busy, done};
+            6'h01: read_data = input_data;
+            6'h02: read_data = {16'b0, result_data};
+            6'h03: read_data = {29'b0, overrun, busy, done};
+            6'h04: read_data = 32'h4e32_5331; // "N2S1"
+            default: read_data = 32'h0000_0000;
+        endcase
+    end
+    assign wbs_dat_o = read_data;
+
+    // GPIO[5]=busy, GPIO[6]=done, GPIO[7]=ready. Others are high impedance.
+    always @* begin
+        io_out = {BITS{1'b0}};
+        io_oeb = {BITS{1'b1}};
+        if (BITS > 7) begin
+            io_out[5] = busy;
+            io_out[6] = done;
+            io_out[7] = ~busy;
+            io_oeb[5] = 1'b0;
+            io_oeb[6] = 1'b0;
+            io_oeb[7] = 1'b0;
+        end
+    end
+
+    assign la_data_out = {77'b0, overrun, done, busy, result_data, input_data};
+    assign irq = {1'b0, overrun, done};
+
+    always @(posedge wb_clk_i) begin
+        if (wb_rst_i) begin
+            wb_ack <= 1'b0;
+            input_data <= 32'b0;
+            core_input <= 32'b0;
+            result_data <= 16'b0;
+            core_in_valid <= 1'b0;
+            busy <= 1'b0;
+            done <= 1'b0;
+            overrun <= 1'b0;
+        end else begin
+            wb_ack <= 1'b0;
+            core_in_valid <= 1'b0;
+
+            if (wbs_cyc_i && wbs_stb_i && !wb_ack) begin
+                wb_ack <= 1'b1;
+                if (wbs_we_i) begin
+                    case (wbs_adr_i[7:2])
+                        6'h00: begin
+                            if (wbs_sel_i[0]) begin
+                                if (wbs_dat_i[1]) begin
+                                    done <= 1'b0;
+                                    overrun <= 1'b0;
+                                end
+                                if (wbs_dat_i[0]) begin
+                                    if (!busy) begin
+                                        core_input <= input_data;
+                                        core_in_valid <= 1'b1;
+                                        busy <= 1'b1;
+                                        done <= 1'b0;
+                                    end else begin
+                                        overrun <= 1'b1;
+                                    end
+                                end
+                            end
+                        end
+                        6'h01: begin
+                            if (wbs_sel_i[0]) input_data[7:0]   <= wbs_dat_i[7:0];
+                            if (wbs_sel_i[1]) input_data[15:8]  <= wbs_dat_i[15:8];
+                            if (wbs_sel_i[2]) input_data[23:16] <= wbs_dat_i[23:16];
+                            if (wbs_sel_i[3]) input_data[31:24] <= wbs_dat_i[31:24];
+                        end
+                        default: begin
+                            // Output, status and ID registers are read-only.
+                        end
+                    endcase
+                end
+            end
+
+            if (core_out_valid) begin
+                result_data <= core_output;
+                busy <= 1'b0;
+                done <= 1'b1;
+            end
+        end
+    end
+
+    // Available for future debug/DFT use; V1 functional control is Wishbone.
+    wire unused_inputs = ^io_in ^ ^la_data_in ^ ^la_oenb;
+endmodule
+`default_nettype wire
