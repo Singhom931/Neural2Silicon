@@ -21,7 +21,7 @@ The PyTorch frontend accepts torch.nn.Sequential models containing Linear, ReLU,
 
 The fixed-point and initial SystemVerilog backends support strictly sequential, single-input/single-output dense graphs containing Linear, ReLU, Identity and shape-preserving Flatten. Generated RTL requires rank-2 [batch, features] tensors with known feature dimensions and processes one sample per combinational evaluation. It uses per-output-channel symmetric INT8 weights, symmetric INT8 activations, INT32 biases/accumulators and integer Q31 requantization. Unsupported graph shapes or operators fail explicitly.
 
-The SKY130 handoff wraps that combinational core with input/output registers and a one-sample-per-cycle valid interface. The initial clock period is a conservative 100 ns constraint, not a measured achievable frequency. The current physical-design tuning limits fanout to six loads, caps CTS sink clusters at six, enables post-global-route wire buffering, increases antenna repair effort and routes the clock from met2 upward. These are measured-result-driven tuning values; final reports must still confirm that they actually clear each violation.
+The SKY130 handoff wraps that combinational core with input/output registers and a one-sample-per-cycle valid interface. The initial clock period is a conservative 100 ns constraint, not a measured achievable frequency. The current physical-design tuning caps CTS clusters at three sinks, limits cluster diameter and clock wire length, tightens post-placement/global-route repair limits, and over-repairs antenna margins. These are hypotheses to test against P&R output, not verified fixes; final reports must confirm they clear violations.
 
 ## Install
 
@@ -189,7 +189,7 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 
 ## Continuous integration
 
-The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog, Yosys and ngspice, runs the digital and analog tests, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow creates a compact 4-4-2 model directly in the backend-neutral IR (without installing PyTorch), records Docker/OpenLane installation and daemon diagnostics, reclaims unused hosted-runner tool caches before pulling the OpenLane container, streams the physical-flow log to the CI output and disk, and uploads generated design files and results for inspection.
+The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog, Yosys and ngspice, runs the digital and analog tests, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow creates a compact 4-4-2 model directly in the backend-neutral IR (without installing PyTorch), records Docker/OpenLane installation and daemon diagnostics, reclaims unused hosted-runner tool caches before pulling the OpenLane container, streams the physical-flow log to the CI output and disk, uploads generated design files and results, and fails its quality gate if GDS or required physical stages are missing or any automated DRC/LVS/antenna/timing/electrical metric remains nonzero. Pip caching is disabled on this workflow because it deletes the pip cache to reclaim disk.
 
 ## Safety
 

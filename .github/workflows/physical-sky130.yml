@@ -23,7 +23,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-          cache: pip
       - name: Install Neural2Silicon and OpenLane 2
         run: |
           python -m pip install --upgrade pip
@@ -127,6 +126,32 @@ jobs:
         timeout-minutes: 105
         run: |
           n2s run-openlane-sky130 artifacts/verilog/sky130_openlane --dockerized
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report_path = Path("artifacts/verilog/sky130_openlane/openlane_run_report.json")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          inspection = report.get("inspection", {})
+          checks = inspection.get("automated_checks", {})
+          print(json.dumps({
+              "automated_checks": checks,
+              "automated_checks_clear": inspection.get("automated_checks_clear"),
+              "gds_generated": inspection.get("gds_generated"),
+              "stage_summary": inspection.get("stage_summary"),
+              "signoff_verified": inspection.get("signoff_verified", False),
+          }, indent=2))
+          required_stages = ("synthesis", "floorplan", "placement", "clock_tree_synthesis", "routing")
+          stages = inspection.get("stage_summary", {})
+          missing_stages = [stage for stage in required_stages if not stages.get(stage)]
+          if not inspection.get("gds_generated"):
+              raise SystemExit("OpenLane did not produce a final GDS view.")
+          if missing_stages:
+              raise SystemExit("Missing physical stages: " + ", ".join(missing_stages))
+          if not inspection.get("automated_checks_clear"):
+              blockers = inspection.get("signoff_blockers", [])
+              raise SystemExit("Automated physical checks are not clear: " + ", ".join(blockers))
+          PY
       - name: Upload physical-design results and logs
         if: always()
         uses: actions/upload-artifact@v4

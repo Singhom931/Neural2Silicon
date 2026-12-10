@@ -123,14 +123,22 @@ def prepare_sky130_design(
         ],
         "CLOCK_PORT": "clk",
         "CLOCK_PERIOD": float(clock_period_ns),
-        # Reduce high-fanout CTS branches and add post-global-route buffering.
-        "CTS_SINK_CLUSTERING_SIZE": 6,
-        "CTS_SINK_CLUSTERING_MAX_DIAMETER": 25,
-        "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 250,
-        "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 15,
-        # Over-repair global-route antenna risk to leave margin for detailed routing.
+        # Use smaller, geographically tighter clock clusters and cap clock wire length.
+        "CTS_SINK_CLUSTERING_SIZE": 3,
+        "CTS_SINK_CLUSTERING_MAX_DIAMETER": 15,
+        "CTS_DISTANCE_BETWEEN_BUFFERS": 10,
+        "CTS_CLK_MAX_WIRE_LENGTH": 100,
+        "CTS_MAX_SLEW": 0.5,
+        # Encourage buffering of long/high-slew nets after placement and global routing.
+        "DESIGN_REPAIR_MAX_WIRE_LENGTH": 150,
+        "DESIGN_REPAIR_MAX_SLEW_PCT": 5,
+        "DESIGN_REPAIR_MAX_CAP_PCT": 5,
+        "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 100,
+        "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 5,
+        "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 5,
+        # Stronger over-repair because detailed routing introduced fresh antenna violations.
         "GRT_ANTENNA_ITERS": 10,
-        "GRT_ANTENNA_MARGIN": 25,
+        "GRT_ANTENNA_MARGIN": 60,
         # Keep clock-tree metal off the lowest signal layer where practical.
         "RT_CLOCK_MIN_LAYER": "met2",
         "pdk::sky130A": {
