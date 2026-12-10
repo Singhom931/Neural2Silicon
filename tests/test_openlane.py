@@ -8,7 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 from torch import nn
 
-from n2s.backend.openlane import generate_clocked_wrapper, prepare_sky130_design, run_openlane
+from n2s.backend.openlane import generate_clocked_wrapper, inspect_openlane_results, prepare_sky130_design, run_openlane
 from n2s.backend.verilog import export_verilog, generate_verilog
 from n2s.fixedpoint import compile_fixed_point
 from n2s.frontend.pytorch import from_pytorch
@@ -193,6 +193,8 @@ def test_run_openlane_streams_output_to_console_and_log(tmp_path, monkeypatch, c
         observed["stdin"] = kwargs["stdin"]
         observed["stdout"] = kwargs["stdout"]
         observed["stderr"] = kwargs["stderr"]
+        run_dir = design_dir / "runs" / "RUN_FAKE"
+        (run_dir / "final").mkdir(parents=True)
         return FakeProcess()
 
     monkeypatch.setattr("n2s.backend.openlane.subprocess.Popen", fake_popen)
@@ -209,7 +211,63 @@ def test_run_openlane_streams_output_to_console_and_log(tmp_path, monkeypatch, c
     assert observed["stderr"] == subprocess.STDOUT
     assert report["physical_design_run"] is True
     assert report["signoff_verified"] is False
+    assert report["inspection"]["final_directory_found"] is True
+    assert (design_dir / "openlane_run_report.json").is_file()
     assert (design_dir / "openlane.log").read_text(encoding="utf-8") == (
         "OpenLane started\nOpenLane completed\n"
     )
     assert "OpenLane started" in capsys.readouterr().out
+
+
+
+def test_inspect_openlane_results_inventories_final_views_and_reports(tmp_path):
+    design_dir = tmp_path / "design"
+    run_dir = design_dir / "runs" / "RUN_TEST"
+    final_dir = run_dir / "final"
+    report_dir = run_dir / "reports" / "signoff"
+    for directory in [
+        final_dir / "gds", final_dir / "def", final_dir / "odb", final_dir / "sdc",
+        report_dir, run_dir / "31-openroad-floorplan",
+        run_dir / "45-openroad-globalplacement", run_dir / "52-openroad-cts",
+        run_dir / "61-openroad-detailedrouting",
+    ]:
+        directory.mkdir(parents=True, exist_ok=True)
+    (final_dir / "gds" / "n2s_sky130_top.gds").write_bytes(b"GDS")
+    (final_dir / "def" / "n2s_sky130_top.def").write_text("VERSION 5.8;\n", encoding="utf-8")
+    (final_dir / "odb" / "n2s_sky130_top.odb").write_bytes(b"ODB")
+    (final_dir / "sdc" / "n2s_sky130_top.sdc").write_text("create_clock\n", encoding="utf-8")
+    (final_dir / "metrics.json").write_text(
+        json.dumps({"design__instance__area": 1234.5, "timing__setup__ws": -0.2}),
+        encoding="utf-8",
+    )
+    (final_dir / "metrics.csv").write_text("metric,value\n", encoding="utf-8")
+    (report_dir / "sta-summary.rpt").write_text("WNS: -0.2\n", encoding="utf-8")
+    (report_dir / "magic-drc.rpt").write_text("0 violations\n", encoding="utf-8")
+    (report_dir / "netgen-lvs.rpt").write_text("Circuits match\n", encoding="utf-8")
+    (report_dir / "antenna.rpt").write_text("Antenna report\n", encoding="utf-8")
+
+    report = inspect_openlane_results(design_dir)
+
+    assert report["run_tag"] == "RUN_TEST"
+    assert report["final_directory_found"] is True
+    assert report["gds_generated"] is True
+    assert report["def_generated"] is True
+    assert report["metrics_available"] is True
+    assert report["stage_summary"]["floorplan"] is True
+    assert report["stage_summary"]["placement"] is True
+    assert report["stage_summary"]["clock_tree_synthesis"] is True
+    assert report["stage_summary"]["routing"] is True
+    assert len(report["reports"]["drc"]) == 1
+    assert len(report["reports"]["lvs"]) == 1
+    assert len(report["reports"]["antenna"]) == 1
+    assert len(report["reports"]["timing"]) == 1
+    assert report["verification"]["drc"] == "report_found_review_required"
+    assert report["signoff_verified"] is False
+    assert report["ready_for_physical_review"] is True
+
+
+def test_inspect_openlane_results_reports_when_no_run_exists(tmp_path):
+    report = inspect_openlane_results(tmp_path / "design")
+    assert report["run_directory_found"] is False
+    assert report["final_directory_found"] is False
+    assert report["signoff_verified"] is False
