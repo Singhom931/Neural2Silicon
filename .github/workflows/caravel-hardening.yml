@@ -96,6 +96,11 @@ jobs:
             examples/caravel/build/n2s_generated/calibration.npy \
             --module n2s_core \
             --output examples/caravel/build/n2s_generated
+          python examples/caravel/scripts/generate_bist_vectors.py \
+            --model examples/caravel/build/n2s_generated/model.json \
+            --calibration examples/caravel/build/n2s_generated/calibration.npy \
+            --output examples/caravel/build/n2s_generated/n2s_bist_vectors.vh \
+            --report examples/caravel/build/n2s_generated/n2s_bist_vectors.json
       - name: Harden N2S Caravel macro
         id: harden_macro
         timeout-minutes: 100
