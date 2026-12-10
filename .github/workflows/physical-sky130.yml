@@ -90,6 +90,11 @@ jobs:
       - name: Generate hardwired RTL and SKY130 project
         run: |
           n2s verilog-ir artifacts/demo/model.json artifacts/calibration.npy --module n2s_core --output artifacts/verilog
+      - name: Install ngspice for the PDK analog validation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ngspice
+
       - name: Reclaim runner disk before OpenLane container pull
         run: |
           echo "Disk before cleanup:"
@@ -152,6 +157,61 @@ jobs:
               blockers = inspection.get("signoff_blockers", [])
               raise SystemExit("Automated physical checks are not clear: " + ", ".join(blockers))
           PY
+      - name: Archive SKY130 PDK models and simulate analog crossbar
+        id: analog
+        if: always()
+        continue-on-error: true
+        run: |
+          python - <<'PY'
+          import json
+          import shutil
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          import numpy as np
+
+          design = Path("artifacts/verilog/sky130_openlane")
+          resolved_files = sorted(
+              (design / "runs").glob("*/resolved.json"),
+              key=lambda path: path.stat().st_mtime,
+          ) if (design / "runs").is_dir() else []
+          if not resolved_files:
+              raise SystemExit("No OpenLane resolved.json found; cannot locate the installed SKY130 PDK.")
+          resolved = json.loads(resolved_files[-1].read_text(encoding="utf-8"))
+          pdk_root = Path(resolved["PDK_ROOT"]).expanduser().resolve()
+          pdk_dir = pdk_root / "sky130A" if (pdk_root / "sky130A").is_dir() else pdk_root
+
+          source_ngspice = pdk_dir / "libs.tech" / "ngspice"
+          source_primitive = pdk_dir / "libs.ref" / "sky130_fd_pr" / "spice"
+          if not (source_ngspice / "sky130.lib.spice").is_file():
+              raise SystemExit(f"Missing SKY130 ngspice library: {source_ngspice / 'sky130.lib.spice'}")
+          if not source_primitive.is_dir():
+              raise SystemExit(f"Missing SKY130 primitive models: {source_primitive}")
+
+          packaged_pdk = Path("artifacts/sky130_pdk/sky130A")
+          shutil.copytree(source_ngspice, packaged_pdk / "libs.tech" / "ngspice", dirs_exist_ok=True)
+          shutil.copytree(
+              source_primitive,
+              packaged_pdk / "libs.ref" / "sky130_fd_pr" / "spice",
+              dirs_exist_ok=True,
+          )
+          print(f"Packaged SKY130 ngspice models from {pdk_dir}")
+
+          calibration = np.load("artifacts/calibration.npy", allow_pickle=False)
+          np.save("artifacts/sky130_analog_input.npy", calibration[0])
+          command = [
+              "n2s", "sky130-analog-spice",
+              "artifacts/demo/model.json",
+              "artifacts/sky130_analog_input.npy",
+              "--pdk-root", "artifacts/sky130_pdk",
+              "--corner", "tt",
+              "--simulate",
+              "--output", "artifacts/sky130_analog",
+          ]
+          print("Running:", " ".join(command))
+          subprocess.run(command, check=True)
+          PY
       - name: Upload physical-design results and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -160,6 +220,6 @@ jobs:
           path: artifacts/
           if-no-files-found: warn
           retention-days: 14
-      - name: Mark failed physical-design run
-        if: steps.openlane.outcome != 'success'
+      - name: Mark incomplete physical or analog run
+        if: steps.openlane.outcome != 'success' || steps.analog.outcome != 'success'
         run: exit 1
