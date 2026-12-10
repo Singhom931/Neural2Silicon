@@ -84,10 +84,12 @@ def test_clocked_sky130_wrapper_matches_fixedpoint_reference_at_one_sample_per_c
     wrapper_path = design_dir / "src" / "n2s_sky130_top.sv"
 
     samples = np.random.default_rng(71).normal(size=(3, 4)).astype(np.float32)
-    quantized = np.concatenate(
-        [fixed.quantize_input(sample.reshape(1, -1)) for sample in samples], axis=0
-    )
-    expected = fixed.run_quantized(quantized)
+    quantized = [
+        fixed.quantize_input(sample.reshape(1, -1))[0] for sample in samples
+    ]
+    expected = [
+        fixed.run_quantized(sample.reshape(1, -1))[0] for sample in quantized
+    ]
     packed_inputs = [
         sum((int(value) & 0xff) << (8 * i) for i, value in enumerate(sample))
         for sample in quantized
