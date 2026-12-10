@@ -1,15 +1,15 @@
 # Neural2Silicon (N2S)
 
-An experimental compiler for translating trained neural networks into hardware-oriented representations. The current milestone is model ingestion, a backend-neutral intermediate representation (IR), numerical validation and explicit weight quantization.
+An experimental compiler for translating trained neural networks into hardware-oriented representations. The current milestone is model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization and a calibrated fixed-point reference simulator.
 
-**Current status:** Phase 1 compiler foundation. PyTorch and a strict ONNX subset can be imported. N2S can validate and export IR graphs and quantize weights into a portable integer artifact. Digital RTL, analog SPICE and physical GDSII generation are not implemented yet.
+**Current status:** Phase 1 compiler foundation. PyTorch and a strict ONNX subset can be imported. N2S can validate and export IR graphs, quantize weights, calibrate activations, and run a restricted INT8/INT32 fixed-point dense network in software. Digital RTL, analog SPICE and physical GDSII generation are not implemented yet.
 
 ## Goals
 
 - Import supported PyTorch and ONNX models while preserving learned parameters.
 - Represent operations, tensor shapes, weights, biases and connectivity in a portable IR.
 - Validate graph structure and compare IR evaluation against reference frameworks.
-- Quantize weights explicitly and report reconstruction error.
+- Quantize weights and activations explicitly and report numerical error.
 - Add separate digital (constant-specialized RTL) and analog (conductance/SPICE) backends.
 - Eventually generate physical layouts using technology-specific PDKs.
 
@@ -17,7 +17,7 @@ An experimental compiler for translating trained neural networks into hardware-o
 
 The PyTorch frontend accepts torch.nn.Sequential models containing Linear, ReLU, Identity and Flatten. The ONNX frontend accepts Add, Flatten, Gemm, Identity, MatMul, Relu, Sigmoid and Tanh. Unsupported operators fail explicitly.
 
-The NumPy evaluator currently supports Linear, Gemm, MatMul, Add, ReLU/Relu, Sigmoid, Tanh, Identity and Flatten for single-output graph nodes.
+The initial fixed-point backend supports strictly sequential, single-input/single-output PyTorch IR graphs containing Linear, ReLU, Identity and Flatten. It uses per-output-channel symmetric INT8 weights, symmetric INT8 activations, INT32 bias and accumulation, and integer Q31 requantization. Unsupported graph shapes or operators fail explicitly.
 
 ## Install
 
@@ -34,29 +34,25 @@ Create and export a deterministic example MLP:
 
     n2s demo --output output/demo
 
-Import a supported ONNX model:
+Create representative calibration data (shape: batch x input_features):
 
-    n2s import-onnx model.onnx --output output/onnx-import
+    python -c "import numpy as np; np.save('calibration.npy', np.random.default_rng(7).normal(size=(512,8)).astype(np.float32))"
 
-Quantize weights from an exported N2S graph:
+Calibrate and generate a fixed-point model artifact:
 
-    n2s quantize-ir output/demo/model.json --bits 8 --output output/quantized
+    n2s fixedpoint-ir output/demo/model.json calibration.npy --output output/fixedpoint
 
-Use one scale per tensor rather than per output channel:
+The command writes:
+- fixedpoint_model.json: integer weights, INT32 biases, Q31 runtime multipliers and activation scale metadata.
+- fixedpoint_report.json: calibrated activation ranges and fixed-point configuration.
 
-    n2s quantize-ir output/demo/model.json --bits 8 --per-tensor
-
-Run tests:
-
-    pytest
-
-The quantization command writes quantized_model.json (signed integer weights, scales and axis metadata) and quantization_report.json (per-parameter MSE, RMSE, maximum absolute error, relative L2 error and estimated weight-storage bits).
+The fixed-point Python API also exposes FixedPointModel.predict for dequantized outputs and run_integer for raw INT8 outputs.
 
 ## Quantization scope and limitations
 
-The current pass uses signed symmetric uniform quantization with nearest-even rounding. It supports per-tensor and per-channel scales and quantizes parameters marked with role="weight". Biases and runtime activations remain in their original representation. The dequantized graph helper reconstructs a floating approximation for error measurement; this is **not** integer-only inference and does not imply a hardware implementation.
+The general weight quantization pass uses signed symmetric uniform quantization with nearest-even rounding. It supports per-tensor and per-channel scales and quantizes parameters marked with role="weight".
 
-The reported storage estimate counts weight integer bits only. It excludes scale metadata, packing/alignment overhead, bias storage, activation storage and accumulators.
+The fixed-point simulator uses signed INT8 weights and activations, INT32 bias and accumulator values, and Q31 integer multipliers for requantization. Calibration is offline and currently uses symmetric min/max ranges. The implementation is a software reference model, not synthesized RTL and not a measurement of silicon area, power or latency. Its accumulator overflow checks are explicit. Scale metadata is stored alongside integer constants; no weight ROM is implied or generated by this simulator.
 
 ## Design principles
 
@@ -74,8 +70,8 @@ The reported storage estimate counts weight integer bits only. It excludes scale
 - [x] Strict ONNX frontend for an initial operator subset
 - [x] Structural IR validator and NumPy evaluator
 - [x] Signed symmetric weight quantization and error report
-- [ ] Activation calibration and fixed-point inference
-- [ ] Bias/accumulator scale handling
+- [x] Activation calibration and INT8/INT32 fixed-point reference inference
+- [ ] Fixed-point export validation and per-layer accuracy diagnostics
 - [ ] Digital constant-specialized Verilog backend
 - [ ] Digital simulation and synthesis integration
 - [ ] Analog conductance mapping and SPICE backend

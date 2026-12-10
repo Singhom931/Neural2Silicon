@@ -1,3 +1,4 @@
+import numpy as np
 import torch
 from torch import nn
 
@@ -13,7 +14,7 @@ def test_json_round_trip(tmp_path):
     loaded = load_json(path)
     assert loaded.parameter_count() == graph.parameter_count()
     sample = torch.randn(5, 3).numpy()
-    torch.testing.assert_close(
-        torch.from_numpy(evaluate_numpy(loaded, sample)),
-        model(torch.from_numpy(sample)),
-    )
+    actual = evaluate_numpy(loaded, sample)
+    expected = model(torch.from_numpy(sample)).detach().numpy()
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+    assert actual.dtype == np.float32

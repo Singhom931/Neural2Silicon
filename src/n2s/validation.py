@@ -12,12 +12,7 @@ from n2s.ir import ModelGraph, validate_graph
 def evaluate_numpy(
     graph: ModelGraph, input_data: np.ndarray | Mapping[str, np.ndarray]
 ) -> np.ndarray | dict[str, np.ndarray]:
-    """Evaluate supported N2S ops with NumPy.
-
-    A single ndarray is accepted for one-input graphs. For multiple-input graphs,
-    pass a mapping from graph input names to arrays. A single graph output returns
-    an ndarray; multiple outputs return a name-to-array mapping.
-    """
+    """Evaluate supported N2S ops with NumPy."""
     validate_graph(graph)
     if isinstance(input_data, Mapping):
         supplied = {name: np.asarray(value) for name, value in input_data.items()}
@@ -53,7 +48,8 @@ def evaluate_numpy(
         if name in values:
             return values[name]
         if name in graph.parameters:
-            return np.asarray(graph.parameters[name].values)
+            parameter = graph.parameters[name]
+            return np.asarray(parameter.values, dtype=np.dtype(parameter.dtype))
         raise KeyError(f"No runtime value or parameter found for {name!r}.")
 
     for node in graph.nodes:
@@ -63,10 +59,17 @@ def evaluate_numpy(
             if not node.parameters:
                 raise ValueError(f"Linear node {node.name!r} has no weight parameter.")
             x = args[0]
-            weight = np.asarray(graph.parameters[node.parameters[0]].values)
+            weight_parameter = graph.parameters[node.parameters[0]]
+            weight = np.asarray(
+                weight_parameter.values, dtype=np.dtype(weight_parameter.dtype)
+            )
             result = np.matmul(x, weight.T)
             if node.attributes.get("has_bias", False):
-                result = result + np.asarray(graph.parameters[node.parameters[1]].values)
+                bias_parameter = graph.parameters[node.parameters[1]]
+                bias = np.asarray(
+                    bias_parameter.values, dtype=np.dtype(bias_parameter.dtype)
+                )
+                result = result + bias
         elif op == "Gemm":
             if len(args) < 2:
                 raise ValueError(f"Gemm node {node.name!r} requires A and B operands.")
@@ -134,33 +137,3 @@ def evaluate_numpy(
     if len(outputs) == 1:
         return next(iter(outputs.values()))
     return outputs
-
-
-def compare_outputs(
-    source_model: Any,
-    graph: ModelGraph,
-    test_input: Any,
-    *,
-    atol: float = 1e-6,
-    rtol: float = 1e-5,
-) -> dict[str, float | bool]:
-    """Compare source PyTorch output against the NumPy IR evaluator."""
-    import torch
-
-    was_training = source_model.training
-    source_model.eval()
-    try:
-        with torch.no_grad():
-            expected = source_model(test_input).detach().cpu().numpy()
-    finally:
-        source_model.train(was_training)
-    actual = evaluate_numpy(graph, test_input.detach().cpu().numpy())
-    if isinstance(actual, dict):
-        raise ValueError("compare_outputs currently expects a single-output PyTorch model.")
-    error = float(np.max(np.abs(expected - actual))) if expected.size else 0.0
-    return {
-        "passed": bool(np.allclose(expected, actual, atol=atol, rtol=rtol)),
-        "max_absolute_error": error,
-        "atol": atol,
-        "rtol": rtol,
-    }

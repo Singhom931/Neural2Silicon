@@ -1,8 +1,11 @@
 """N2S command line."""
 from __future__ import annotations
+
 import argparse
 import json
 from pathlib import Path
+
+import numpy as np
 
 
 def _write_graph(graph, output_dir: str) -> None:
@@ -68,6 +71,33 @@ def _quantize_ir(model_path: str, output_dir: str, bits: int, per_channel: bool)
     return 0
 
 
+def _fixedpoint_ir(model_path: str, calibration_path: str, output_dir: str) -> int:
+    from n2s.export import load_json
+    from n2s.fixedpoint import compile_fixed_point
+
+    graph = load_json(model_path)
+    loaded = np.load(calibration_path, allow_pickle=False)
+    if isinstance(loaded, np.lib.npyio.NpzFile):
+        try:
+            batches = [loaded[key] for key in loaded.files]
+        finally:
+            loaded.close()
+    else:
+        batches = [loaded]
+    fixed = compile_fixed_point(graph, batches)
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    (destination / "fixedpoint_model.json").write_text(
+        json.dumps(fixed.to_dict(), indent=2), encoding="utf-8"
+    )
+    (destination / "fixedpoint_report.json").write_text(
+        json.dumps(fixed.report(), indent=2), encoding="utf-8"
+    )
+    print(json.dumps(fixed.report(), indent=2))
+    print(f"\nFixed-point artifacts written to: {destination.resolve()}")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="n2s", description="Neural network to hardware compiler (early development)."
@@ -83,6 +113,12 @@ def main() -> None:
     quant_parser.add_argument("--bits", type=int, default=8)
     quant_parser.add_argument("--per-tensor", action="store_true", help="use one scale per tensor")
     quant_parser.add_argument("--output", default="output/quantized")
+    fixed_parser = subparsers.add_parser(
+        "fixedpoint-ir", help="calibrate and compile an N2S graph into fixed-point inference"
+    )
+    fixed_parser.add_argument("model", help="path to N2S model.json")
+    fixed_parser.add_argument("calibration", help="calibration .npy or .npz file")
+    fixed_parser.add_argument("--output", default="output/fixedpoint")
     args = parser.parse_args()
     if args.command == "demo":
         raise SystemExit(_demo(args.output))
@@ -90,6 +126,8 @@ def main() -> None:
         raise SystemExit(_import_onnx(args.model, args.output))
     if args.command == "quantize-ir":
         raise SystemExit(_quantize_ir(args.model, args.output, args.bits, not args.per_tensor))
+    if args.command == "fixedpoint-ir":
+        raise SystemExit(_fixedpoint_ir(args.model, args.calibration, args.output))
 
 
 if __name__ == "__main__":
