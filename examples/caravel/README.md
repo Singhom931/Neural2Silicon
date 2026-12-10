@@ -29,7 +29,7 @@ Addresses are byte offsets in the user-project slave window.
 
 A start is accepted only while idle. A start while busy sets sticky overrun. Completion raises sticky `done` and `user_irq[0]`; `user_irq[1]` reports overrun. GPIO 5/6/7 show busy/done/ready.
 
-Wishbone provides functional test access to load vectors and observe outputs. V1 also has an eight-vector built-in functional self-test (BIST) which replays fixed known inputs through the real inference datapath and reports pass/fail in the BIST status register and `user_irq[2]`. This is a repeatable functional production check. **It is not a scan chain or ATPG implementation and does not claim structural stuck-at fault coverage.** Scan insertion, fault grading and the final manufacturing-test strategy remain release gates.
+Wishbone provides functional test access to load vectors and observe outputs. V1 also has an eight-vector built-in functional self-test (BIST). The eight signed-INT8 input patterns are fixed, while `scripts/generate_bist_vectors.py` computes the expected outputs from the exact fixed-point model being hardened and emits `n2s_bist_vectors.vh` for synthesis. This checks the actual hardwired weights rather than stale demo outputs and reports pass/fail in the BIST status register and `user_irq[2]`. The current packed interface is four input features and two output features. **It is not a scan chain or ATPG implementation and does not claim structural stuck-at fault coverage.** Scan insertion, fault grading and the final manufacturing-test strategy remain release gates.
 
 ## Generate RTL from the actual trained model
 
@@ -57,7 +57,13 @@ The macro config expects the generated files under `examples/caravel/build/n2s_g
    python -m openlane --dockerized --flow Classic examples/caravel/openlane/n2s_caravel_user_project/config.json
    ~~~
 
-5. Copy the resulting macro GDS, LEF, Liberty, gate-level Verilog and extracted min/nom/max SPEF into the file locations referenced by the wrapper config.
+5. Package the resulting macro views and inject the exact PVT/interconnect Liberty mappings into the wrapper config:
+
+   ~~~bash
+   python examples/caravel/scripts/package_caravel_macro.py
+   ~~~
+
+   The packager checks for GDS/LEF/netlist, min/nom/max SPEF and all nine SKY130 `min/nom/max × ff/ss/tt` Liberty views.
 6. Harden the wrapper and build the full Caravel harness using the fixed DEF imported in step 2. Do not edit its pin placement, core ring, straps or die geometry. Run RTL/gate-level simulation, DRC, LVS, ERC, antenna, extracted STA, power-integrity and the official MPW precheck.
 
 The hardened N2S macro is a leaf macro: its OpenLane config uses `FP_PDN_MULTILAYER=false` and `FP_PDN_CORE_RING=false`, exporting its `vccd1`/`vssd1` pins. The Caravel wrapper alone generates the top-level core ring and connects those macro supply pins using `PDN_MACRO_CONNECTIONS`. The wrapper configuration keeps `DIE_AREA=[0,0,2920,3520]` and `FP_DEF_TEMPLATE` at the top-level OpenLane config, matching the pinned harness and OpenLane's Caravel integration guide. Caravel's standard user area uses a fixed 2.92 mm × 3.52 mm geometry and fixed I/O placement; use the exact harness-provided fixed DEF and pin-order file instead of inventing replacements ([Caravel integration guide](https://openlane2.readthedocs.io/en/latest/usage/caravel/index.html)). This package is a starting integration adapter—not a completed Caravel GDS or signoff package.
@@ -67,5 +73,5 @@ The hardened N2S macro is a leaf macro: its OpenLane config uses `FP_PDN_MULTILA
 - The CI fixture weights are demonstration parameters, not the final trained model.
 - The 100 ns macro clock is an initial assumption, not a measured product frequency.
 - Functional BIST provides known-vector checks but does not replace scan/ATPG or structural fault grading.
-- This repository does not yet include the Caravel harness GDS, the hardened macro GDS/LEF/SPEF, the fixed wrapper DEF or a foundry precheck result.
+- The pinned Caravel fixed wrapper DEF and pin order are vendored, but the generated copy under `openlane/user_project_wrapper/fixed_dont_change/` is created by the setup script. The Caravel harness GDS, hardened macro GDS/LEF/netlist/SPEF/Liberty and a foundry precheck result are not yet committed.
 - Analog crossbar/TIA/ReLU circuitry remains deferred from digital V1.
