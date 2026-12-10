@@ -8,7 +8,7 @@ import pytest
 torch = pytest.importorskip("torch")
 from torch import nn
 
-from n2s.backend.openlane import generate_clocked_wrapper, inspect_openlane_results, prepare_sky130_design, run_openlane
+from n2s.backend.openlane import generate_clocked_wrapper, generate_sky130_sdc, inspect_openlane_results, prepare_sky130_design, run_openlane
 from n2s.backend.verilog import export_verilog, generate_verilog
 from n2s.fixedpoint import compile_fixed_point
 from n2s.frontend.pytorch import from_pytorch
@@ -44,6 +44,16 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert config["DESIGN_NAME"] == "n2s_sky130_top"
     assert config["CLOCK_PORT"] == "clk"
     assert config["CLOCK_PERIOD"] == 100.0
+    assert config["PNR_SDC_FILE"] == "dir::constraints.sdc"
+    assert config["SIGNOFF_SDC_FILE"] == "dir::constraints.sdc"
+    sdc = (design_dir / "constraints.sdc").read_text(encoding="utf-8")
+    assert "create_clock -name clk -period 100.0000" in sdc
+    assert "set_input_delay 20.0000" in sdc
+    assert "set_output_delay 20.0000" in sdc
+    assert "set_load -pin_load 0.033400" in sdc
+    assert "set_false_path -from [get_ports {rst_n}]" in sdc
+    assert report["timing_assumptions"]["io_delay_ns"] == 20.0
+    assert report["timing_assumptions"]["output_load_pf"] == 0.0334
     assert config["CTS_SINK_CLUSTERING_SIZE"] == 3
     assert config["CTS_SINK_CLUSTERING_MAX_DIAMETER"] == 15
     assert config["CTS_DISTANCE_BETWEEN_BUFFERS"] == 10
@@ -366,3 +376,13 @@ def test_inspect_openlane_results_requires_manual_signoff_even_when_metrics_are_
     assert all(status == "clear" for status in report["automated_checks"].values())
     assert report["ready_for_physical_review"] is True
     assert report["signoff_verified"] is False
+
+
+
+def test_generate_sky130_sdc_rejects_invalid_constraints():
+    with pytest.raises(ValueError, match="clock_period_ns"):
+        generate_sky130_sdc(4, 2, clock_period_ns=0)
+    with pytest.raises(ValueError, match="output_load_pf"):
+        generate_sky130_sdc(4, 2, output_load_pf=float("nan"))
+    with pytest.raises(ValueError, match="max_fanout"):
+        generate_sky130_sdc(4, 2, max_fanout=0)

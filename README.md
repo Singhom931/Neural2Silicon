@@ -21,7 +21,7 @@ The PyTorch frontend accepts torch.nn.Sequential models containing Linear, ReLU,
 
 The fixed-point and initial SystemVerilog backends support strictly sequential, single-input/single-output dense graphs containing Linear, ReLU, Identity and shape-preserving Flatten. Generated RTL requires rank-2 [batch, features] tensors with known feature dimensions and processes one sample per combinational evaluation. It uses per-output-channel symmetric INT8 weights, symmetric INT8 activations, INT32 biases/accumulators and integer Q31 requantization. Unsupported graph shapes or operators fail explicitly.
 
-The SKY130 handoff wraps that combinational core with input/output registers and a one-sample-per-cycle valid interface. The initial clock period is a conservative 100 ns constraint, not a measured achievable frequency. The current physical-design tuning caps CTS clusters at three sinks, limits cluster diameter and clock wire length, tightens post-placement/global-route repair limits, and over-repairs antenna margins. These are hypotheses to test against P&R output, not verified fixes; final reports must confirm they clear violations.
+The SKY130 handoff wraps that combinational core with input/output registers and a one-sample-per-cycle valid interface. It generates explicit PNR/signoff SDC constraints for the clock, assumed 20 ns I/O budgets, 33.4 fF output loads, clock uncertainty/transition and electrical design rules; the asynchronous reset is excluded from synchronous data-path timing. These I/O values are reference assumptions and must be replaced with the real system interface budget before treating signoff STA as product timing. The initial clock period is 100 ns, not a measured maximum frequency. The current physical-design tuning caps CTS clusters at three sinks, limits cluster diameter and clock wire length, tightens post-placement/global-route repair limits, and over-repairs antenna margins. These are hypotheses to test against P&R output, not verified fixes; final reports must confirm they clear violations.
 
 ## Install
 
@@ -34,7 +34,7 @@ Python 3.10 or newer is recommended:
 
 Yosys is required for generic logic synthesis. Icarus Verilog is used for RTL simulation. ngspice is optional for running generated analog operating-point decks.
 
-The optional physical-design handoff requires OpenLane 2 and its supported EDA tools. The documented Docker-based setup is:
+The optional physical-design handoff requires OpenLane 2 and its supported EDA tools. The generated package includes `constraints.sdc`, referenced by both `PNR_SDC_FILE` and `SIGNOFF_SDC_FILE`, to avoid relying on OpenLane's fallback SDC. The documented Docker-based setup is:
 
     python -m pip install openlane
     python -m openlane --docker-no-tty --dockerized --smoke-test

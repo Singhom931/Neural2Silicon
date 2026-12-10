@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -74,6 +75,94 @@ endmodule
 """
 
 
+
+def generate_sky130_sdc(
+    input_features: int,
+    output_features: int,
+    *,
+    top_module: str = "n2s_sky130_top",
+    clock_period_ns: float = 100.0,
+    io_delay_ns: float = 20.0,
+    clock_transition_ns: float = 0.15,
+    clock_uncertainty_ns: float = 0.25,
+    output_load_pf: float = 0.0334,
+    max_transition_ns: float = 0.75,
+    max_capacitance_pf: float = 0.2,
+    max_fanout: int = 6,
+) -> str:
+    """Generate explicit, documented single-clock SDC constraints.
+
+    The default IO delays and output loads mirror the SKY130 HD fallback
+    constraints observed in the OpenLane Classic flow. They are interface
+    assumptions for this reference design, not measured board-level values.
+    """
+    for name, value in (
+        ("clock_period_ns", clock_period_ns),
+        ("io_delay_ns", io_delay_ns),
+        ("clock_transition_ns", clock_transition_ns),
+        ("clock_uncertainty_ns", clock_uncertainty_ns),
+        ("output_load_pf", output_load_pf),
+        ("max_transition_ns", max_transition_ns),
+        ("max_capacitance_pf", max_capacitance_pf),
+    ):
+        if not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"{name} must be finite and non-negative.")
+    if clock_period_ns <= 0:
+        raise ValueError("clock_period_ns must be positive.")
+    if not isinstance(input_features, int) or input_features <= 0:
+        raise ValueError("input_features must be a positive integer.")
+    if not isinstance(output_features, int) or output_features <= 0:
+        raise ValueError("output_features must be a positive integer.")
+    if not isinstance(max_fanout, int) or max_fanout <= 0:
+        raise ValueError("max_fanout must be a positive integer.")
+
+    top = _identifier(top_module)
+    input_ports = [f"in_data[{bit}]" for bit in range(input_features * 8)]
+    input_ports.append("in_valid")
+    output_ports = [f"out_data[{bit}]" for bit in range(output_features * 8)]
+    output_ports.append("out_valid")
+
+    def port(name: str) -> str:
+        return f"[get_ports {{{name}}}]"
+
+    lines = [
+        "# Neural2Silicon generated SDC for SKY130A / sky130_fd_sc_hd.",
+        "# IO delays and output loads are explicit reference-interface assumptions.",
+        f"current_design {top}",
+        f"create_clock -name clk -period {float(clock_period_ns):.4f} {port('clk')}",
+        f"set_clock_transition {float(clock_transition_ns):.4f} [get_clocks {{clk}}]",
+        f"set_clock_uncertainty {float(clock_uncertainty_ns):.4f} [get_clocks {{clk}}]",
+        "set_propagated_clock [get_clocks {clk}]",
+    ]
+    for name in input_ports:
+        lines.append(
+            f"set_input_delay {float(io_delay_ns):.4f} -clock [get_clocks {{clk}}] {port(name)}"
+        )
+    for name in output_ports:
+        lines.append(
+            f"set_output_delay {float(io_delay_ns):.4f} -clock [get_clocks {{clk}}] {port(name)}"
+        )
+        lines.append(
+            f"set_load -pin_load {float(output_load_pf):.6f} {port(name)}"
+        )
+    driver = (
+        "set_driving_cell -lib_cell sky130_fd_sc_hd__inv_2 -pin {Y} "
+        "-input_transition_rise 0.0000 -input_transition_fall 0.0000"
+    )
+    for name in ["clk", "rst_n", *input_ports]:
+        lines.append(f"{driver} {port(name)}")
+    lines.extend(
+        [
+            "# rst_n is an asynchronous active-low reset, not a synchronous data path.",
+            f"set_false_path -from {port('rst_n')}",
+            f"set_max_transition {float(max_transition_ns):.4f} [current_design]",
+            f"set_max_capacitance {float(max_capacitance_pf):.4f} [current_design]",
+            f"set_max_fanout {max_fanout:.4f} [current_design]",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
 def prepare_sky130_design(
     core_verilog: str | Path,
     output_dir: str | Path,
@@ -84,6 +173,8 @@ def prepare_sky130_design(
     top_module: str = "n2s_sky130_top",
     clock_period_ns: float = 100.0,
     core_utilization: int = 35,
+    io_delay_ns: float = 20.0,
+    output_load_pf: float = 0.0334,
 ) -> dict[str, Any]:
     """Create an OpenLane 2 Classic design directory targeting SKY130A HD."""
     if clock_period_ns <= 0:
@@ -106,6 +197,7 @@ def prepare_sky130_design(
     core_destination = src_dir / "n2s_core.sv"
     wrapper_destination = src_dir / "n2s_sky130_top.sv"
     config_destination = destination / "config.json"
+    sdc_destination = destination / "constraints.sdc"
 
     shutil.copy2(source, core_destination)
     wrapper_destination.write_text(
@@ -115,8 +207,20 @@ def prepare_sky130_design(
         encoding="utf-8",
     )
 
+    sdc_text = generate_sky130_sdc(
+        input_features,
+        output_features,
+        top_module=top,
+        clock_period_ns=clock_period_ns,
+        io_delay_ns=io_delay_ns,
+        output_load_pf=output_load_pf,
+    )
+    sdc_destination.write_text(sdc_text, encoding="utf-8")
+
     config = {
         "DESIGN_NAME": top,
+        "PNR_SDC_FILE": "dir::constraints.sdc",
+        "SIGNOFF_SDC_FILE": "dir::constraints.sdc",
         "VERILOG_FILES": [
             "dir::src/n2s_core.sv",
             "dir::src/n2s_sky130_top.sv",
@@ -174,6 +278,16 @@ Clock period constraint: {float(clock_period_ns)} ns (initial conservative targe
 - out_valid: indicates a registered result.
 - out_data: packed signed INT8 outputs; output 0 is bits [7:0].
 
+## Timing assumptions
+
+The generated PNR and signoff SDC files are both `constraints.sdc`. They
+constrain a {float(clock_period_ns):.4f} ns clock, {float(io_delay_ns):.4f} ns
+input/output delays, {float(output_load_pf):.6f} pF output loads, 0.15 ns clock
+transition, 0.25 ns clock uncertainty, 0.75 ns max transition, 0.2 pF max
+capacitance and fanout 6. The active-low asynchronous reset is a false path.
+The I/O budgets are explicit reference assumptions, not measured board-level
+timing values; replace them with the actual system interface constraints.
+
 The wrapper accepts one sample per cycle and presents the corresponding output
 with out_valid asserted on the following rising edge. The N2S core remains a
 combinational constant-specialized network; the wrapper adds input/output
@@ -201,12 +315,25 @@ antenna and final-view reports.
         "config": str(config_destination),
         "core_rtl": str(core_destination),
         "wrapper_rtl": str(wrapper_destination),
+        "sdc": str(sdc_destination),
         "top_module": top,
         "core_module": core,
         "pdk": "sky130A",
         "standard_cell_library": "sky130_fd_sc_hd",
         "clock_period_ns": float(clock_period_ns),
         "core_utilization_percent": core_utilization,
+        "pnr_sdc_file": str(sdc_destination),
+        "signoff_sdc_file": str(sdc_destination),
+        "timing_assumptions": {
+            "io_delay_ns": float(io_delay_ns),
+            "output_load_pf": float(output_load_pf),
+            "clock_transition_ns": 0.15,
+            "clock_uncertainty_ns": 0.25,
+            "max_transition_ns": 0.75,
+            "max_capacitance_pf": 0.2,
+            "max_fanout": 6,
+            "reset_timing": "false_path_from_async_active_low_rst_n",
+        },
         "physical_optimization": {
             "max_fanout_constraint": 6,
             "cts_sink_clustering_size": 6,
