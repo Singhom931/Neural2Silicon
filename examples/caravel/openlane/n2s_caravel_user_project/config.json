@@ -51,5 +51,6 @@
   "FP_PDN_VPITCH": 180,
   "FP_PDN_HPITCH": 180,
   "ROUTING_CORES": 1,
-  "FP_PDN_MULTILAYER": false
+  "FP_PDN_MULTILAYER": false,
+  "IO_SYNC": 0
 }
