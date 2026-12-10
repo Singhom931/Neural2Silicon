@@ -56,7 +56,9 @@ Create representative calibration data (shape: batch x input_features):
 
 Generate a constant-specialized SystemVerilog module and SKY130 design package:
 
-    n2s verilog-ir output/demo/model.json calibration.npy --module n2s_core --output output/verilog
+    n2s fixedpoint-ir output/demo/model.json calibration.npy --validation validation.npy --output output/fixedpoint
+
+n2s verilog-ir output/demo/model.json calibration.npy --module n2s_core --output output/verilog
 
 Run generic logic synthesis:
 
@@ -80,6 +82,8 @@ The RTL-generation command writes:
 - sky130_openlane/src/n2s_sky130_top.sv: clocked wrapper with clk, rst_n, in_valid, packed INT8 input, out_valid and packed INT8 output.
 
 The wrapper accepts one sample on a rising edge when in_valid is high. It presents the corresponding result and asserts out_valid on the following rising edge. It supports back-to-back valid samples.
+
+The fixed-point command writes a per-layer `validation_report.json` containing max/mean absolute error, RMSE, relative RMSE, cosine similarity, signed bias, zero occupancy and INT8 boundary occupancy. Supply a separate `--validation` dataset to avoid reusing calibration samples. The command exits non-zero when any activation tensor fails the configured `--atol` / `--rtol` allclose check; the default tolerances are 0.05 each.
 
 The synthesis command writes:
 - synthesized_netlist.v and synthesized_netlist.json: technology-independent generic gate-level netlists.
@@ -117,7 +121,7 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 - [x] Structural IR validator and NumPy evaluator
 - [x] Signed symmetric weight quantization and error report
 - [x] Activation calibration and INT8/INT32 fixed-point reference inference
-- [ ] Fixed-point export validation and per-layer accuracy diagnostics
+- [x] Fixed-point export validation and per-layer accuracy diagnostics
 - [x] Initial constant-specialized SystemVerilog backend
 - [x] RTL compilation and simulation against the fixed-point reference
 - [x] Generic logic synthesis and generic cell-count reporting

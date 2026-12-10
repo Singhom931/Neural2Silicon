@@ -87,8 +87,8 @@ class FixedPointModel:
             np.rint(x.astype(np.float64) / scale), _INT8_MIN, _INT8_MAX
         ).astype(np.int8)
 
-    def run_quantized(self, input_data: np.ndarray) -> np.ndarray:
-        """Execute the network using an already-quantized INT8 input tensor.
+    def run_quantized_trace(self, input_data: np.ndarray) -> dict[str, np.ndarray]:
+        """Execute the integer datapath and retain each quantized activation.
 
         This method keeps the complete network datapath integer-only. Input
         encoding and output decoding happen at the model boundary.
@@ -112,6 +112,7 @@ class FixedPointModel:
             if isinstance(expected, int) and expected != actual:
                 raise ValueError(f"Input dimension {axis} is {actual}; expected {expected}.")
         qx = qx.astype(np.int8, copy=False)
+        trace: dict[str, np.ndarray] = {self.input_name: qx.copy()}
 
         for layer in self.layers:
             if layer.op_type == "Linear":
@@ -155,8 +156,13 @@ class FixedPointModel:
                 if len(multipliers) != 1 or len(shifts) != 1:
                     raise ValueError(f"Invalid requantization constants for {layer.node_name!r}.")
                 qx = _requantize_scalar_encoded(source, multipliers[0], shifts[0])
+            trace[layer.output_name] = np.asarray(qx, dtype=np.int8).copy()
 
-        return np.asarray(qx, dtype=np.int8)
+        return trace
+
+    def run_quantized(self, input_data: np.ndarray) -> np.ndarray:
+        """Execute the integer network and return only its final INT8 output."""
+        return self.run_quantized_trace(input_data)[self.output_name]
 
     def run_integer(self, input_data: np.ndarray) -> np.ndarray:
         """Quantize real input at the boundary, then run the integer datapath."""
@@ -550,3 +556,123 @@ def compile_fixed_point(
         graph=graph, activation_ranges=ranges, layers=layers,
         weight_bits=weight_bits, activation_bits=activation_bits,
     )
+
+
+
+def validate_fixed_point(
+    model: FixedPointModel,
+    validation_data: Iterable[Any] | np.ndarray,
+    *,
+    atol: float = 0.05,
+    rtol: float = 0.05,
+) -> dict[str, Any]:
+    """Compare every dequantized INT8 activation with the floating-point IR.
+
+    The report is diagnostic: it records layer-wise numerical error and
+    quantized boundary occupancy. The overall pass flag uses NumPy's
+    allclose criterion with the caller-supplied absolute and relative tolerances.
+    """
+    if not math.isfinite(atol) or atol < 0:
+        raise ValueError("atol must be finite and non-negative.")
+    if not math.isfinite(rtol) or rtol < 0:
+        raise ValueError("rtol must be finite and non-negative.")
+
+    if isinstance(validation_data, np.ndarray) or hasattr(validation_data, "detach"):
+        batches = [_as_numpy(validation_data)]
+    else:
+        batches = [_as_numpy(item) for item in validation_data]
+    if not batches:
+        raise ValueError("At least one validation batch is required.")
+    if any(batch.ndim < 1 or batch.shape[0] == 0 for batch in batches):
+        raise ValueError("Validation batches must have a non-empty batch dimension.")
+    try:
+        inputs = np.concatenate(batches, axis=0)
+    except ValueError as exc:
+        raise ValueError("Validation batches must have matching non-batch dimensions.") from exc
+    if not np.issubdtype(inputs.dtype, np.number):
+        raise TypeError("Validation data must be numeric.")
+    if not np.all(np.isfinite(inputs)):
+        raise ValueError("Validation data contains NaN or infinity.")
+
+    floating_trace = _float_trace(model.graph, inputs)
+    quantized_trace = model.run_quantized_trace(model.quantize_input(inputs))
+    names = [model.input_name, *[layer.output_name for layer in model.layers]]
+    diagnostics: list[dict[str, Any]] = []
+    all_passed = True
+
+    for index, name in enumerate(names):
+        if name not in floating_trace or name not in quantized_trace:
+            raise ValueError(f"Validation trace is missing activation {name!r}.")
+        reference = np.asarray(floating_trace[name], dtype=np.float64)
+        quantized = np.asarray(quantized_trace[name], dtype=np.int8)
+        if reference.shape != quantized.shape:
+            raise ValueError(
+                f"Activation shape mismatch for {name!r}: "
+                f"float {reference.shape}, quantized {quantized.shape}."
+            )
+        scale = model.activation_ranges[name].scale
+        actual = quantized.astype(np.float64) * scale
+        error = actual - reference
+        absolute_error = np.abs(error)
+        reference_rms = float(np.sqrt(np.mean(np.square(reference))))
+        rmse = float(np.sqrt(np.mean(np.square(error))))
+        reference_norm = float(np.linalg.norm(reference.reshape(-1)))
+        actual_norm = float(np.linalg.norm(actual.reshape(-1)))
+        if reference_norm == 0.0 and actual_norm == 0.0:
+            cosine_similarity = 1.0
+        elif reference_norm == 0.0 or actual_norm == 0.0:
+            cosine_similarity = 0.0
+        else:
+            cosine_similarity = float(
+                np.dot(reference.reshape(-1), actual.reshape(-1))
+                / (reference_norm * actual_norm)
+            )
+        passed = bool(np.allclose(actual, reference, atol=atol, rtol=rtol))
+        all_passed = all_passed and passed
+        boundary_count = int(np.count_nonzero(np.abs(quantized.astype(np.int16)) == 127))
+        total = int(quantized.size)
+        diagnostics.append(
+            {
+                "index": index,
+                "tensor": name,
+                "node_name": None if index == 0 else model.layers[index - 1].node_name,
+                "op_type": "Input" if index == 0 else model.layers[index - 1].op_type,
+                "elements": total,
+                "scale": float(scale),
+                "max_absolute_error": float(np.max(absolute_error)),
+                "mean_absolute_error": float(np.mean(absolute_error)),
+                "rmse": rmse,
+                "relative_rmse": float(rmse / reference_rms) if reference_rms else (
+                    0.0 if rmse == 0.0 else float("inf")
+                ),
+                "mean_signed_error": float(np.mean(error)),
+                "cosine_similarity": cosine_similarity,
+                "quantized_zero_fraction": float(np.count_nonzero(quantized == 0) / total),
+                "quantized_int8_boundary_fraction": float(boundary_count / total),
+                "quantized_int8_boundary_count": boundary_count,
+                "passed": passed,
+            }
+        )
+
+    input_scale = model.activation_ranges[model.input_name].scale
+    clipped_input_count = int(
+        np.count_nonzero(np.abs(inputs.astype(np.float64) / input_scale) > 127.0)
+    )
+    return {
+        "schema": "n2s.fixedpoint-validation/v1",
+        "model": model.graph.name,
+        "samples": int(inputs.shape[0]),
+        "input_shape": list(inputs.shape),
+        "atol": float(atol),
+        "rtol": float(rtol),
+        "passed": bool(all_passed),
+        "input_clipped_element_count": clipped_input_count,
+        "input_element_count": int(inputs.size),
+        "layers": diagnostics,
+        "notes": [
+            "Validation compares the fixed-point simulator with the floating-point N2S IR, not directly with fabricated hardware.",
+            "The pass flag applies NumPy allclose independently to every activation tensor.",
+            "INT8 boundary fraction measures values equal to -127 or 127; it is not a direct count of clipping events.",
+            "Use an independent holdout dataset for an unbiased validation estimate.",
+        ],
+    }

@@ -4,7 +4,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from n2s.cli import _demo, _quantize_ir, _verilog_ir
+from n2s.cli import _demo, _fixedpoint_ir, _quantize_ir, _verilog_ir
 from n2s.export import export_json
 from n2s.frontend.pytorch import from_pytorch
 
@@ -51,3 +51,29 @@ def test_compact_demo_cli_writes_validated_four_feature_model(tmp_path):
     assert model["inputs"][0]["shape"] == [None, 4]
     assert model["outputs"][0]["shape"] == [None, 2]
     assert validation["passed"] is True
+
+
+
+def test_fixedpoint_ir_cli_writes_per_layer_validation_report(tmp_path):
+    torch.manual_seed(121)
+    model = nn.Sequential(nn.Linear(4, 6), nn.ReLU(), nn.Linear(6, 2)).eval()
+    graph = from_pytorch(model, torch.randn(1, 4))
+    source = export_json(graph, tmp_path / "model.json")
+    calibration_path = tmp_path / "calibration.npy"
+    validation_path = tmp_path / "validation.npy"
+    np.save(calibration_path, torch.randn(256, 4).numpy())
+    np.save(validation_path, torch.randn(128, 4).numpy())
+
+    output = tmp_path / "fixedpoint"
+    assert _fixedpoint_ir(
+        str(source), str(calibration_path), str(output),
+        str(validation_path), 0.1, 0.1,
+    ) == 0
+
+    validation = json.loads(
+        (output / "validation_report.json").read_text(encoding="utf-8")
+    )
+    assert validation["dataset"] == "independent_validation"
+    assert validation["samples"] == 128
+    assert validation["layers"][0]["op_type"] == "Input"
+    assert validation["layers"][-1]["op_type"] == "Linear"

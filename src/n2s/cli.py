@@ -89,12 +89,29 @@ def _load_calibration(calibration_path: str) -> list[np.ndarray]:
     return [loaded]
 
 
-def _fixedpoint_ir(model_path: str, calibration_path: str, output_dir: str) -> int:
+def _fixedpoint_ir(
+    model_path: str,
+    calibration_path: str,
+    output_dir: str,
+    validation_path: str | None = None,
+    atol: float = 0.05,
+    rtol: float = 0.05,
+) -> int:
     from n2s.export import load_json
-    from n2s.fixedpoint import compile_fixed_point
+    from n2s.fixedpoint import compile_fixed_point, validate_fixed_point
 
     graph = load_json(model_path)
-    fixed = compile_fixed_point(graph, _load_calibration(calibration_path))
+    calibration_batches = _load_calibration(calibration_path)
+    fixed = compile_fixed_point(graph, calibration_batches)
+    validation_batches = (
+        _load_calibration(validation_path) if validation_path else calibration_batches
+    )
+    validation_report = validate_fixed_point(
+        fixed, validation_batches, atol=atol, rtol=rtol
+    )
+    validation_report["dataset"] = (
+        "independent_validation" if validation_path else "calibration_reused"
+    )
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "fixedpoint_model.json").write_text(
@@ -103,9 +120,13 @@ def _fixedpoint_ir(model_path: str, calibration_path: str, output_dir: str) -> i
     (destination / "fixedpoint_report.json").write_text(
         json.dumps(fixed.report(), indent=2), encoding="utf-8"
     )
+    (destination / "validation_report.json").write_text(
+        json.dumps(validation_report, indent=2), encoding="utf-8"
+    )
     print(json.dumps(fixed.report(), indent=2))
+    print(json.dumps(validation_report, indent=2))
     print(f"\nFixed-point artifacts written to: {destination.resolve()}")
-    return 0
+    return 0 if validation_report["passed"] else 1
 
 
 def _verilog_ir(
@@ -217,6 +238,12 @@ def main() -> None:
     )
     fixed_parser.add_argument("model", help="path to N2S model.json")
     fixed_parser.add_argument("calibration", help="calibration .npy or .npz file")
+    fixed_parser.add_argument(
+        "--validation", default=None,
+        help="independent validation .npy or .npz file (defaults to reusing calibration data)",
+    )
+    fixed_parser.add_argument("--atol", type=float, default=0.05)
+    fixed_parser.add_argument("--rtol", type=float, default=0.05)
     fixed_parser.add_argument("--output", default="output/fixedpoint")
     verilog_parser = subparsers.add_parser(
         "verilog-ir", help="compile a calibrated N2S graph into constant-specialized SystemVerilog"
@@ -245,7 +272,12 @@ def main() -> None:
     if args.command == "quantize-ir":
         raise SystemExit(_quantize_ir(args.model, args.output, args.bits, not args.per_tensor))
     if args.command == "fixedpoint-ir":
-        raise SystemExit(_fixedpoint_ir(args.model, args.calibration, args.output))
+        raise SystemExit(
+            _fixedpoint_ir(
+                args.model, args.calibration, args.output,
+                args.validation, args.atol, args.rtol,
+            )
+        )
     if args.command == "verilog-ir":
         raise SystemExit(_verilog_ir(args.model, args.calibration, args.output, args.module))
     if args.command == "synthesize-verilog":
