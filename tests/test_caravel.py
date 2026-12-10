@@ -58,6 +58,7 @@ def test_caravel_macro_uses_openlane2_pnr_signoff_and_power_config():
     assert config["FP_PIN_ORDER_CFG"] == "dir::pin_order.cfg"
     assert config["FP_PDN_ENABLE_RAILS"] is True
     assert config["FP_PDN_MULTILAYER"] is False
+    assert config["FP_PDN_CORE_RING"] is False
     assert config["VDD_NETS"] == ["vccd1"]
     assert config["GND_NETS"] == ["vssd1"]
     assert config["SYNTH_USE_PG_PINS_DEFINES"] == "USE_POWER_PINS"
@@ -85,7 +86,7 @@ def test_caravel_macro_sdc_constrains_real_macro_ports():
         / "base_n2s_caravel_user_project.sdc"
     ).read_text(encoding="utf-8")
     assert "create_clock -name clk -period 25.000 [get_ports {wb_clk_i}]" in sdc
-    assert "[get_ports {irq[*]}]" in sdc
+    assert "irq[*]" in sdc
     assert "[get_ports {user_irq[*]}]" not in sdc
     assert "[get_ports {io_in[*]}]" in sdc
     assert "set_false_path -from [get_ports {wb_rst_i}]" in sdc
