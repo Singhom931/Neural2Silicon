@@ -68,7 +68,8 @@ def test_caravel_macro_uses_openlane2_pnr_signoff_and_power_config():
     wrapper_config = json.loads(
         (CARAVEL / "openlane" / "user_project_wrapper" / "config.json").read_text(encoding="utf-8")
     )
-    assert "lib" not in wrapper_config["MACROS"]["n2s_caravel_user_project"]
+    assert "lib" in wrapper_config["MACROS"]["n2s_caravel_user_project"]
+    assert set(wrapper_config["MACROS"]["n2s_caravel_user_project"]["lib"]) == {"min_*", "nom_*", "max_*"}
     assert set(wrapper_config["MACROS"]["n2s_caravel_user_project"]["spef"]) == {"min_*", "nom_*", "max_*"}
 
 
