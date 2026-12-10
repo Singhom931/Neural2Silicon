@@ -61,37 +61,7 @@ module n2s_caravel_user_project #(
         .out_data(core_output)
     );
 
-    function [31:0] bist_input_vector;
-        input [2:0] index;
-        begin
-            case (index)
-                3'd0: bist_input_vector = 32'h00000000;
-                3'd1: bist_input_vector = 32'h04030201;
-                3'd2: bist_input_vector = 32'hfcfdfeff;
-                3'd3: bist_input_vector = 32'h7f7f7f7f;
-                3'd4: bist_input_vector = 32'h81818181;
-                3'd5: bist_input_vector = 32'hb03cd814;
-                3'd6: bist_input_vector = 32'h007f0081;
-                default: bist_input_vector = 32'h01817f00;
-            endcase
-        end
-    endfunction
-
-    function [15:0] bist_expected_output;
-        input [2:0] index;
-        begin
-            case (index)
-                3'd0: bist_expected_output = 16'h02ff;
-                3'd1: bist_expected_output = 16'h02ff;
-                3'd2: bist_expected_output = 16'h02ff;
-                3'd3: bist_expected_output = 16'h02ff;
-                3'd4: bist_expected_output = 16'hfec8;
-                3'd5: bist_expected_output = 16'h03f1;
-                3'd6: bist_expected_output = 16'hb2d5;
-                default: bist_expected_output = 16'h04e1;
-            endcase
-        end
-    endfunction
+    `include "n2s_bist_vectors.vh"
 
     reg [31:0] read_data;
     always @* begin
