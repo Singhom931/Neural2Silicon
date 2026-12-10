@@ -59,7 +59,7 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert config["CTS_SINK_CLUSTERING_SIZE"] == 1
     assert config["CTS_SINK_CLUSTERING_MAX_DIAMETER"] == 10
     assert config["CTS_MAX_CAP"] == 0.008
-    assert config["DRT_MIN_LAYER"] == "met2"
+    assert "DRT_MIN_LAYER" not in config
     assert "set_max_fanout 4.0000 [current_design]" in sdc
     assert "set_max_fanout 6.0000 [current_design]" in signoff_sdc
     assert (design_dir / "signoff_constraints.sdc").is_file()
@@ -71,7 +71,6 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert report["physical_optimization"]["signoff_sdc_max_fanout"] == 6
     assert report["physical_optimization"]["cts_sink_clustering_size"] == 1
     assert report["physical_optimization"]["cts_max_cap_pf"] == 0.008
-    assert report["physical_optimization"]["detailed_route_min_layer"] == "met2"
     assert "DRT_ANTENNA_REPAIR_ITERS" not in config
     assert "DRT_ANTENNA_MARGIN" not in config
     assert config["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 250
