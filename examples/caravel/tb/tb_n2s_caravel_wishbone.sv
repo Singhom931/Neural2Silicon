@@ -1,5 +1,5 @@
 // Wishbone-level self-checking regression for the Caravel adapter and BIST.
-\`include "defines.v"
+`include "defines.v"
 module tb_n2s_caravel_wishbone;
     reg wb_clk_i = 1'b0;
     reg wb_rst_i = 1'b1;
@@ -14,10 +14,10 @@ module tb_n2s_caravel_wishbone;
     reg [127:0] la_data_in = 128'b0;
     wire [127:0] la_data_out;
     reg [127:0] la_oenb = {128{1'b1}};
-    reg [\`MPRJ_IO_PADS-1:0] io_in = {\`MPRJ_IO_PADS{1'b0}};
-    wire [\`MPRJ_IO_PADS-1:0] io_out;
-    wire [\`MPRJ_IO_PADS-1:0] io_oeb;
-    tri [\`MPRJ_IO_PADS-10:0] analog_io;
+    reg [`MPRJ_IO_PADS-1:0] io_in = {`MPRJ_IO_PADS{1'b0}};
+    wire [`MPRJ_IO_PADS-1:0] io_out;
+    wire [`MPRJ_IO_PADS-1:0] io_oeb;
+    tri [`MPRJ_IO_PADS-10:0] analog_io;
     reg user_clock2 = 1'b0;
     wire [2:0] user_irq;
     integer i;
@@ -127,4 +127,4 @@ module tb_n2s_caravel_wishbone;
         $finish;
     end
 endmodule
-\`default_nettype wire
+`default_nettype wire
