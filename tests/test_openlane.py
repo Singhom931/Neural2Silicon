@@ -326,3 +326,36 @@ def test_inspect_openlane_results_reports_when_existing_design_has_no_run(tmp_pa
     assert report["signoff_verified"] is False
     assert report["automated_checks_clear"] is False
     assert "no_run_or_final_metrics" in report["signoff_blockers"]
+
+
+
+def test_inspect_openlane_results_requires_manual_signoff_even_when_metrics_are_clear(tmp_path):
+    design_dir = tmp_path / "design"
+    run_dir = design_dir / "runs" / "RUN_CLEAR"
+    final_dir = run_dir / "final"
+    final_dir.mkdir(parents=True)
+    (final_dir / "n2s_sky130_top.gds").write_bytes(b"GDS")
+    clear_metrics = {
+        "route__drc_errors": 0,
+        "magic__drc_error__count": 0,
+        "klayout__drc_error__count": 0,
+        "design__lvs_error__count": 0,
+        "antenna__violating__nets": 0,
+        "timing__setup_vio__count": 0,
+        "timing__hold_vio__count": 0,
+        "design__max_fanout_violation__count": 0,
+        "design__max_slew_violation__count": 0,
+        "design__max_cap_violation__count": 0,
+        "design__power_grid_violation__count": 0,
+    }
+    (final_dir / "metrics.json").write_text(
+        json.dumps(clear_metrics), encoding="utf-8"
+    )
+
+    report = inspect_openlane_results(design_dir)
+
+    assert report["automated_checks_clear"] is True
+    assert not report["signoff_blockers"]
+    assert all(status == "clear" for status in report["automated_checks"].values())
+    assert report["ready_for_physical_review"] is True
+    assert report["signoff_verified"] is False
