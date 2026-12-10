@@ -68,7 +68,7 @@ The PNR SDC uses a conservative fanout target of 4; post-route signoff STA uses 
 
 A Caravel-compatible digital integration adapter has been added under `examples/caravel/`. It provides the standard user-project wrapper port list, the expected 38-GPIO pass-through mapping, high-impedance analog passthrough, Wishbone control/data/status registers, busy/done/ready GPIOs, IRQs, GPIO startup definitions and OpenLane macro/wrapper configuration templates. The Caravel harness supplies the actual I/O pad cells, ESD structures, power pads/ring and golden wrapper geometry; this repository's RTL does not invent or instantiate a replacement pad ring.
 
-The Wishbone path is functional test access, **not scan/ATPG**. A Caravel-level simulation is being added to CI. The following physical integration gates remain:
+The Wishbone path is functional test access and an eight-vector built-in functional self-test (BIST) now replays known vectors through the hardwired inference datapath and reports pass/fail. This provides a repeatable functional production check, but it is **not scan/ATPG** and does not claim structural stuck-at fault coverage. CI exercises ordinary Wishbone inference and BIST. The following physical integration gates remain:
 
 - Select and pin the exact Caravel harness release, SKY130 PDK revision and shuttle rules.
 - Harden `n2s_caravel_user_project` and generate final GDS/LEF/Liberty/SPEF collateral.
