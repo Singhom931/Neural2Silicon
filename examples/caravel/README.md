@@ -9,7 +9,7 @@ This is the chip-level integration adapter for the first **digital-only** Neural
 - `verilog/rtl/user_defines.v`: GPIO power-on modes; GPIO 5/6/7 expose busy/done/ready.
 - `openlane/n2s_caravel_user_project/`: OpenLane 2 Classic hardening configuration for the N2S macro.
 - `openlane/user_project_wrapper/`: fixed Caravel wrapper configuration, pin order and macro placement.
-- `tb/tb_n2s_caravel_wishbone.sv`: self-checking bus-level regression, using the deterministic 4-4-2 CI network.
+- `tb/tb_n2s_caravel_wishbone.sv`: self-checking bus-level inference and BIST regression, using the deterministic 4-4-2 CI network.
 
 Only GPIO 5, 6 and 7 are user-driven; unused analog connections are high-impedance. GPIO 0–4 retain harness functions. The power ring and actual pad cells come from Caravel, not from this RTL wrapper.
 
@@ -24,10 +24,12 @@ Addresses are byte offsets in the user-project slave window.
 | `0x08` | R | Two packed signed INT8 outputs; output 0 is bits 7:0 |
 | `0x0C` | R | Status: bit 0 done, bit 1 busy, bit 2 overrun |
 | `0x10` | R | ID register, ASCII `N2S1` |
+| `0x14` | W | BIST control: bit 0 starts an 8-vector functional self-test; bit 1 clears its result |
+| `0x18` | R | BIST status: bit 0 done, bit 1 active, bit 2 pass, bit 3 fail, bits 6:4 last vector index |
 
 A start is accepted only while idle. A start while busy sets sticky overrun. Completion raises sticky `done` and `user_irq[0]`; `user_irq[1]` reports overrun. GPIO 5/6/7 show busy/done/ready.
 
-Wishbone provides functional test access to load vectors and observe outputs. **It is not a scan chain or ATPG implementation.** Scan insertion, fault grading and the final manufacturing-test strategy remain release gates.
+Wishbone provides functional test access to load vectors and observe outputs. V1 also has an eight-vector built-in functional self-test (BIST) which replays fixed known inputs through the real inference datapath and reports pass/fail in the BIST status register and `user_irq[2]`. This is a repeatable functional production check. **It is not a scan chain or ATPG implementation and does not claim structural stuck-at fault coverage.** Scan insertion, fault grading and the final manufacturing-test strategy remain release gates.
 
 ## Generate RTL from the actual trained model
 
@@ -53,12 +55,12 @@ The macro config expects the generated files under `examples/caravel/build/n2s_g
 5. Bring in the exact fixed wrapper DEF/template files from the selected Caravel harness under `openlane/user_project_wrapper/fixed_dont_change/`. Do not modify the golden wrapper's pin, ring or strap geometry.
 6. Harden the wrapper, build the full Caravel harness, and run RTL/gate-level simulation, DRC, LVS, ERC, antenna, extracted STA, power-integrity and the official MPW precheck.
 
-The wrapper area, pin placement, GPIO initialization and PDN geometry must match the selected Caravel release. This package is a starting integration adapter—not a completed Caravel GDS or signoff package.
+The wrapper area, pin placement, GPIO initialization and PDN geometry must match the selected Caravel release. Caravel's standard user area uses a fixed 2.92 mm × 3.52 mm geometry and fixed I/O placement; use the exact harness-provided fixed DEF and pin-order file instead of inventing replacements ([Caravel integration guide](https://openlane2.readthedocs.io/en/latest/usage/caravel/index.html)). This package is a starting integration adapter—not a completed Caravel GDS or signoff package.
 
 ## Outstanding limitations
 
 - The CI fixture weights are demonstration parameters, not the final trained model.
 - The 100 ns macro clock is an initial assumption, not a measured product frequency.
-- Wishbone functional test access does not replace scan/ATPG.
+- Functional BIST provides known-vector checks but does not replace scan/ATPG or structural fault grading.
 - This repository does not yet include the Caravel harness GDS, the hardened macro GDS/LEF/SPEF, the fixed wrapper DEF or a foundry precheck result.
 - Analog crossbar/TIA/ReLU circuitry remains deferred from digital V1.
