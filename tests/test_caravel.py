@@ -52,6 +52,7 @@ def test_caravel_macro_uses_openlane2_pnr_signoff_and_power_config():
     assert config["DIE_AREA"] == [0, 0, 2800, 1760]
     assert config["CLOCK_PORT"] == "wb_clk_i"
     assert config["CLOCK_PERIOD"] == 25
+    assert config["IO_SYNC"] == 0
     assert config["PNR_SDC_FILE"] == "dir::base_n2s_caravel_user_project.sdc"
     assert config["SIGNOFF_SDC_FILE"] == "dir::base_n2s_caravel_user_project.sdc"
     assert config["FP_PIN_ORDER_CFG"] == "dir::pin_order.cfg"
