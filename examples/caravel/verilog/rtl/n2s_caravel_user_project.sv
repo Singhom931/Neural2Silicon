@@ -8,14 +8,14 @@
 // 0x14 BIST_CONTROL: write bit 0=start BIST, bit 1=clear BIST result.
 // 0x18 BIST_STATUS: bit0=done, bit1=active, bit2=pass, bit3=fail,
 //                   bits[6:4]=last/completed vector index.
-\`default_nettype none
+`default_nettype none
 module n2s_caravel_user_project #(
     parameter BITS = 16
 ) (
-\`ifdef USE_POWER_PINS
+`ifdef USE_POWER_PINS
     inout vccd1,
     inout vssd1,
-\`endif
+`endif
     input wb_clk_i,
     input wb_rst_i,
     input wbs_stb_i,
@@ -239,4 +239,4 @@ module n2s_caravel_user_project #(
     // LA input and unused GPIO input pins are intentionally reserved in V1.
     wire unused_inputs = ^io_in ^ ^la_data_in ^ ^la_oenb;
 endmodule
-\`default_nettype wire
+`default_nettype wire
