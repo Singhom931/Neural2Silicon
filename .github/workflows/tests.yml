@@ -86,6 +86,17 @@ jobs:
             artifacts/digital_demo/verilog/sky130_openlane/src/n2s_sky130_top.sv \
             examples/digital_demo/tb_n2s_sky130_top.sv
           vvp artifacts/digital_demo/n2s_fixture.vvp | tee artifacts/digital_demo/rtl_simulation.log
+      - name: Simulate Caravel Wishbone digital ASIC integration
+        run: |
+          mkdir -p artifacts/caravel
+          iverilog -g2012 -I examples/caravel/verilog/rtl -s tb_n2s_caravel_wishbone \
+            -o artifacts/caravel/n2s_caravel_wishbone.vvp \
+            artifacts/digital_demo/verilog/sky130_openlane/src/n2s_core.sv \
+            artifacts/digital_demo/verilog/sky130_openlane/src/n2s_sky130_top.sv \
+            examples/caravel/verilog/rtl/n2s_caravel_user_project.sv \
+            examples/caravel/verilog/rtl/user_project_wrapper.sv \
+            examples/caravel/tb/tb_n2s_caravel_wishbone.sv
+          vvp artifacts/caravel/n2s_caravel_wishbone.vvp | tee artifacts/caravel/wishbone_simulation.log
       - uses: actions/upload-artifact@v4
         with:
           name: n2s-demo-hardware-${{ github.sha }}

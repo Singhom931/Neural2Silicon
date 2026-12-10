@@ -66,11 +66,17 @@ The PNR SDC uses a conservative fanout target of 4; post-route signoff STA uses 
 
 ### Gate 3 — Chip-level integration
 
-- Turn the current core into a complete chip top-level.
-- Add the correct SKY130 I/O and ESD cells, padframe, pin locations, supply/ground pads, power rings/straps, decoupling and required tie cells.
-- Define the package/bonding assumptions and board-facing clock/reset/data signals.
-- Add all required analog-independent digital test access and manufacturing test features.
-- Run top-level integration, connectivity, power and timing checks.
+A Caravel-compatible digital integration adapter has been added under `examples/caravel/`. It provides the standard user-project wrapper port list, the expected 38-GPIO pass-through mapping, high-impedance analog passthrough, Wishbone control/data/status registers, busy/done/ready GPIOs, IRQs, GPIO startup definitions and OpenLane macro/wrapper configuration templates. The Caravel harness supplies the actual I/O pad cells, ESD structures, power pads/ring and golden wrapper geometry; this repository's RTL does not invent or instantiate a replacement pad ring.
+
+The Wishbone path is functional test access, **not scan/ATPG**. A Caravel-level simulation is being added to CI. The following physical integration gates remain:
+
+- Select and pin the exact Caravel harness release, SKY130 PDK revision and shuttle rules.
+- Harden `n2s_caravel_user_project` and generate final GDS/LEF/Liberty/SPEF collateral.
+- Integrate the macro into the golden fixed-geometry `user_project_wrapper`; preserve its pin placement, PDN rings/straps and area.
+- Add scan insertion/ATPG or document the selected shuttle-approved alternative; complete gate-level and full-harness simulations.
+- Run top-level DRC/LVS/ERC/antenna, extracted timing, power-integrity, wrapper XOR and the official MPW precheck.
+
+The new files are an RTL/configuration starting point. They do not yet constitute a hardened Caravel wrapper, a complete harness GDS or a fabrication submission.
 
 ### Gate 4 — Foundry/MPW signoff
 
