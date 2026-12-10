@@ -60,9 +60,19 @@ Generate a constant-specialized SystemVerilog module and SKY130 design package:
 
 n2s verilog-ir output/demo/model.json calibration.npy --module n2s_core --output output/verilog
 
-Run generic logic synthesis:
+Run generic logic synthesis (live phase progress, automatic phase checkpoints,
+below-normal process priority, and a default two-core affinity limit):
 
     n2s synthesize-verilog output/verilog/model.sv --module n2s_core --output output/synthesis
+
+Synthesis checkpoints are stored under `output/synthesis/checkpoints/`. If Yosys
+or the machine stops unexpectedly, rerun the same command: N2S verifies the
+source hash, top module, and Yosys version, then resumes from the last completed
+phase. Use `--no-resume` to start over, `--cpu-cores 1` to use one available
+CPU core, `--cpu-cores 0` to remove the affinity limit, and `--priority low`
+to make Yosys yield more readily to interactive desktop work. CPU limits do not
+cap RAM; N2S writes phase logs and uses Yosys `stat -json` output to avoid
+loading the full synthesized JSON into Python just to calculate cell counts.
 
 Generate an ideal differential-conductance SPICE deck for one input sample:
 
