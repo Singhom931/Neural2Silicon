@@ -208,7 +208,7 @@ def generate_sky130_resistor_crossbar(
                 "the documented 500 uA/um P+ poly device limit."
             )
         lines.append(
-            f"X_N2S_R{resistor_index}_{label} {node_a} {node_b} "
+            f"X_N2S_R{resistor_index}_{label} {node_a} {node_b} 0 "
             f"{_RESISTOR_MODEL} w={geometry['width_um']:.4f} "
             f"l={geometry['length_um']:.6f}"
         )

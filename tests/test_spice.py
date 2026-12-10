@@ -238,6 +238,7 @@ def test_generate_sky130_resistor_crossbar_uses_pdk_model(tmp_path):
     assert f'.lib "{library.resolve()}" tt' in deck
     assert "sky130_fd_pr__res_high_po" in deck
     assert "w=0.6900 l=" in deck
+    assert "n2s_input_0 n2s_l0_n0_sum_p 0 sky130_fd_pr__res_high_po" in deck
     assert report["resistor_model"] == "sky130_fd_pr__res_high_po"
     assert report["resistor_count"] == 2 * (3 * 4 + 4 * 2)
     assert report["simulation_performed"] is False
