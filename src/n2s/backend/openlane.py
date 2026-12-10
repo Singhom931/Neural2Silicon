@@ -238,6 +238,8 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
     if selected is None:
         return {
             "schema": "n2s.openlane-inspection/v1",
+            "design_dir": str(design),
+            "design_directory_found": True,
             "run_directory_found": False,
             "final_directory_found": False,
             "gds_generated": False,
