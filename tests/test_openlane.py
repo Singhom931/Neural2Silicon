@@ -190,6 +190,7 @@ def test_run_openlane_streams_output_to_console_and_log(tmp_path, monkeypatch, c
     def fake_popen(command, **kwargs):
         observed["command"] = command
         observed["cwd"] = kwargs["cwd"]
+        observed["stdin"] = kwargs["stdin"]
         observed["stdout"] = kwargs["stdout"]
         observed["stderr"] = kwargs["stderr"]
         return FakeProcess()
@@ -203,6 +204,7 @@ def test_run_openlane_streams_output_to_console_and_log(tmp_path, monkeypatch, c
     assert observed["command"][-2:] == [
         "Classic", str((design_dir / "config.json").resolve())
     ]
+    assert observed["stdin"] == subprocess.DEVNULL
     assert observed["stdout"] == subprocess.PIPE
     assert observed["stderr"] == subprocess.STDOUT
     assert report["physical_design_run"] is True

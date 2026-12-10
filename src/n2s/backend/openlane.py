@@ -246,6 +246,7 @@ def run_openlane(
                 command,
                 cwd=design,
                 env=environment,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,

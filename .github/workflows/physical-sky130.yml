@@ -11,7 +11,7 @@ on:
       - "src/n2s/cli.py"
 
 concurrency:
-  group: sky130-physical-design
+  group: sky130-physical-design-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
