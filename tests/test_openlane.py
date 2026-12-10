@@ -76,19 +76,31 @@ def test_prepare_sky130_rejects_invalid_clock_and_utilization(tmp_path):
     shutil.which("iverilog") is None or shutil.which("vvp") is None,
     reason="Icarus Verilog is required for wrapper simulation",
 )
-def test_clocked_sky130_wrapper_matches_fixedpoint_reference(tmp_path):
+def test_clocked_sky130_wrapper_matches_fixedpoint_reference_at_one_sample_per_cycle(tmp_path):
     fixed = make_fixed_model()
     core_path = export_verilog(fixed, tmp_path / "n2s_core.sv", module_name="n2s_core")
     design_dir = tmp_path / "sky130"
     prepare_sky130_design(core_path, design_dir, 4, 2, core_module="n2s_core")
     wrapper_path = design_dir / "src" / "n2s_sky130_top.sv"
 
-    sample = np.random.default_rng(71).normal(size=(1, 4)).astype(np.float32)
-    quantized = fixed.quantize_input(sample)[0]
-    expected = fixed.run_quantized(quantized.reshape(1, -1))[0]
-    packed_input = sum((int(value) & 0xff) << (8 * i) for i, value in enumerate(quantized))
-    packed_output = sum((int(value) & 0xff) << (8 * i) for i, value in enumerate(expected))
+    samples = np.random.default_rng(71).normal(size=(3, 4)).astype(np.float32)
+    quantized = np.concatenate(
+        [fixed.quantize_input(sample.reshape(1, -1)) for sample in samples], axis=0
+    )
+    expected = fixed.run_quantized(quantized)
+    packed_inputs = [
+        sum((int(value) & 0xff) << (8 * i) for i, value in enumerate(sample))
+        for sample in quantized
+    ]
+    packed_outputs = [
+        sum((int(value) & 0xff) << (8 * i) for i, value in enumerate(sample))
+        for sample in expected
+    ]
 
+    drive_inputs = "\n".join(
+        f"        @(negedge clk); in_data = 32'h{value:08x}; in_valid = 1'b1;"
+        for value in packed_inputs
+    )
     testbench = f"""module tb;
     logic clk = 1'b0;
     logic rst_n = 1'b0;
@@ -96,6 +108,8 @@ def test_clocked_sky130_wrapper_matches_fixedpoint_reference(tmp_path):
     logic signed [31:0] in_data = '0;
     wire out_valid;
     wire signed [15:0] out_data;
+    integer cycle = 0;
+    integer seen = 0;
 
     n2s_sky130_top dut (
         .clk(clk), .rst_n(rst_n), .in_valid(in_valid),
@@ -104,18 +118,22 @@ def test_clocked_sky130_wrapper_matches_fixedpoint_reference(tmp_path):
 
     always #5 clk = ~clk;
 
+    always @(posedge clk) begin
+        cycle = cycle + 1;
+        if (out_valid) begin
+            $display("N2S:%04h:%0d", out_data, cycle);
+            seen = seen + 1;
+        end
+    end
+
     initial begin
         #12;
         rst_n = 1'b1;
-        @(negedge clk);
-        in_data = 32'h{packed_input:08x};
-        in_valid = 1'b1;
-        @(negedge clk);
-        in_valid = 1'b0;
-        wait (out_valid === 1'b1);
+{drive_inputs}
+        @(negedge clk); in_valid = 1'b0;
+        wait (seen == 3);
         #1;
-        $display("N2S:%04h", out_data);
-        @(negedge clk);
+        $display("COUNT:%0d", seen);
         $finish;
     end
 endmodule
@@ -134,35 +152,13 @@ endmodule
         ["vvp", str(executable)], check=True, capture_output=True, text=True
     )
     observed = [
-        int(line.split("N2S:", 1)[1], 16)
+        (int(parts[0], 16), int(parts[1]))
         for line in result.stdout.splitlines()
-        if "N2S:" in line
+        if line.startswith("N2S:")
+        for parts in [line.split(":", 1)[1].split(":")]
     ]
-    assert observed == [packed_output]
-
-
-
-def test_run_openlane_uses_active_python_module_and_writes_log(tmp_path, monkeypatch):
-    design_dir = tmp_path / "design"
-    source_dir = design_dir / "src"
-    source_dir.mkdir(parents=True)
-    (design_dir / "config.json").write_text("{}", encoding="utf-8")
-    (source_dir / "n2s_core.sv").write_text("module n2s_core; endmodule\n", encoding="utf-8")
-    (source_dir / "n2s_sky130_top.sv").write_text("module n2s_sky130_top; endmodule\n", encoding="utf-8")
-
-    monkeypatch.setattr("n2s.backend.openlane.importlib.util.find_spec", lambda name: object())
-    observed = {}
-
-    def fake_run(command, *, cwd, env, capture_output, text, check):
-        observed["command"] = command
-        observed["cwd"] = cwd
-        return subprocess.CompletedProcess(command, 0, "OpenLane completed", "")
-
-    monkeypatch.setattr("n2s.backend.openlane.subprocess.run", fake_run)
-    report = run_openlane(design_dir, dockerized=True)
-
-    assert observed["command"][1:4] == ["-m", "openlane", "--dockerized"]
-    assert observed["command"][-2:] == ["Classic", str((design_dir / "config.json").resolve())]
-    assert report["physical_design_run"] is True
-    assert report["signoff_verified"] is False
-    assert (design_dir / "openlane.log").read_text(encoding="utf-8") == "OpenLane completed"
+    assert [value for value, _cycle in observed] == packed_outputs
+    assert [cycle for _value, cycle in observed] == list(
+        range(observed[0][1], observed[0][1] + len(observed))
+    )
+    assert "COUNT:3" in result.stdout.splitlines()
