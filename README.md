@@ -37,7 +37,7 @@ Yosys is required for generic logic synthesis. Icarus Verilog is used for RTL si
 The optional physical-design handoff requires OpenLane 2 and its supported EDA tools. The documented Docker-based setup is:
 
     python -m pip install openlane
-    python -m openlane --dockerized --smoke-test
+    python -m openlane --docker-no-tty --dockerized --smoke-test
 
 OpenLane's Volare integration can manage compatible open PDK installations. For an existing PDK root, set PDK_ROOT or pass it to the N2S command.
 
@@ -75,6 +75,9 @@ Run the generated deck with ngspice (optional):
 Run the SKY130A OpenLane 2 Classic flow (requires OpenLane and a compatible PDK):
 
     n2s run-openlane-sky130 output/verilog/sky130_openlane --dockerized
+
+The N2S runner passes OpenLane's `--docker-no-tty` option before `--dockerized`
+so batch runs work in non-interactive CI environments.
 
 Optionally pass an existing PDK root:
 

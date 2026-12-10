@@ -197,7 +197,9 @@ def test_run_openlane_streams_output_to_console_and_log(tmp_path, monkeypatch, c
     monkeypatch.setattr("n2s.backend.openlane.subprocess.Popen", fake_popen)
     report = run_openlane(design_dir, dockerized=True)
 
-    assert observed["command"][1:4] == ["-m", "openlane", "--dockerized"]
+    assert observed["command"][1:5] == [
+        "-m", "openlane", "--docker-no-tty", "--dockerized"
+    ]
     assert observed["command"][-2:] == [
         "Classic", str((design_dir / "config.json").resolve())
     ]

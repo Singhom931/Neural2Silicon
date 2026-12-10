@@ -227,7 +227,9 @@ def run_openlane(
 
     command = [sys.executable, "-m", "openlane"]
     if dockerized:
-        command.append("--dockerized")
+        # OpenLane allocates a TTY for Docker by default; CI has no terminal.
+        # This flag must precede --dockerized.
+        command.extend(["--docker-no-tty", "--dockerized"])
     command.extend(["--flow", flow, str(config)])
     environment = os.environ.copy()
     if pdk_root is not None:
