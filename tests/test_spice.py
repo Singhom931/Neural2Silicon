@@ -283,7 +283,7 @@ def test_sky130_crossbar_rejects_resistor_current_density_above_absolute_limit(t
     with pytest.raises(ValueError, match="exceeds the documented 500 uA/um"):
         generate_sky130_resistor_crossbar(
             graph,
-            np.asarray([[5.0, 0.0, 0.0]]),
+            np.asarray([[50.0, 0.0, 0.0]]),
             pdk_root=tmp_path,
         )
 
@@ -295,7 +295,7 @@ def test_sky130_crossbar_reports_when_preferred_current_density_is_exceeded(tmp_
     graph = _make_deterministic_single_linear_graph()
     _deck, report = generate_sky130_resistor_crossbar(
         graph,
-        np.asarray([[1.0, 0.0, 0.0]]),
+        np.asarray([[10.0, 0.0, 0.0]]),
         pdk_root=tmp_path,
     )
     assert report["max_resistor_current_density_ua_per_um"] > 100.0
