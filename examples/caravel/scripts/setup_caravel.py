@@ -42,13 +42,13 @@ def main() -> int:
     config = json.loads((wrapper_dir / "config.json").read_text(encoding="utf-8"))
     pdk_config = config.get("pdk::sky130A", {})
     expected_die = "0 0 2920 3520"
-    if pdk_config.get("DIE_AREA") != expected_die:
+    if config.get("DIE_AREA") != expected_die:
         raise SystemExit(
             f"Caravel fixed wrapper die area must be {expected_die!r}; "
             f"found {pdk_config.get('DIE_AREA')!r}."
         )
     expected_def = "dir::fixed_dont_change/user_project_wrapper.def"
-    if pdk_config.get("FP_DEF_TEMPLATE") != expected_def:
+    if config.get("FP_DEF_TEMPLATE") != expected_def:
         raise SystemExit(
             f"FP_DEF_TEMPLATE must point to {expected_def!r}; "
             f"found {pdk_config.get('FP_DEF_TEMPLATE')!r}."
@@ -71,7 +71,7 @@ def main() -> int:
         "caravel_commit": caravel_commit,
         "fixed_wrapper_def": str(target_def),
         "pin_order": str(target_pin_order),
-        "die_area_um": expected_die,
+        "die_area_um": "0 0 2920 3520",
         "copied_from_pinned_harness": True,
     }
     print(json.dumps(result, indent=2))
