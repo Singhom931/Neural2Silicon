@@ -1,5 +1,5 @@
-// Wishbone-level self-checking regression for the Caravel adapter.
-`include "defines.v"
+// Wishbone-level self-checking regression for the Caravel adapter and BIST.
+\`include "defines.v"
 module tb_n2s_caravel_wishbone;
     reg wb_clk_i = 1'b0;
     reg wb_rst_i = 1'b1;
@@ -14,10 +14,10 @@ module tb_n2s_caravel_wishbone;
     reg [127:0] la_data_in = 128'b0;
     wire [127:0] la_data_out;
     reg [127:0] la_oenb = {128{1'b1}};
-    reg [`MPRJ_IO_PADS-1:0] io_in = {`MPRJ_IO_PADS{1'b0}};
-    wire [`MPRJ_IO_PADS-1:0] io_out;
-    wire [`MPRJ_IO_PADS-1:0] io_oeb;
-    tri [`MPRJ_IO_PADS-10:0] analog_io;
+    reg [\`MPRJ_IO_PADS-1:0] io_in = {\`MPRJ_IO_PADS{1'b0}};
+    wire [\`MPRJ_IO_PADS-1:0] io_out;
+    wire [\`MPRJ_IO_PADS-1:0] io_oeb;
+    tri [\`MPRJ_IO_PADS-10:0] analog_io;
     reg user_clock2 = 1'b0;
     wire [2:0] user_irq;
     integer i;
@@ -106,6 +106,25 @@ module tb_n2s_caravel_wishbone;
             wb_write(32'h00000000, 32'h00000002);
         end
         $display("PASS: 8 Caravel Wishbone inference transactions");
+
+        // Start BIST; allow up to 80 Wishbone polls for all eight datapath vectors.
+        wb_write(32'h00000014, 32'h00000001);
+        status = 32'b0;
+        for (poll = 0; poll < 80; poll = poll + 1) begin
+            wb_read(32'h00000018, status);
+            if (status[0]) poll = 80;
+        end
+        if (!status[0] || status[1] || !status[2] || status[3] || status[6:4] != 3'd7)
+            $fatal(1, "N2S BIST failed or timed out: status=%08h", status);
+        if (user_irq[2] !== 1'b1) $fatal(1, "N2S BIST-complete interrupt did not assert");
+        $display("PASS: 8-vector N2S built-in functional self-test");
+
+        wb_write(32'h00000014, 32'h00000002);
+        wb_read(32'h00000018, status);
+        if (status !== 32'b0) $fatal(1, "N2S BIST status did not clear: %08h", status);
+
+        $display("PASS: Caravel Wishbone inference and BIST regressions");
         $finish;
     end
 endmodule
+\`default_nettype wire
