@@ -2,7 +2,7 @@
 
 An experimental compiler for translating trained neural networks into hardware-oriented representations. The current foundation includes model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization, calibrated fixed-point inference and constant-specialized SystemVerilog generation.
 
-**Current status:** N2S can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator and emit combinational SystemVerilog for supported sequential dense networks. Automated CI compiles and simulates generated RTL with Icarus Verilog and checks its outputs against the fixed-point reference. A Yosys integration is included for technology-independent generic logic synthesis. Analog SPICE and physical GDSII generation are not implemented.
+**Current status:** N2S can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator and emit combinational SystemVerilog for supported sequential dense networks. Automated CI compiles and simulates generated RTL with Icarus Verilog and compares its outputs against the fixed-point reference. A Yosys integration synthesizes supported RTL into a technology-independent generic gate-level netlist. Analog SPICE and physical GDSII generation are not implemented.
 
 ## Goals
 
@@ -11,7 +11,7 @@ An experimental compiler for translating trained neural networks into hardware-o
 - Validate graph structure and compare IR evaluation against reference frameworks.
 - Quantize weights and activations explicitly and report numerical error.
 - Generate digital RTL with learned weights and biases embedded as constants, without inferred weight ROM/RAM.
-- Generate a technology-independent gate-level netlist and generic synthesis report.
+- Generate technology-independent gate-level netlists and generic synthesis reports.
 - Add a separate analog conductance/SPICE backend.
 - Eventually generate physical layouts using technology-specific PDKs.
 
@@ -30,7 +30,7 @@ Python 3.10 or newer is recommended:
     # Linux/macOS: source .venv/bin/activate
     pip install -e ".[dev,pytorch,onnx]"
 
-The synthesis command additionally requires Yosys on PATH. CI installs Icarus Verilog for simulation and Yosys for synthesis.
+The synthesis command additionally requires Yosys on PATH. CI installs Icarus Verilog and Yosys for verification.
 
 ## Quick start
 
@@ -60,6 +60,8 @@ The synthesis command writes:
 - synthesized_netlist.v and synthesized_netlist.json: technology-independent generic gate-level netlists.
 - synthesis_report.json: generic cell counts and synthesis metadata.
 - yosys.log: the full synthesis log.
+
+The GitHub Actions workflow also builds a deterministic demo MLP, generates its RTL, synthesizes it with Yosys and uploads the resulting files as the n2s-demo-hardware commit artifact on successful runs.
 
 The packed input/output buses place feature zero in bits [7:0], feature one in [15:8], and so on. Inputs are already quantized INT8 values. The circuit maps the unused -128 input code to -127 to match the symmetric range used by the fixed-point compiler.
 
@@ -93,13 +95,13 @@ The SystemVerilog backend emits constant multiplications, signed adder chains, c
 - [ ] Fixed-point export validation and per-layer accuracy diagnostics
 - [x] Initial constant-specialized SystemVerilog backend
 - [x] RTL compilation and simulation against the fixed-point reference
-- [ ] Generic logic synthesis and generic cell-count reporting
+- [x] Generic logic synthesis and generic cell-count reporting
 - [ ] Standard-cell mapping and PDK-aware physical design
 - [ ] Analog conductance mapping and SPICE backend
 
 ## Continuous integration
 
-GitHub Actions installs development, PyTorch and ONNX extras, installs Icarus Verilog and Yosys, runs pytest (including RTL simulation and synthesis tests), and compiles Python modules.
+GitHub Actions installs development, PyTorch and ONNX extras, runs unit tests, verifies generated RTL with Icarus simulation and Yosys synthesis, compiles Python modules, and builds/uploads a reproducible example RTL and generic netlist artifact.
 
 ## Safety
 

@@ -16,9 +16,21 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: python -m pip install -e ".[dev,pytorch,onnx]"
-      - name: Install Icarus Verilog
+      - name: Install HDL tools
         run: sudo apt-get update && sudo apt-get install -y iverilog yosys
       - name: Run tests
         run: pytest
       - name: Compile Python modules
         run: python -m compileall -q src tests
+      - name: Generate and synthesize demo hardware
+        run: |
+          n2s demo --output artifacts/demo
+          python -c "import numpy as np; np.save('artifacts/calibration.npy', np.random.default_rng(7).normal(size=(512,8)).astype(np.float32))"
+          n2s verilog-ir artifacts/demo/model.json artifacts/calibration.npy --module n2s_demo --output artifacts/verilog
+          n2s synthesize-verilog artifacts/verilog/model.sv --module n2s_demo --output artifacts/synthesis
+      - uses: actions/upload-artifact@v4
+        with:
+          name: n2s-demo-hardware-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
