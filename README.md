@@ -1,72 +1,61 @@
 # Neural2Silicon (N2S)
 
-An experimental compiler for translating trained neural networks into hardware-oriented representations. The initial milestone is a reliable model importer and backend-neutral intermediate representation (IR), shared by future digital and analog backends.
+An experimental compiler for translating trained neural networks into hardware-oriented representations. The current milestone is model ingestion, a backend-neutral intermediate representation (IR), and numerical validation shared by future digital and analog backends.
 
-> **Current status:** Phase 1 foundation. PyTorch model ingestion, IR export and numerical checking are implemented. No RTL, SPICE netlist or silicon layout is generated yet.
+**Current status:** Phase 1 foundation. The PyTorch importer is implemented. A strict ONNX importer and graph validation are being added. No RTL, SPICE netlist or silicon layout is generated yet.
 
 ## Goals
 
-- Import supported PyTorch models and preserve their learned parameters.
+- Import supported PyTorch and ONNX models while preserving learned parameters.
 - Represent operations, tensor shapes, weights, biases and connectivity in a portable IR.
-- Validate the IR against the source model on supplied test inputs.
+- Validate graph structure and compare IR evaluation against reference frameworks.
 - Add separate digital (constant-specialized RTL) and analog (conductance/SPICE) backends.
 - Eventually generate physical layouts using technology-specific PDKs.
 
 ## Initial supported model scope
 
-The first frontend accepts `torch.nn.Sequential` models containing:
+The PyTorch frontend accepts torch.nn.Sequential models containing Linear, ReLU, Identity and Flatten. The batch dimension is dynamic in the IR, and Flatten supports selected start/end dimensions.
 
-- `torch.nn.Linear`
-- `torch.nn.ReLU`
-- `torch.nn.Identity`
-- `torch.nn.Flatten` (batch dimension preserved)
-
-Unsupported modules fail explicitly rather than being silently approximated. The importer uses an example input to infer non-batch dimensions; the leading dimension of batched inputs is marked dynamic in the IR. Parameters are copied from the source model and represented in their original numeric dtype. Quantization is a separate future compiler pass.
+The ONNX frontend currently accepts Add, Flatten, Gemm, Identity, MatMul, Relu, Sigmoid and Tanh. Initializers are extracted as named IR parameters. Unsupported operators and custom domains fail explicitly; they are never silently skipped or approximated.
 
 ## Install
 
 Python 3.10 or newer is recommended.
 
-```bash
-python -m venv .venv
-# Windows PowerShell:
-.venv\\Scripts\\Activate.ps1
-# Linux/macOS:
-source .venv/bin/activate
+- Core and PyTorch: install the project with the dev and pytorch extras.
+- ONNX support: also install the onnx extra.
 
-pip install -e ".[dev,pytorch]"
-```
+For example: pip install -e ".[dev,pytorch,onnx]"
 
 ## Quick start
 
-```bash
-n2s demo --output output/demo
-pytest
-```
+Run the deterministic PyTorch demo:
 
-The demo is an MLP with dimensions `8 → 16 → 8 → 2` (298 trainable parameters). It writes:
+    n2s demo --output output/demo
 
-- `model.json`: machine-readable N2S IR, including extracted parameters.
-- `model.dot`: Graphviz graph source.
-- `summary.txt`: concise model summary.
-- `validation.json`: numerical comparison against the original PyTorch model.
+Import a supported ONNX model:
 
-You can render the graph with Graphviz, for example `dot -Tsvg output/demo/model.dot -o model.svg`.
+    n2s import-onnx model.onnx --output output/onnx-import
+
+Run the test suite:
+
+    pytest
+
+The demo writes model.json, model.dot, summary.txt and validation.json. Graphviz can render the DOT file to SVG using: dot -Tsvg output/demo/model.dot -o model.svg.
 
 ## Python API
 
-```python
-import torch
-from torch import nn
-from n2s.frontend.pytorch import from_pytorch
-from n2s.validation import compare_outputs
+    import torch
+    from torch import nn
+    from n2s.frontend.pytorch import from_pytorch
+    from n2s.validation import compare_outputs
 
-model = nn.Sequential(nn.Linear(8, 16), nn.ReLU(), nn.Linear(16, 2)).eval()
-example = torch.randn(1, 8)
-graph = from_pytorch(model, example)
-result = compare_outputs(model, graph, torch.randn(4, 8))
-print(result)
-```
+    model = nn.Sequential(nn.Linear(8, 16), nn.ReLU(), nn.Linear(16, 2)).eval()
+    example = torch.randn(1, 8)
+    graph = from_pytorch(model, example)
+    print(compare_outputs(model, graph, torch.randn(4, 8)))
+
+For ONNX, use n2s.frontend.onnx.from_onnx with a ModelProto or model path, then evaluate supported operators with n2s.validation.evaluate_numpy.
 
 ## Design principles
 
@@ -80,14 +69,19 @@ print(result)
 
 - [x] Repository and project skeleton
 - [x] Backend-neutral IR and JSON/DOT export
-- [x] Initial PyTorch `Sequential` frontend
+- [x] Initial PyTorch Sequential frontend
 - [x] NumPy evaluator and numerical output comparison
-- [ ] ONNX frontend
+- [x] Structural IR validator
+- [x] Initial ONNX frontend and import command
 - [ ] Explicit fixed-point / INT8 quantization pass
 - [ ] Digital constant-specialized Verilog backend
 - [ ] Digital simulation and synthesis integration
 - [ ] Analog conductance mapping and SPICE backend
 - [ ] PDK-aware physical design and layout inspection
+
+## Continuous integration
+
+GitHub Actions installs the development, PyTorch and ONNX extras, runs pytest, and compiles the source and test modules.
 
 ## Safety
 

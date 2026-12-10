@@ -22,11 +22,9 @@ def test_dynamic_batch_dimension_and_model_mode_are_preserved():
     model = nn.Sequential(nn.Linear(4, 6), nn.ReLU(), nn.Linear(6, 2))
     model.train()
     graph = from_pytorch(model, torch.randn(1, 4))
-
     assert model.training is True
     assert graph.inputs[0].shape == [None, 4]
     assert graph.outputs[0].shape == [None, 2]
-
     batch = torch.randn(9, 4)
     result = compare_outputs(model, graph, batch)
     assert result["passed"]
@@ -37,14 +35,10 @@ def test_dynamic_batch_dimension_and_model_mode_are_preserved():
 def test_flatten_identity_and_bias_free_linear():
     torch.manual_seed(11)
     model = nn.Sequential(
-        nn.Flatten(),
-        nn.Linear(3 * 4 * 4, 5, bias=False),
-        nn.Identity(),
-        nn.ReLU(),
-        nn.Linear(5, 2),
+        nn.Flatten(), nn.Linear(3 * 4 * 4, 5, bias=False), nn.Identity(),
+        nn.ReLU(), nn.Linear(5, 2),
     ).eval()
-    example = torch.randn(1, 3, 4, 4)
-    graph = from_pytorch(model, example)
+    graph = from_pytorch(model, torch.randn(1, 3, 4, 4))
     assert graph.parameter_count() == sum(p.numel() for p in model.parameters())
     result = compare_outputs(model, graph, torch.randn(3, 3, 4, 4))
     assert result["passed"]
@@ -55,3 +49,11 @@ def test_unsupported_module_fails_explicitly():
     model = nn.Sequential(nn.Linear(4, 4), nn.Sigmoid())
     with pytest.raises(UnsupportedModelError):
         from_pytorch(model, torch.randn(1, 4))
+
+
+def test_partial_flatten_dimensions_are_preserved():
+    model = nn.Sequential(nn.Flatten(start_dim=1, end_dim=2), nn.Linear(5, 3)).eval()
+    graph = from_pytorch(model, torch.randn(2, 3, 4, 5))
+    values = torch.randn(2, 3, 4, 5)
+    assert compare_outputs(model, graph, values)["passed"]
+    assert evaluate_numpy(graph, values.numpy()).shape == (2, 12, 3)
