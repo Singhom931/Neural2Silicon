@@ -78,3 +78,14 @@ def test_caravel_macro_exposes_wishbone_bist_and_irq_registers():
     assert "assign irq = {bist_done, overrun, done};" in rtl
     assert "PASS: 8-vector N2S built-in functional self-test" in testbench
     assert "user_irq[2]" in testbench
+
+def test_caravel_macro_sdc_constrains_real_macro_ports():
+    sdc = (
+        CARAVEL / "openlane" / "n2s_caravel_user_project"
+        / "base_n2s_caravel_user_project.sdc"
+    ).read_text(encoding="utf-8")
+    assert "create_clock -name clk -period 25.000 [get_ports {wb_clk_i}]" in sdc
+    assert "[get_ports {irq[*]}]" in sdc
+    assert "[get_ports {user_irq[*]}]" not in sdc
+    assert "[get_ports {io_in[*]}]" in sdc
+    assert "set_false_path -from [get_ports {wb_rst_i}]" in sdc
