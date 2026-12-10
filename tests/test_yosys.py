@@ -30,6 +30,12 @@ def test_yosys_synthesis_writes_generic_gate_netlist(tmp_path):
     assert report["physical_layout_generated"] is False
     assert (tmp_path / "synthesis" / "synthesized_netlist.v").exists()
     assert (tmp_path / "synthesis" / "synthesis_report.json").exists()
+    assert (tmp_path / "synthesis" / "yosys_stats.json").exists()
+    assert (tmp_path / "synthesis" / "checkpoints" / "latest.il").exists()
+    assert (tmp_path / "synthesis" / "checkpoints" / "state.json").exists()
+
+    resumed = synthesize_verilog(rtl_path, tmp_path / "synthesis", module_name="n2s_top")
+    assert resumed["resumed_from"] == "complete"
 
 
 def test_yosys_rejects_invalid_module_names(tmp_path):
