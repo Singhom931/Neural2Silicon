@@ -17,13 +17,18 @@ def _latest_run(design_dir: Path) -> Path:
 
 
 def _one(root: Path, patterns: tuple[str, ...], label: str) -> Path:
-    matches = sorted({p for pattern in patterns for p in root.rglob(pattern) if p.is_file()})
-    if len(matches) != 1:
-        raise SystemExit(
-            f"Expected exactly one {label} in {root}, found {len(matches)}: "
-            + ", ".join(str(p) for p in matches[:8])
-        )
-    return matches[0]
+    for pattern in patterns:
+        matches = sorted(p for p in root.rglob(pattern) if p.is_file())
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise SystemExit(
+                f"Expected one preferred {label} matching {pattern!r}, "
+                f"found {len(matches)}: " + ", ".join(str(p) for p in matches[:8])
+            )
+    raise SystemExit(
+        f"Could not locate {label} in {root}; tried " + ", ".join(patterns)
+    )
 
 
 def main() -> int:
