@@ -164,3 +164,48 @@ endmodule
         range(observed[0][1], observed[0][1] + len(observed))
     )
     assert "COUNT:3" in result.stdout.splitlines()
+
+
+
+def test_run_openlane_streams_output_to_console_and_log(tmp_path, monkeypatch, capsys):
+    design_dir = tmp_path / "design"
+    source_dir = design_dir / "src"
+    source_dir.mkdir(parents=True)
+    (design_dir / "config.json").write_text("{}", encoding="utf-8")
+    (source_dir / "n2s_core.sv").write_text("module n2s_core; endmodule\n", encoding="utf-8")
+    (source_dir / "n2s_sky130_top.sv").write_text(
+        "module n2s_sky130_top; endmodule\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        "n2s.backend.openlane.importlib.util.find_spec", lambda name: object()
+    )
+    observed = {}
+
+    class FakeProcess:
+        stdout = iter(["OpenLane started\n", "OpenLane completed\n"])
+
+        def wait(self):
+            return 0
+
+    def fake_popen(command, **kwargs):
+        observed["command"] = command
+        observed["cwd"] = kwargs["cwd"]
+        observed["stdout"] = kwargs["stdout"]
+        observed["stderr"] = kwargs["stderr"]
+        return FakeProcess()
+
+    monkeypatch.setattr("n2s.backend.openlane.subprocess.Popen", fake_popen)
+    report = run_openlane(design_dir, dockerized=True)
+
+    assert observed["command"][1:4] == ["-m", "openlane", "--dockerized"]
+    assert observed["command"][-2:] == [
+        "Classic", str((design_dir / "config.json").resolve())
+    ]
+    assert observed["stdout"] == subprocess.PIPE
+    assert observed["stderr"] == subprocess.STDOUT
+    assert report["physical_design_run"] is True
+    assert report["signoff_verified"] is False
+    assert (design_dir / "openlane.log").read_text(encoding="utf-8") == (
+        "OpenLane started\nOpenLane completed\n"
+    )
+    assert "OpenLane started" in capsys.readouterr().out

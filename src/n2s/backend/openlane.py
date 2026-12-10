@@ -236,28 +236,47 @@ def run_openlane(
             raise NotADirectoryError(f"PDK root directory does not exist: {pdk_path}")
         environment["PDK_ROOT"] = str(pdk_path)
 
-    completed = subprocess.run(
-        command, cwd=design, env=environment, capture_output=True, text=True, check=False
-    )
     log_path = design / "openlane.log"
-    log_path.write_text(
-        completed.stdout + ("\nSTDERR:\n" + completed.stderr if completed.stderr else ""),
-        encoding="utf-8",
-    )
+    return_code = 127
+    with log_path.open("w", encoding="utf-8") as log_file:
+        try:
+            process = subprocess.Popen(
+                command,
+                cwd=design,
+                env=environment,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            if process.stdout is None:
+                raise RuntimeError("OpenLane process stdout was not captured.")
+            for line in process.stdout:
+                log_file.write(line)
+                log_file.flush()
+                print(line, end="", flush=True)
+            return_code = process.wait()
+        except OSError as exc:
+            message = f"Unable to start OpenLane: {exc}\n"
+            log_file.write(message)
+            log_file.flush()
+            print(message, end="", flush=True)
+
+    log_content = log_path.read_text(encoding="utf-8")
     result = {
         "schema": "n2s.openlane-run-report/v1",
         "command": command,
         "design_dir": str(design),
         "pdk_root": environment.get("PDK_ROOT"),
         "flow": flow,
-        "exit_code": completed.returncode,
+        "exit_code": return_code,
         "log": str(log_path),
-        "physical_design_run": completed.returncode == 0,
+        "physical_design_run": return_code == 0,
         "signoff_verified": False,
     }
-    if completed.returncode != 0:
-        tail = (completed.stdout + "\n" + completed.stderr)[-6000:]
+    if return_code != 0:
+        tail = log_content[-6000:]
         raise RuntimeError(
-            f"OpenLane returned exit code {completed.returncode}. See {log_path}.\n{tail}"
+            f"OpenLane returned exit code {return_code}. See {log_path}.\n{tail}"
         )
     return result

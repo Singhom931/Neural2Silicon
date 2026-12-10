@@ -4,7 +4,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from n2s.cli import _quantize_ir, _verilog_ir
+from n2s.cli import _demo, _quantize_ir, _verilog_ir
 from n2s.export import export_json
 from n2s.frontend.pytorch import from_pytorch
 
@@ -40,3 +40,14 @@ def test_verilog_ir_cli_writes_rtl_and_reports(tmp_path):
     sky130 = json.loads((output / "sky130_openlane" / "config.json").read_text())
     assert sky130["DESIGN_NAME"] == "n2s_sky130_top"
     assert (output / "sky130_openlane" / "src" / "n2s_sky130_top.sv").exists()
+
+
+
+def test_compact_demo_cli_writes_validated_four_feature_model(tmp_path):
+    output = tmp_path / "compact-demo"
+    assert _demo(str(output), compact=True) == 0
+    model = json.loads((output / "model.json").read_text(encoding="utf-8"))
+    validation = json.loads((output / "validation.json").read_text(encoding="utf-8"))
+    assert model["inputs"][0]["shape"] == [None, 4]
+    assert model["outputs"][0]["shape"] == [None, 2]
+    assert validation["passed"] is True

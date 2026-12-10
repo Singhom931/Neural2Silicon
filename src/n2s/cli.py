@@ -19,7 +19,7 @@ def _write_graph(graph, output_dir: str) -> None:
     export_summary(graph, destination / "summary.txt")
 
 
-def _demo(output_dir: str) -> int:
+def _demo(output_dir: str, *, compact: bool = False) -> int:
     try:
         import torch
         from torch import nn
@@ -28,12 +28,20 @@ def _demo(output_dir: str) -> int:
     from n2s.frontend.pytorch import from_pytorch
     from n2s.validation import compare_outputs
     torch.manual_seed(7)
-    model = nn.Sequential(
-        nn.Linear(8, 16), nn.ReLU(), nn.Linear(16, 8), nn.ReLU(), nn.Linear(8, 2)
-    ).eval()
-    graph = from_pytorch(model, torch.randn(1, 8), model_name="n2s_demo_mlp")
+    input_features = 4 if compact else 8
+    if compact:
+        model = nn.Sequential(nn.Linear(4, 4), nn.ReLU(), nn.Linear(4, 2)).eval()
+        model_name = "n2s_demo_mlp_compact"
+    else:
+        model = nn.Sequential(
+            nn.Linear(8, 16), nn.ReLU(), nn.Linear(16, 8), nn.ReLU(), nn.Linear(8, 2)
+        ).eval()
+        model_name = "n2s_demo_mlp"
+    graph = from_pytorch(
+        model, torch.randn(1, input_features), model_name=model_name
+    )
     _write_graph(graph, output_dir)
-    result = compare_outputs(model, graph, torch.randn(5, 8))
+    result = compare_outputs(model, graph, torch.randn(5, input_features))
     destination = Path(output_dir)
     (destination / "validation.json").write_text(
         json.dumps(result, indent=2) + "\n", encoding="utf-8"
@@ -191,6 +199,10 @@ def main() -> None:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     demo = subparsers.add_parser("demo", help="compile a deterministic example MLP")
+    demo.add_argument(
+        "--compact", action="store_true",
+        help="use a smaller 4-4-2 MLP for RTL and physical-design smoke tests",
+    )
     demo.add_argument("--output", default="output/demo")
     onnx_parser = subparsers.add_parser("import-onnx", help="import a supported ONNX model")
     onnx_parser.add_argument("model", help="path to an ONNX model file")
@@ -227,7 +239,7 @@ def main() -> None:
     openlane_parser.add_argument("--dockerized", action="store_true", help="run OpenLane through Docker")
     args = parser.parse_args()
     if args.command == "demo":
-        raise SystemExit(_demo(args.output))
+        raise SystemExit(_demo(args.output, compact=args.compact))
     if args.command == "import-onnx":
         raise SystemExit(_import_onnx(args.model, args.output))
     if args.command == "quantize-ir":

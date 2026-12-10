@@ -47,6 +47,9 @@ Create and export a deterministic example MLP:
 
     n2s demo --output output/demo
 
+# Compact 4-4-2 fixture for quick hardware / P&R checks:
+n2s demo --compact --output output/compact-demo
+
 Create representative calibration data (shape: batch x input_features):
 
     python -c "import numpy as np; np.save('calibration.npy', np.random.default_rng(7).normal(size=(512,8)).astype(np.float32))"
@@ -125,7 +128,7 @@ The SKY130/OpenLane package is a physical-design starting point, not a completed
 
 ## Continuous integration
 
-The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog and Yosys, runs pytest, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow also runs Docker/OpenLane diagnostics and attempts the physical flow, preserving logs and generated design files for inspection.
+The standard GitHub Actions workflow installs development, PyTorch and ONNX extras, installs Icarus Verilog and Yosys, runs pytest, compiles Python modules, and uploads reproducible RTL and generic-netlist artifacts. The dedicated SKY130 workflow uses a validated compact 4-4-2 MLP fixture, records Docker/OpenLane diagnostics, streams the physical-flow log to the CI output and disk, and uploads generated design files and results for inspection.
 
 ## Safety
 
