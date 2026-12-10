@@ -1,0 +1,3 @@
+[submodule "third_party/caravel"]
+	path = third_party/caravel
+	url = https://github.com/efabless/caravel.git
