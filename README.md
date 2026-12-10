@@ -2,7 +2,7 @@
 
 An experimental compiler for translating trained neural networks into hardware-oriented representations. The current foundation includes model ingestion, a backend-neutral intermediate representation (IR), numerical validation, weight quantization, calibrated fixed-point inference, constant-specialized SystemVerilog generation and an initial SKY130 physical-design handoff.
 
-**Current status:** N2S can import supported PyTorch and ONNX models, validate/export IR graphs, quantize weights, calibrate activations, run a restricted INT8/INT32 reference simulator with per-layer accuracy diagnostics, emit constant-specialized SystemVerilog for supported sequential dense networks, simulate the RTL with Icarus Verilog, and synthesize a technology-independent generic netlist with Yosys. It can prepare a clocked SKY130A/OpenLane 2 design directory and generate an initial ideal differential-conductance SPICE model. The OpenLane physical-design flow has not yet been verified through a complete layout. The analog backend can now measure supplied compact-device subcircuits and map their conductance curves, but no SKY130 compact-model sweep has yet been completed for this project; the TIA and ReLU remain ideal behavioral abstractions. No fabricated-silicon result is claimed.
+**Current status:** N2S imports supported PyTorch and ONNX models, validates/export IR graphs, quantizes weights, calibrates activations, validates a restricted INT8/INT32 reference simulator with per-layer accuracy diagnostics, emits constant-specialized SystemVerilog, simulates RTL with Icarus Verilog, and synthesizes generic netlists with Yosys. Its SKY130A/OpenLane 2 flow has completed a baseline floorplan, placement, CTS, routing and GDS generation. The baseline run has clean routing/Magic/KLayout DRC, LVS and antenna checks, but still has max-fanout and slow-corner max-slew violations; full signoff is not verified. A SKY130 P+ poly resistor crossbar has also been simulated with the installed PDK `tt` model and compared with the floating-point IR. The active TIA and ReLU are still ideal behavioral abstractions. No fabricated-silicon result is claimed.
 
 ## Goals
 
@@ -143,9 +143,13 @@ The synthesis command writes:
 - synthesis_report.json: generic cell counts and synthesis metadata.
 - yosys.log: the full synthesis log.
 
-The physical-design command invokes OpenLane 2 Classic, streams its console output to openlane.log and returns the tool exit status. A successful process exit is not a substitute for inspecting timing, DRC, LVS, antenna, routing and final-view reports. The first complete SKY130 run generated GDS/DEF/LEF/ODB/SDC views with clean Magic DRC, KLayout DRC and Netgen LVS, but inspection found residual antenna pin violations, max-fanout violations and slow-corner max-slew violations. The next configuration tightens CTS clustering, adds post-global-route buffering and increases antenna-repair margin; its results must be checked before the design can be described as signoff-clean.
+The baseline SKY130 run on commit `a810861` completed synthesis, floorplanning, placement, CTS, global/detailed routing and GDS stream-out. It generated GDS/DEF/LEF/ODB/SDC/SPEF views. Measured baseline results: 18,345 standard cells, 90,698.2 µm² standard-cell area, 31.21% utilization, 38.70 ns worst setup slack at the slow setup corner and 0.138 ns worst hold slack at the fast hold corner under the generated 100 ns clock and assumed 20 ns I/O budgets. Routing DRC, Magic DRC, KLayout DRC, LVS and antenna checks were clear. The remaining electrical checks were not: 415 max-fanout violations and 192 max-slew violations at the worst corner. These constraints and the generated I/O budget are experiment assumptions, not product-level interface requirements. The baseline OpenLane artifact is [available from GitHub Actions](https://github.com/Singhom931/Neural2Silicon/actions/runs/48523409560/artifacts/16394363800). A later configuration enables post-global-route repair and uses a 1.5 ns SKY130 transition limit; its physical result is still under evaluation.
 
 The standard GitHub Actions workflow builds a deterministic demo MLP, verifies the RTL and clocked wrapper with Icarus, synthesizes the generic netlist with Yosys, and uploads the hardware artifact. A separate SKY130 workflow diagnoses Docker/OpenLane, generates a fresh demo design, attempts the OpenLane 2 Classic physical flow, and uploads logs/results even when the tool exits unsuccessfully. A failed run is not a physical-design result; review the uploaded diagnostics before treating the flow as operational.
+
+### Verified SKY130 analog resistor-crossbar run
+
+The `a810861` CI physical run packaged the exact SKY130A ngspice and primitive model trees, generated a P+ poly resistor crossbar using `sky130_fd_pr__res_high_po`, and completed a nominal `tt` operating-point simulation. At the conservative 0.1 V input reference, measured maximum resistor current density was 11.72 µA/µm (below the 100 µA/µm preferred limit). The ngspice outputs matched the floating-point IR within the configured 2% relative / 10 µV absolute tolerance; maximum observed absolute output error was approximately 20.9 µV. This validates the passive resistor crossbar path only. The TIA, summing-node virtual grounds and ReLU are still behavioral abstractions, not transistor-level circuits.
 
 ## Quantization and hardware limitations
 
@@ -216,11 +220,13 @@ accepted as a successful analog mapping.
 - [x] RTL compilation and simulation against the fixed-point reference
 - [x] Generic logic synthesis and generic cell-count reporting
 - [x] Clocked SKY130 wrapper and OpenLane 2 design configuration
-- [ ] OpenLane floorplan, placement, clock-tree synthesis and routing
-- [ ] Timing/DRC/LVS/antenna report review and GDSII inspection
+- [x] OpenLane baseline floorplan, placement, clock-tree synthesis, routing and GDS stream-out
+- [x] Baseline routing/Magic/KLayout DRC, LVS and antenna reports reviewed as clear
+- [ ] Max-fanout and max-slew closure, complete timing/signoff review and GDSII inspection
 - [x] Initial ideal differential-conductance mapping and SPICE deck generation
 - [x] Initial SKY130 P+ poly resistor crossbar deck generation (TIA/ReLU remain ideal)
 - [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
+- [x] SKY130 P+ poly resistor crossbar ngspice simulation against the floating-point IR
 - [ ] Transistor-level TIA/ReLU, extracted parasitics, variability and corner characterization
 
 ## Continuous integration
