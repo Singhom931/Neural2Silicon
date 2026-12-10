@@ -65,10 +65,18 @@ def from_pytorch(model: Any, example_input: Any, *, model_name: str | None = Non
     actual = list(output.shape)
     if shape != actual:
         raise ValueError(f"Shape inference mismatch: inferred {shape}, PyTorch produced {actual}.")
+
+    # Treat the leading dimension as a dynamic batch dimension for batched tensors.
+    input_spec_shape = list(example_input.shape)
+    output_spec_shape = list(actual)
+    if len(input_spec_shape) >= 2:
+        input_spec_shape[0] = None
+        output_spec_shape[0] = None
+
     return ModelGraph(
         name=model_name or model.__class__.__name__, framework=f"pytorch-{torch.__version__}",
-        inputs=[TensorSpec("input_0", list(example_input.shape), dtype)],
-        outputs=[TensorSpec(current, actual, str(output.detach().cpu().numpy().dtype))],
+        inputs=[TensorSpec("input_0", input_spec_shape, dtype)],
+        outputs=[TensorSpec(current, output_spec_shape, str(output.detach().cpu().numpy().dtype))],
         nodes=nodes, parameters=params,
         metadata={"training_mode_before_import": was_training,
                   "parameter_count": sum(p.numel() for p in model.parameters()),

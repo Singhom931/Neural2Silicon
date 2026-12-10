@@ -29,10 +29,15 @@ def evaluate_numpy(graph: ModelGraph, input_array: np.ndarray) -> np.ndarray:
 
 def compare_outputs(source_model: Any, graph: ModelGraph, test_input: Any,
                     *, atol: float = 1e-6, rtol: float = 1e-5) -> dict[str, float | bool]:
+    """Compare the source model and IR evaluator without changing the model's mode."""
     import torch
+    was_training = source_model.training
     source_model.eval()
-    with torch.no_grad():
-        expected = source_model(test_input).detach().cpu().numpy()
+    try:
+        with torch.no_grad():
+            expected = source_model(test_input).detach().cpu().numpy()
+    finally:
+        source_model.train(was_training)
     actual = evaluate_numpy(graph, test_input.detach().cpu().numpy())
     error = float(np.max(np.abs(expected - actual))) if expected.size else 0.0
     return {"passed": bool(np.allclose(expected, actual, atol=atol, rtol=rtol)),
