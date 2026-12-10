@@ -115,7 +115,7 @@ def generate_sky130_resistor_crossbar(
     corner: str = "tt",
     g_min: float = 10e-6,
     g_max: float = 100e-6,
-    v_ref: float = 1.0,
+    v_ref: float = 0.1,
     resistor_width_um: float = 0.69,
     max_resistor_length_um: float = 300.0,
 ) -> tuple[str, dict[str, Any]]:
