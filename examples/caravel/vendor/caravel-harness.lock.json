@@ -1,0 +1,15 @@
+{
+  "source_repository": "https://github.com/efabless/caravel",
+  "source_commit": "27cbe49c90ba5362ad52c9968dd98e035c30c74f",
+  "files": {
+    "def/user_project_wrapper.def": {
+      "git_blob_sha": "0df6fe3def76062629885f6ebb6efb7475f74951",
+      "vendored_path": "examples/caravel/vendor/caravel/def/user_project_wrapper.def"
+    },
+    "openlane/user_project_wrapper/pin_order.cfg": {
+      "git_blob_sha": "90cde69dafd452ecc23a064a28755acbb930dc37",
+      "vendored_path": "examples/caravel/vendor/caravel/openlane/user_project_wrapper/pin_order.cfg"
+    }
+  },
+  "note": "Only the two required immutable wrapper geometry files are vendored. The full Caravel repository is not needed for routine tests."
+}
