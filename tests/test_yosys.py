@@ -1,0 +1,39 @@
+import json
+import shutil
+
+import pytest
+
+torch = pytest.importorskip("torch")
+from torch import nn
+
+from n2s.backend.verilog import export_verilog
+from n2s.backend.yosys import synthesize_verilog
+from n2s.fixedpoint import compile_fixed_point
+from n2s.frontend.pytorch import from_pytorch
+
+
+@pytest.mark.skipif(shutil.which("yosys") is None, reason="Yosys is required for synthesis")
+def test_yosys_synthesis_writes_generic_gate_netlist(tmp_path):
+    torch.manual_seed(47)
+    model = nn.Sequential(nn.Linear(3, 4), nn.ReLU(), nn.Linear(4, 2)).eval()
+    graph = from_pytorch(model, torch.randn(1, 3))
+    fixed = compile_fixed_point(graph, torch.randn(96, 3))
+    rtl_path = export_verilog(fixed, tmp_path / "model.sv", module_name="n2s_top")
+
+    report = synthesize_verilog(rtl_path, tmp_path / "synthesis", module_name="n2s_top")
+    netlist_path = tmp_path / "synthesis" / "synthesized_netlist.json"
+    netlist = json.loads(netlist_path.read_text(encoding="utf-8"))
+
+    assert netlist["modules"]["n2s_top"]["cells"]
+    assert report["generic_cell_count"] > 0
+    assert report["technology_mapped"] is False
+    assert report["physical_layout_generated"] is False
+    assert (tmp_path / "synthesis" / "synthesized_netlist.v").exists()
+    assert (tmp_path / "synthesis" / "synthesis_report.json").exists()
+
+
+def test_yosys_rejects_invalid_module_names(tmp_path):
+    rtl = tmp_path / "model.sv"
+    rtl.write_text("module top; endmodule\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="valid Verilog identifier"):
+        synthesize_verilog(rtl, tmp_path / "output", module_name="not a module")

@@ -146,6 +146,19 @@ def _verilog_ir(
     return 0
 
 
+def _synthesize_verilog(
+    verilog_path: str,
+    output_dir: str,
+    module_name: str = "n2s_model",
+) -> int:
+    from n2s.backend.yosys import synthesize_verilog
+
+    report = synthesize_verilog(verilog_path, output_dir, module_name=module_name)
+    print(json.dumps(report, indent=2))
+    print(f"\nSynthesis artifacts written to: {Path(output_dir).resolve()}")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="n2s", description="Neural network to hardware compiler (early development)."
@@ -174,6 +187,12 @@ def main() -> None:
     verilog_parser.add_argument("calibration", help="calibration .npy or .npz file")
     verilog_parser.add_argument("--module", default="n2s_model", help="SystemVerilog module name")
     verilog_parser.add_argument("--output", default="output/verilog")
+    synth_parser = subparsers.add_parser(
+        "synthesize-verilog", help="synthesize generated SystemVerilog into a generic gate-level netlist"
+    )
+    synth_parser.add_argument("verilog", help="path to generated SystemVerilog")
+    synth_parser.add_argument("--module", default="n2s_model", help="top-level module name")
+    synth_parser.add_argument("--output", default="output/synthesis")
     args = parser.parse_args()
     if args.command == "demo":
         raise SystemExit(_demo(args.output))
@@ -185,6 +204,8 @@ def main() -> None:
         raise SystemExit(_fixedpoint_ir(args.model, args.calibration, args.output))
     if args.command == "verilog-ir":
         raise SystemExit(_verilog_ir(args.model, args.calibration, args.output, args.module))
+    if args.command == "synthesize-verilog":
+        raise SystemExit(_synthesize_verilog(args.verilog, args.output, args.module))
 
 
 if __name__ == "__main__":
