@@ -49,6 +49,7 @@ The macro config expects the generated files under `examples/caravel/build/n2s_g
    ~~~bash
    python examples/caravel/scripts/setup_caravel.py
    ~~~
+
 3. Generate the macro RTL as above.
 4. Harden the N2S macro:
 
@@ -57,10 +58,9 @@ The macro config expects the generated files under `examples/caravel/build/n2s_g
    ~~~
 
 5. Copy the resulting macro GDS, LEF, Liberty, gate-level Verilog and extracted min/nom/max SPEF into the file locations referenced by the wrapper config.
-6. The setup command populates `openlane/user_project_wrapper/fixed_dont_change/user_project_wrapper.def` and `pin_order.cfg` directly from the pinned upstream harness. Do not modify this golden geometry.
-7. Harden the wrapper, build the full Caravel harness, and run RTL/gate-level simulation, DRC, LVS, ERC, antenna, extracted STA, power-integrity and the official MPW precheck.
+6. Harden the wrapper and build the full Caravel harness using the fixed DEF imported in step 2. Do not edit its pin placement, core ring, straps or die geometry. Run RTL/gate-level simulation, DRC, LVS, ERC, antenna, extracted STA, power-integrity and the official MPW precheck.
 
-The wrapper configuration keeps the fixed 2.92 mm × 3.52 mm DIE_AREA and exact `FP_DEF_TEMPLATE` at the top-level OpenLane config, as required by the OpenLane Caravel guide. Caravel's standard user area uses a fixed 2.92 mm × 3.52 mm geometry and fixed I/O placement; use the exact harness-provided fixed DEF and pin-order file instead of inventing replacements ([Caravel integration guide](https://openlane2.readthedocs.io/en/latest/usage/caravel/index.html)). This package is a starting integration adapter—not a completed Caravel GDS or signoff package.
+The wrapper configuration keeps `DIE_AREA=[0,0,2920,3520]` and `FP_DEF_TEMPLATE` at the top-level OpenLane config, matching the pinned harness and OpenLane's Caravel integration guide. Caravel's standard user area uses a fixed 2.92 mm × 3.52 mm geometry and fixed I/O placement; use the exact harness-provided fixed DEF and pin-order file instead of inventing replacements ([Caravel integration guide](https://openlane2.readthedocs.io/en/latest/usage/caravel/index.html)). This package is a starting integration adapter—not a completed Caravel GDS or signoff package.
 
 ## Outstanding limitations
 
