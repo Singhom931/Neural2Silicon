@@ -27,17 +27,16 @@ def export_dot(graph: ModelGraph, path: str | Path) -> Path:
 
     for spec in graph.inputs:
         node_id = f"tensor:{spec.name}"
-        lines.append(f"  {q(node_id)} [shape=oval, label={q('Input\n' + spec.name)}];")
+        label = "Input\n" + spec.name
+        lines.append(f"  {q(node_id)} [shape=oval, label={q(label)}];")
     for name, parameter in graph.parameters.items():
         node_id = f"parameter:{name}"
-        lines.append(
-            f"  {q(node_id)} [shape=diamond, label={q('Constant\n' + name + '\n' + str(parameter.shape))}];"
-        )
+        label = "Constant\n" + name + "\n" + str(parameter.shape)
+        lines.append(f"  {q(node_id)} [shape=diamond, label={q(label)}];")
     for node in graph.nodes:
         op_id = f"op:{node.name}"
-        lines.append(
-            f"  {q(op_id)} [shape=box, style=rounded, label={q(node.name + '\n' + node.op_type)}];"
-        )
+        label = node.name + "\n" + node.op_type
+        lines.append(f"  {q(op_id)} [shape=box, style=rounded, label={q(label)}];")
         for value_name in dict.fromkeys([*node.inputs, *node.parameters]):
             source_id = (
                 f"parameter:{value_name}" if value_name in graph.parameters
@@ -49,7 +48,8 @@ def export_dot(graph: ModelGraph, path: str | Path) -> Path:
             lines.append(f"  {q(op_id)} -> {q(tensor_id)};")
     for spec in graph.outputs:
         tensor_id = f"tensor:{spec.name}"
-        lines.append(f"  {q(tensor_id)} [shape=doublecircle, label={q('Output\n' + spec.name)}];")
+        label = "Output\n" + spec.name
+        lines.append(f"  {q(tensor_id)} [shape=doublecircle, label={q(label)}];")
     lines.append("}")
     dest.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return dest
