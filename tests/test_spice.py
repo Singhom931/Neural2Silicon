@@ -254,3 +254,64 @@ def test_generate_sky130_resistor_crossbar_rejects_missing_pdk(tmp_path):
         generate_sky130_resistor_crossbar(
             graph, np.zeros((1, 3)), pdk_root=tmp_path
         )
+
+
+
+def _make_fake_sky130_tree(root):
+    ngspice_dir = root / "sky130A" / "libs.tech" / "ngspice"
+    ngspice_dir.mkdir(parents=True)
+    primitive_dir = root / "sky130A" / "libs.ref" / "sky130_fd_pr" / "spice"
+    primitive_dir.mkdir(parents=True)
+    library = ngspice_dir / "sky130.lib.spice"
+    library.write_text(".lib tt\n.endl tt\n", encoding="utf-8")
+    return library
+
+
+def _make_deterministic_single_linear_graph():
+    model = nn.Sequential(nn.Linear(3, 2, bias=False)).eval()
+    with torch.no_grad():
+        model[0].weight.zero_()
+        model[0].weight[0, 0] = 1.0
+    return from_pytorch(model, torch.zeros(1, 3))
+
+
+def test_sky130_crossbar_rejects_resistor_current_density_above_absolute_limit(tmp_path):
+    from n2s.backend.sky130_analog import generate_sky130_resistor_crossbar
+
+    _make_fake_sky130_tree(tmp_path)
+    graph = _make_deterministic_single_linear_graph()
+    with pytest.raises(ValueError, match="exceeds the documented 500 uA/um"):
+        generate_sky130_resistor_crossbar(
+            graph,
+            np.asarray([[5.0, 0.0, 0.0]]),
+            pdk_root=tmp_path,
+        )
+
+
+def test_sky130_crossbar_reports_when_preferred_current_density_is_exceeded(tmp_path):
+    from n2s.backend.sky130_analog import generate_sky130_resistor_crossbar
+
+    _make_fake_sky130_tree(tmp_path)
+    graph = _make_deterministic_single_linear_graph()
+    _deck, report = generate_sky130_resistor_crossbar(
+        graph,
+        np.asarray([[1.0, 0.0, 0.0]]),
+        pdk_root=tmp_path,
+    )
+    assert report["max_resistor_current_density_ua_per_um"] > 100.0
+    assert report["max_resistor_current_density_ua_per_um"] < 500.0
+    assert report["preferred_current_density_exceeded"] is True
+
+
+def test_sky130_crossbar_rejects_layer_voltage_above_device_model_range(tmp_path):
+    from n2s.backend.sky130_analog import generate_sky130_resistor_crossbar
+
+    _make_fake_sky130_tree(tmp_path)
+    graph = _make_deterministic_single_linear_graph()
+    with pytest.raises(ValueError, match="exceeds the 5 V P\\+ poly model range"):
+        generate_sky130_resistor_crossbar(
+            graph,
+            np.asarray([[51.0, 0.0, 0.0]]),
+            pdk_root=tmp_path,
+            v_ref=0.1,
+        )

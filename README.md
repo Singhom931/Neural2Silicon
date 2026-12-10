@@ -175,7 +175,7 @@ subcircuit sky130_fd_pr__res_high_po. It solves nominal resistor geometry
 from the PDK model's zero-bias sheet/contact resistance equation, then includes
 the installed sky130.lib.spice model at a selected process corner. The PDK
 subcircuit retains voltage dependence, capacitance, matching and corner
-behavior. The TIA, virtual-ground clamps, bias current sources and ReLU remain
+behavior. The resistor model's third substrate/parasitic pin is tied to ground in the generated deck. The TIA, virtual-ground clamps, bias current sources and ReLU remain
 ideal behavioral elements; this is a PDK-aware passive crossbar, not a
 transistor-level complete analog processor. Generic resistor devices are
 not used for this analog path. Use a PDK installation containing
