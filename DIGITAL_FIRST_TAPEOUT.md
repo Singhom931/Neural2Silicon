@@ -15,7 +15,7 @@ The CI 4-4-2 network is a design-flow fixture, not a selection of the final appl
 
 ## Current baseline
 
-Latest PR head: `42390acd866af18f691d39e3cbe717f4cbd03adb`  
+Physical run source commit: `42390acd866af18f691d39e3cbe717f4cbd03adb`  
 Latest physical Actions run: [48539909842](https://github.com/Singhom931/Neural2Silicon/actions/runs/48539909842)  
 Run directory: `RUN_2026-12-10_12-04-28`
 
@@ -35,9 +35,9 @@ The run completed OpenLane placement, CTS, routing and GDS stream-out. It genera
 | Max-fanout violations | **4** |
 | Antenna violating nets/pins | **3 / 3** |
 
-The workflow correctly rejected this run. GDS generation and clean DRC/LVS do not override the max-fanout and antenna blockers. This is a core-level implementation artifact, not a complete padframe chip and not foundry signoff.
+The workflow correctly rejected this run. Post-route STA identified four clock-tree leaf buffers over the SKY130 hard fanout limit: `clkbuf_2_0__f_clk/X` (18 sinks), `clkbuf_2_1__f_clk/X` (13), `clkbuf_2_3__f_clk/X` (13) and `clkbuf_2_2__f_clk/X` (11), against a limit of 6. The final antenna report identified three met1 violations: `net1679` at `_16237_/A`, `net1693` at `fanout1688/A`, and `net272` at `_18690_/A_N`. GRT antenna repair had cleared its intermediate check, but these three remained after detailed routing. GDS generation and clean DRC/LVS do not override these blockers. This is a core-level implementation artifact, not a complete padframe chip and not foundry signoff.
 
-The PNR SDC uses a conservative fanout target of 4; post-route signoff STA uses the SKY130 hard limit of 6. The latest metric still reports four max-fanout violations in all reported corners. The exact violating loads/nets must be traced from the OpenROAD database and reports before changing constraints. Do not hide violations by relaxing hard PDK rules or by classifying missing metrics as pass.
+The PNR SDC uses a conservative fanout target of 4; post-route signoff STA uses the SKY130 hard limit of 6. The latest metric still reports four max-fanout violations in all reported corners, traced to four CTS leaf clock buffers. The next experiment sets `CTS_SINK_CLUSTERING_SIZE=1` (from 3) and enables `DRT_ANTENNA_REPAIR_ITERS=3` with a 15% detailed-route antenna margin. The official OpenLane 2 config reference documents DRT antenna repair iterations as a repair-and-reroute loop. Do not hide violations by relaxing hard PDK rules or by classifying missing metrics as pass.
 
 ## Work plan and acceptance gates
 
@@ -58,7 +58,7 @@ The PNR SDC uses a conservative fanout target of 4; post-route signoff STA uses 
 
 ### Gate 2 — Digital-core physical closure
 
-- Resolve the current four max-fanout violations and three antenna violations.
+- Resolve the four clock-tree fanout violations and three post-detailed-route antenna violations using the targeted CTS/DRT repair experiment.
 - Do not change the SKY130 max-fanout or antenna requirements merely to force a green gate.
 - Rerun OpenLane and require the appropriate DRC, LVS, antenna, setup/hold, slew/capacitance and power-grid checks to be available and clear.
 - Review extracted RC and multi-corner timing with product-realistic constraints.
