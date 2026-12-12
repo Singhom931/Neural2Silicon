@@ -1124,7 +1124,7 @@ def synthesize_partitioned(
         "unique_partition_cell_count": unique_cells,
         "flattened_generic_cell_count": expanded_cells,
         "top_level_hierarchical_cell_count": top_level_cells,
-        "cell_count_method": "recursive instance expansion of exported Yosys JSON module hierarchy",
+        "cell_count_method": "recursive instance expansion of exported Yosys JSON module hierarchy; excludes flatten-only scope metadata",
         "partition_wall_seconds": round(partition_wall_seconds, 3),
         "total_wall_time_seconds": round(time.monotonic() - overall_started, 3),
         "sum_partition_elapsed_seconds": round(
@@ -1142,7 +1142,7 @@ def synthesize_partitioned(
             "Explicit --jobs sets the concurrency ceiling; runtime memory sampling can temporarily throttle it.",
             "Available-RAM sampling is heuristic and cannot guarantee that an individual Yosys task fits in memory.",
             "Partition boundaries can limit cross-neuron sharing and may increase generic cell count.",
-            "The instance-expanded generic cell count is derived from independently flattened partition counts; the whole top-level design is kept hierarchical to avoid an expensive global flatten.",
+            "The instance-expanded generic cell count recursively expands the exported hierarchical JSON; Yosys $scopeinfo debug metadata added by flatten is excluded.",
             "Generic synthesis is not technology mapping or physical layout.",
         ],
     }
