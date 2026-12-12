@@ -157,8 +157,8 @@ The synthesis command writes:
 
 The conventional `synthesize-verilog` flow sends the complete flattened combinational network
 through one Yosys/ABC mapping job. For supported sequential dense models, an experimental
-alternative partitions the datapath into independent per-neuron leaf modules and synthesizes
-those modules concurrently in separate Yosys processes:
+alternative partitions the datapath into independent neuron groups and synthesizes
+those groups concurrently in separate Yosys processes:
 
     n2s synthesize-partitioned output/demo/model.json calibration.npy \
       --module n2s_core --output output/parallel-synthesis --jobs 4
