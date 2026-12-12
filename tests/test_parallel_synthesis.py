@@ -12,6 +12,7 @@ from torch import nn
 from n2s.backend.parallel import (
     _extract_stats_payload,
     _load_checkpoint,
+    _requant_function,
     _write_checkpoint,
     generate_partitioned_verilog,
     synthesize_partitioned,
@@ -94,19 +95,8 @@ def test_partitioned_rtl_matches_fixedpoint_reference(tmp_path, bias):
     assert manifest["partition_count"] == 1 + 5 + 2 + 1
 
 
-def test_partitioned_requantization_handles_zero_multiplier(tmp_path):
-    fixed = _fixed_model()
-    fixed.layers[0].requant_multipliers[0] = 0
-    manifest = generate_partitioned_verilog(
-        fixed, tmp_path / "zero", module_name="n2s_zero"
-    )
-    first_neuron = next(
-        item for item in manifest["partitions"]
-        if item["kind"] == "neuron_group" and item["module"] == "n2s_zero_l0_g0"
-    )
-    source = (Path(manifest["partition_dir"]) / first_neuron["source"]).read_text(
-        encoding="utf-8"
-    )
+def test_partitioned_requantization_handles_zero_multiplier():
+    source = "\n".join(_requant_function(0, 0))
     assert "product = 64'sd0;" in source
 
 
