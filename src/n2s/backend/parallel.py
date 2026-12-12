@@ -638,9 +638,9 @@ def synthesize_partitioned(
 ) -> dict[str, Any]:
     """Resource-aware parallel synthesis with explicit, resumable checkpoints.
 
-    Interactive controls: C writes a durable checkpoint; Q stops scheduling
-    after active jobs finish and checkpoints; Ctrl+C follows the same safe pause.
-    Completed partitions are recorded in a small append-only journal so crash
+    Interactive controls: C writes a durable checkpoint; Q prompts for Y/N
+    confirmation before stopping scheduling and safely pausing; Ctrl+C follows
+    the same safe pause. Completed partitions are recorded in a small append-only journal so crash
     recovery does not require repeatedly rewriting large state files.
     """
     if jobs < 0:
@@ -800,9 +800,14 @@ def synthesize_partitioned(
         f"group size={neurons_per_partition}",
         flush=True,
     )
-    if __import__("sys").stdin.isatty():
-        print("Controls: C = write checkpoint now | Q = finish active jobs, checkpoint and pause | Ctrl+C = safe pause",
-              flush=True)
+    interactive_controls = __import__("sys").stdin.isatty()
+    if interactive_controls:
+        print(
+            "CONTROLS: [C] save checkpoint and continue | [Q] request safe pause "
+            "(requires [Y] confirmation; [N] cancels) | [H/?] show controls | "
+            "[Ctrl+C] safe pause immediately",
+            flush=True,
+        )
 
     started = time.monotonic()
     durations = [
@@ -819,6 +824,7 @@ def synthesize_partitioned(
     error: BaseException | None = None
     last_status = 0.0
     last_checkpoint = "snapshot not requested"
+    pause_confirmation_pending = False
     total = len(manifest["partitions"])
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=worker_count)
     try:
@@ -854,14 +860,32 @@ def synthesize_partitioned(
                 stop_reason = "keyboard interrupt"
                 done = set()
 
-            key = _poll_control_key() if __import__("sys").stdin.isatty() else None
-            if key == "c":
+            key = _poll_control_key() if interactive_controls else None
+            if key in {"h", "?"}:
+                print(
+                    "\nCONTROLS: C = save checkpoint and continue; "
+                    "Q = request safe pause; then Y = confirm or N = cancel; "
+                    "Ctrl+C = immediate safe pause (active partitions finish).",
+                    flush=True,
+                )
+            elif pause_confirmation_pending and key in {"y", "n"}:
+                if key == "y":
+                    stop_requested = True
+                    stop_reason = "user confirmed pause"
+                    print("\nPause confirmed. Active partitions will finish before checkpointing.", flush=True)
+                else:
+                    print("\nPause cancelled. Synthesis will continue.", flush=True)
+                pause_confirmation_pending = False
+            elif pause_confirmation_pending and key is not None:
+                print("\nConfirm pause with Y, or cancel with N.", flush=True)
+            elif key == "c":
                 _write_checkpoint(state_path, journal_path, state)
                 last_checkpoint = time.strftime("%H:%M:%S")
                 print(f"\nCheckpoint saved at {last_checkpoint}: {len(state['completed'])} completed partitions.", flush=True)
             elif key == "q":
-                stop_requested = True
-                stop_reason = "user requested pause"
+                pause_confirmation_pending = True
+                print("\nPAUSE REQUESTED. This will stop new jobs after active jobs finish and save a checkpoint. "
+                      "Press Y to confirm or N to cancel.", flush=True)
 
             for future in done:
                 info = futures.pop(future)
