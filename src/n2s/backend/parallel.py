@@ -561,7 +561,7 @@ def _load_checkpoint(
                     entry = json.loads(line)
                     if entry.get("type") == "completed":
                         completed[entry["module"]] = entry["checkpoint"]
-                except (json.JSONDecodeError, KeyError, TypeError):
+                except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
                     continue
     return completed
 
@@ -680,6 +680,7 @@ def synthesize_partitioned(
     )
     if not resume:
         journal_path.write_text("", encoding="utf-8")
+        state_path.unlink(missing_ok=True)
     state: dict[str, Any] = {
         "schema": "n2s.partition-state/v2",
         "top_module": top,
@@ -912,7 +913,7 @@ def synthesize_partitioned(
     )
     final_seconds = time.monotonic() - final_started
     if final_run.returncode or not netlist_json.is_file() or not netlist_verilog.is_file():
-        tail = final_log.read_text(encoding="utf-8", errors="replace")[-8000:] if final_log.exists() else ""
+        tail = _read_tail(final_log, 8000)
         raise RuntimeError(f"Final hierarchical netlist assembly failed.\n{tail}")
     with final_log.open("rb") as stream:
         stream.seek(0, os.SEEK_END)
