@@ -301,5 +301,5 @@ def test_checkpoint_journal_recovers_completed_work_and_ignores_torn_tail(tmp_pa
 def test_progress_line_fits_terminal_width(status, width, expected_length):
     rendered = _fit_progress_line(status, width)
     assert len(rendered) == expected_length
-    assert "\\n" not in rendered
-    assert "\\r" not in rendered
+    assert "\n" not in rendered
+    assert "\r" not in rendered
