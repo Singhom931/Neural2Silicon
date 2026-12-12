@@ -88,6 +88,23 @@ def test_partitioned_rtl_matches_fixedpoint_reference(tmp_path, bias):
     assert manifest["partition_count"] == 1 + 5 + 2 + 1
 
 
+def test_partitioned_neurons_use_balanced_adders_and_csd_requantization(tmp_path):
+    fixed = _fixed_model()
+    manifest = generate_partitioned_verilog(
+        fixed, tmp_path / "rtl", module_name="n2s_optimized"
+    )
+    neuron_records = [
+        item for item in manifest["partitions"] if item["kind"] == "neuron"
+    ]
+    sources = [
+        (Path(manifest["partition_dir"]) / item["source"]).read_text(encoding="utf-8")
+        for item in neuron_records
+    ]
+    assert any("_sum_l" in source for source in sources)
+    assert any("requant_sum_l" in source for source in sources)
+    assert all(" * " not in source for source in sources)
+
+
 @pytest.mark.skipif(shutil.which("yosys") is None, reason="Yosys is required")
 def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_path):
     fixed = _fixed_model()
