@@ -101,7 +101,7 @@ def test_partitioned_requantization_handles_zero_multiplier(tmp_path):
     )
     first_neuron = next(
         item for item in manifest["partitions"]
-        if item["kind"] == "neuron" and item["module"] == "n2s_zero_l0_n0"
+        if item["kind"] == "neuron_group" and item["module"] == "n2s_zero_l0_g0"
     )
     source = (Path(manifest["partition_dir"]) / first_neuron["source"]).read_text(
         encoding="utf-8"
@@ -116,7 +116,7 @@ def test_partitioned_neurons_use_balanced_adders_and_csd_requantization(tmp_path
         fixed, tmp_path / "rtl", module_name="n2s_optimized"
     )
     neuron_records = [
-        item for item in manifest["partitions"] if item["kind"] == "neuron"
+        item for item in manifest["partitions"] if item["kind"] == "neuron_group"
     ]
     sources = [
         (Path(manifest["partition_dir"]) / item["source"]).read_text(encoding="utf-8")
@@ -155,6 +155,7 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
         module_name="n2s_parallel",
         jobs=2,
         priority="normal",
+        neurons_per_partition=2,
         resume=True,
     )
     assert resumed["restored_partitions"] == resumed["partition_count"]
