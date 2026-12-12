@@ -178,6 +178,18 @@ The first objective is functional equivalence and reliable measurements; speedup
 assumed and must be benchmarked on representative models. The experimental command accepts
 the same restricted fixed-point model family as the current RTL backend.
 
+To measure the trade-off against the conventional monolithic flow on the same machine, run:
+
+    python experiments/benchmarks/benchmark_synthesis.py \
+      --model output/mnist/model.json \
+      --calibration output/mnist/calibration.npy \
+      --output output/mnist/synthesis_benchmark \
+      --jobs 4 --priority low --cpu-cores 2
+
+This performs both real synthesis runs and writes `benchmark_report.json` with wall times,
+generic cell counts and the measured speedup ratio. It can take a long time on large models;
+start with a small network. Do not compare results from different machines or Yosys versions.
+
 The baseline SKY130 run on commit `a810861` completed synthesis, floorplanning, placement, CTS, global/detailed routing and GDS stream-out. It generated GDS/DEF/LEF/ODB/SDC/SPEF views. Measured baseline results: 18,345 standard cells, 90,698.2 µm² standard-cell area, 31.21% utilization, 38.70 ns worst setup slack at the slow setup corner and 0.138 ns worst hold slack at the fast hold corner under the generated 100 ns clock and assumed 20 ns I/O budgets. Routing DRC, Magic DRC, KLayout DRC, LVS and antenna checks were clear. The remaining electrical checks were not: 415 max-fanout violations and 192 max-slew violations at the worst corner. These constraints and the generated I/O budget are experiment assumptions, not product-level interface requirements. The baseline OpenLane artifact is [available from GitHub Actions](https://github.com/Singhom931/Neural2Silicon/actions/runs/48523409560/artifacts/16394363800). A later configuration enables post-global-route repair and uses a 1.5 ns SKY130 transition limit; its physical result is still under evaluation.
 
 The standard GitHub Actions workflow builds a deterministic demo MLP, verifies the RTL and clocked wrapper with Icarus, synthesizes the generic netlist with Yosys, and uploads the hardware artifact. A separate SKY130 workflow diagnoses Docker/OpenLane, generates a fresh demo design, attempts the OpenLane 2 Classic physical flow, and uploads logs/results even when the tool exits unsuccessfully. A failed run is not a physical-design result; review the uploaded diagnostics before treating the flow as operational.
