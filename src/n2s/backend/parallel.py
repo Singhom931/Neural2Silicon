@@ -529,6 +529,7 @@ def synthesize_partitioned(
                 flush=True,
             )
 
+    partition_wall_seconds = time.monotonic() - started
     top_file = Path(manifest["top_file"])
     mapped_files = [
         work_dir / f"{record['module']}.mapped.v"
@@ -580,7 +581,7 @@ def synthesize_partitioned(
         "completed_partitions": len(results),
         "partition_results": results,
         "unique_partition_cell_count": unique_partition_cells,
-        "partition_wall_seconds": round(time.monotonic() - started, 3),
+        "partition_wall_seconds": round(partition_wall_seconds, 3),
         "total_wall_time_seconds": round(time.monotonic() - overall_started, 3),
         "sum_partition_elapsed_seconds": round(
             sum(float(item.get("elapsed_seconds", 0)) for item in results.values()), 3
