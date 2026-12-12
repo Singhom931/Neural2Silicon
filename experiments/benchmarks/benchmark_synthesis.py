@@ -100,7 +100,7 @@ def main() -> int:
             "wall_seconds": round(mono_wall, 3),
             "generic_cell_count": mono_report["generic_cell_count"],
             "phase_durations_seconds": mono_report["phase_durations_seconds"],
-            "report": mono_report["checkpoint_state"],
+            "report": str(monolithic_dir / "synthesis" / "synthesis_report.json"),
         }
 
     parallel_dir = destination / "parallel"
@@ -121,7 +121,7 @@ def main() -> int:
         "workers": parallel_report["parallel_workers"],
         "partition_wall_seconds": parallel_report["partition_wall_seconds"],
         "final_assembly_seconds": parallel_report["final_assembly_seconds"],
-        "report": parallel_report["checkpoint_state"],
+        "report": str(parallel_dir / "synthesis_report.json"),
     }
 
     if "monolithic" in results["runs"]:
