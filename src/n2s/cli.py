@@ -233,7 +233,7 @@ def _synthesize_partitioned(
         priority=priority,
     )
     print(json.dumps(report, indent=2))
-    print(f"\\nPartitioned synthesis artifacts written to: {Path(output_dir).resolve()}")
+    print(f"\nPartitioned synthesis artifacts written to: {Path(output_dir).resolve()}")
     return 0
 
 
