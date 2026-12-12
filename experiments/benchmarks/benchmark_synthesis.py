@@ -54,11 +54,20 @@ def main() -> int:
     parser.add_argument("--cpu-cores", type=int, default=0,
                         help="monolithic Yosys CPU affinity limit; 0 means unrestricted")
     parser.add_argument("--skip-monolithic", action="store_true",
-                        help="run only the parallel flow (not a speedup comparison)")
+                        help="run only the parallel flow")
+    parser.add_argument(
+        "--baseline-monolithic-seconds", type=float, default=None,
+        help="compare a parallel-only run against a previously measured monolithic wall time",
+    )
     args = parser.parse_args()
 
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
+    if args.baseline_monolithic_seconds is not None:
+        if args.baseline_monolithic_seconds <= 0:
+            parser.error("--baseline-monolithic-seconds must be positive")
+        if not args.skip_monolithic:
+            parser.error("--baseline-monolithic-seconds requires --skip-monolithic")
     if args.neurons_per_partition < 0:
         parser.error("--neurons-per-partition cannot be negative")
     if args.cpu_cores < 0:
@@ -75,6 +84,9 @@ def main() -> int:
         "calibration": str(args.calibration.resolve()),
         "module": args.module,
         "yosys_workers": args.jobs,
+        "neurons_per_partition": args.neurons_per_partition,
+        "scratch_directory": str(args.scratch_dir.resolve()) if args.scratch_dir else None,
+        "baseline_monolithic_seconds": args.baseline_monolithic_seconds,
         "priority": args.priority,
         "runs": {},
         "comparison": None,
@@ -146,6 +158,16 @@ def main() -> int:
                 )
                 if int(mono["generic_cell_count"]) > 0 else None
             ),
+        }
+    elif args.baseline_monolithic_seconds is not None:
+        baseline = args.baseline_monolithic_seconds
+        speedup = baseline / parallel_wall if parallel_wall > 0 else None
+        results["comparison"] = {
+            "wall_time_speedup": round(speedup, 4) if speedup is not None else None,
+            "monolithic_wall_seconds": round(baseline, 3),
+            "parallel_wall_seconds": round(parallel_wall, 3),
+            "baseline_source": "previously measured monolithic run supplied by user",
+            "parallel_vs_monolithic_generic_cell_ratio": None,
         }
 
     report_path = destination / "benchmark_report.json"
