@@ -833,7 +833,7 @@ def synthesize_partitioned(
             remaining = total - completed_now
             elapsed = time.monotonic() - started
             avg = sum(durations) / len(durations) if durations else 0.0
-            eta = (math.ceil(remaining / worker_count) * avg) if avg else float("nan")
+            eta = (math.ceil(remaining / max(1, effective_workers)) * avg) if avg else float("nan")
             active = []
             for item in futures.values():
                 module = item["record"]["module"]
@@ -904,7 +904,6 @@ def synthesize_partitioned(
             "checkpoint_state": str(state_path),
             "checkpoint_journal": str(journal_path),
             "resume_command": "Rerun the same n2s synthesize-partitioned command with --resume.",
-            "scratch_directory": str(scratch),
             "elapsed_seconds": round(time.monotonic() - overall_started, 3),
         }
         _atomic_json(destination / "synthesis_report.json", report)
