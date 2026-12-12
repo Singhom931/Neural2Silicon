@@ -387,6 +387,40 @@ def _quote_path(path: Path) -> str:
     return '"' + path.resolve().as_posix().replace('"', '\\"') + '"'
 
 
+def _windows_safe_temp_path(path: Path) -> Path:
+    """Return a temp path ABC can parse in its unquoted Windows script commands."""
+    resolved = path.resolve()
+    if os.name != "nt" or " " not in str(resolved):
+        return resolved
+    try:
+        import ctypes
+
+        buffer = ctypes.create_unicode_buffer(32768)
+        length = ctypes.windll.kernel32.GetShortPathNameW(
+            str(resolved), buffer, len(buffer)
+        )
+        if length and length < len(buffer) and " " not in buffer.value:
+            return Path(buffer.value)
+    except (AttributeError, OSError):
+        pass
+
+    # 8.3 aliases may be disabled on some Windows volumes. Fall back to a
+    # process-unique directory directly under the system drive, avoiding the
+    # common "C:\\Users\\Name With Spaces\\AppData..." temp path.
+    system_drive = os.environ.get("SystemDrive", "C:")
+    fallback = Path(system_drive + "\\\\") / "n2s-tmp" / (
+        f"{os.getpid()}-{time.time_ns()}"
+    )
+    try:
+        fallback.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise RuntimeError(
+            "Yosys/ABC requires a temporary directory without spaces on Windows. "
+            "Set --scratch-dir to a writable path such as D:\\\\n2s-scratch."
+        ) from exc
+    return fallback
+
+
 def _priority_flags(priority: str) -> int:
     if os.name != "nt":
         return 0
@@ -732,10 +766,14 @@ def synthesize_partitioned(
     )
     scratch.mkdir(parents=True, exist_ok=True)
     environment = os.environ.copy()
-    environment["TMPDIR"] = str(scratch)
+    # Yosys passes its temporary ABC script path through an unquoted ABC
+    # "source" command on Windows. A user profile containing spaces breaks
+    # that command, even though subprocess argument quoting is correct.
+    yosys_temp = _windows_safe_temp_path(scratch)
+    environment["TMPDIR"] = str(yosys_temp)
     if os.name == "nt":
-        environment["TEMP"] = str(scratch)
-        environment["TMP"] = str(scratch)
+        environment["TEMP"] = str(yosys_temp)
+        environment["TMP"] = str(yosys_temp)
     version_run = subprocess.run([executable, "-V"], capture_output=True, text=True)
     if version_run.returncode:
         raise RuntimeError("Could not determine Yosys version.")
