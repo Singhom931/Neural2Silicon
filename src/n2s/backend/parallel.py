@@ -337,6 +337,10 @@ def _atomic_json(path: Path, value: dict[str, Any]) -> None:
     os.replace(temporary, path)
 
 
+def _quote_path(path: Path) -> str:
+    return '"' + path.resolve().as_posix().replace('"', '\\"') + '"'
+
+
 def _priority_flags(priority: str) -> int:
     if os.name != "nt":
         return 0
@@ -358,12 +362,11 @@ def _run_partition(
     log = work_dir / f"{module}.log"
     if temporary.exists():
         temporary.unlink()
-    quote = lambda path: '"' + path.resolve().as_posix().replace('"', '\\"') + '"'
     script = (
-        f"read_verilog -sv {quote(source)}; "
+        f"read_verilog -sv {_quote_path(source)}; "
         f"synth -top {module}; "
         "check -assert; "
-        f"write_verilog -noattr {quote(temporary)}; "
+        f"write_verilog -noattr {_quote_path(temporary)}; "
         f"stat -json -top {module}"
     )
     started = time.monotonic()
@@ -533,15 +536,14 @@ def synthesize_partitioned(
     netlist_verilog = destination / "synthesized_netlist.v"
     stats_json = destination / "yosys_stats.json"
     final_log = destination / "yosys_finalize.log"
-    quote = lambda path: '"' + path.resolve().as_posix().replace('"', '\\"') + '"'
-    read_commands = [f"read_verilog -sv {quote(top_file)}"]
-    read_commands.extend(f"read_verilog -sv {quote(path)}" for path in mapped_files)
+    read_commands = [f"read_verilog -sv {_quote_path(top_file)}"]
+    read_commands.extend(f"read_verilog -sv {_quote_path(path)}" for path in mapped_files)
     script = "; ".join([
         *read_commands,
         f"hierarchy -check -top {top}",
         "check -assert",
-        f"write_json {quote(netlist_json)}",
-        f"write_verilog -noattr {quote(netlist_verilog)}",
+        f"write_json {_quote_path(netlist_json)}",
+        f"write_verilog -noattr {_quote_path(netlist_verilog)}",
         f"stat -json -top {top}",
     ])
     final_started = time.monotonic()
