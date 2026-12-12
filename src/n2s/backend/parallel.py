@@ -679,13 +679,26 @@ def synthesize_partitioned(
         # Aim for roughly four waves of work per worker while avoiding tiny
         # partitions on small layers. This is an adaptive heuristic, not a
         # claim that one grouping is optimal for every Yosys/CPU combination.
-        widths = [
-            int(layer.weight.shape[0]) for layer in model.layers
-            if layer.op_type == "Linear"
+        dense_shapes = [
+            (int(layer.weight.shape[0]), int(layer.weight.shape[1]))
+            for layer in model.layers if layer.op_type == "Linear"
         ]
         target_groups = max(1, worker_hint * 4)
+        desired_group_size = max(
+            (math.ceil(width / target_groups) for width, _ in dense_shapes),
+            default=1,
+        )
+        # Bound the approximate multiply-accumulate terms in each Yosys task.
+        # This prevents a wide-fan-in layer from creating oversized partitions
+        # even when its output width would otherwise suggest large groups.
+        target_terms_per_partition = 65_536
+        fan_in_group_limit = min(
+            (max(1, target_terms_per_partition // fan_in)
+             for _, fan_in in dense_shapes),
+            default=1,
+        )
         neurons_per_partition = max(
-            1, max((math.ceil(width / target_groups) for width in widths), default=1)
+            1, min(desired_group_size, fan_in_group_limit)
         )
     manifest = generate_partitioned_verilog(
         model, rtl_dir, module_name=module_name,
@@ -1022,6 +1035,7 @@ def synthesize_partitioned(
         "scratch_directory": str(scratch),
         "available_memory_bytes_at_start": available_memory,
         "neurons_per_partition": neurons_per_partition,
+        "target_terms_per_partition": 65_536,
         "partition_count": total,
         "completed_partitions": len(results),
         "restored_partitions": restored,
