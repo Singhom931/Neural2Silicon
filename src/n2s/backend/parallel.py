@@ -1021,20 +1021,42 @@ def synthesize_partitioned(
     )
     top_level_cells = len(top_module_data.get("cells", {}))
     unique_cells = sum(int(item.get("cell_count", 0)) for item in results.values())
-    clip_record = next(
-        record for record in manifest["partitions"]
-        if record["kind"] == "input_clip"
-    )
-    clip_cells = int(results[clip_record["module"]].get("cell_count", 0))
-    # Every neuron/activation group is instantiated once in the structural top;
-    # the input clip module is instantiated once per input feature. Since each
-    # worker's mapped group is flattened independently, this gives the exact
-    # instance-expanded generic cell count without flattening the entire design.
-    expanded_cells = clip_cells * int(manifest["input_features"]) + sum(
-        int(results[record["module"]].get("cell_count", 0))
-        for record in manifest["partitions"]
-        if record["kind"] != "input_clip"
-    )
+
+    # Count primitive cells by recursively expanding module instances in the
+    # exported JSON. This handles any hierarchy retained inside mapped
+    # partitions and exactly matches Yosys' whole-design flatten/stat result,
+    # without asking Yosys to flatten the full MNIST-sized top-level design.
+    normalized_modules = {
+        name.lstrip("\\\\"): data
+        for name, data in netlist_payload.get("modules", {}).items()
+    }
+
+    def count_expanded_cells(module_name: str, ancestry: tuple[str, ...] = ()) -> int:
+        if module_name in ancestry:
+            raise RuntimeError(
+                "Recursive module hierarchy detected while counting cells: "
+                + " -> ".join((*ancestry, module_name))
+            )
+        module_data = normalized_modules.get(module_name)
+        if module_data is None:
+            raise RuntimeError(
+                f"Netlist references missing module {module_name!r}."
+            )
+        attributes = module_data.get("attributes", {})
+        if attributes.get("blackbox") in ("1", "00000000000000000000000000000001"):
+            return 1
+        total = 0
+        for cell in module_data.get("cells", {}).values():
+            cell_type = str(cell.get("type", "")).lstrip("\\\\")
+            if cell_type in normalized_modules:
+                total += count_expanded_cells(
+                    cell_type, (*ancestry, module_name)
+                )
+            else:
+                total += 1
+        return total
+
+    expanded_cells = count_expanded_cells(top)
     report = {
         "schema": "n2s.parallel-synthesis-report/v2",
         "status": "complete",
@@ -1059,7 +1081,7 @@ def synthesize_partitioned(
         "unique_partition_cell_count": unique_cells,
         "flattened_generic_cell_count": expanded_cells,
         "top_level_hierarchical_cell_count": top_level_cells,
-        "cell_count_method": "sum of independently flattened partition cell counts multiplied by top-level instance multiplicity",
+        "cell_count_method": "recursive instance expansion of exported Yosys JSON module hierarchy",
         "partition_wall_seconds": round(partition_wall_seconds, 3),
         "total_wall_time_seconds": round(time.monotonic() - overall_started, 3),
         "sum_partition_elapsed_seconds": round(
