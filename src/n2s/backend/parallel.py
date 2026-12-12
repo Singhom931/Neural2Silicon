@@ -526,9 +526,15 @@ def synthesize_partitioned(
             elapsed = time.monotonic() - started
             average = (sum(durations) / len(durations)) if durations else 0.0
             eta = math.ceil(remaining / worker_count) * average if remaining else 0.0
+            active_modules = ", ".join(
+                record["module"] for record in futures.values()
+            )
+            if len(active_modules) > 120:
+                active_modules = active_modules[:117] + "..."
             print(
-                f"N2S partitions {completed}/{total} | running {len(futures)} | "
-                f"elapsed {elapsed:.0f}s | estimated remaining ~{eta:.0f}s",
+                f"N2S partitions {completed}/{total} | running {len(futures)} "
+                f"[{active_modules}] | elapsed {elapsed:.0f}s | "
+                f"estimated remaining ~{eta:.0f}s",
                 flush=True,
             )
 
