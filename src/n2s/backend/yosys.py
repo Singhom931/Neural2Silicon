@@ -223,8 +223,27 @@ def _run_stage(
             process.wait()
 
 
+def _extract_stats_payload(text: str) -> dict[str, Any]:
+    """Find the JSON object emitted by Yosys stat -json in a mixed log stream."""
+    decoder = json.JSONDecoder()
+    for index, character in enumerate(text):
+        if character != "{":
+            continue
+        try:
+            payload, _ = decoder.raw_decode(text[index:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict) and isinstance(payload.get("modules"), dict):
+            return payload
+    raise RuntimeError("Could not find a Yosys stat -json payload in the synthesis log.")
+
+
 def _read_yosys_stats(path: Path, module_name: str) -> tuple[int, dict[str, int]]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    raw_text = path.read_text(encoding="utf-8", errors="replace")
+    try:
+        payload = json.loads(raw_text)
+    except json.JSONDecodeError:
+        payload = _extract_stats_payload(raw_text)
     modules = payload.get("modules", {})
     module_stats = next(
         (value for name, value in modules.items() if name.lstrip("\\") == module_name),
@@ -365,7 +384,7 @@ def synthesize_verilog(
             "check -assert; "
             f"write_json {q(netlist_json)}; "
             f"write_verilog -noattr {q(netlist_verilog)}; "
-            f"tee -o {q(stats_json)} stat -json -top {module_name}"
+            f"stat -json -top {module_name}"
         ),
     }
 
@@ -430,12 +449,18 @@ def synthesize_verilog(
             f"See {combined_log}."
         )
 
-    if stats_json.is_file():
-        total_cells, cell_counts = _read_yosys_stats(stats_json, module_name)
-    else:
-        raise RuntimeError(
-            f"Yosys did not produce machine-readable cell statistics: {stats_json}"
-        )
+    finalize_log = destination / "yosys_finalize.log"
+    total_cells, cell_counts = _read_yosys_stats(finalize_log, module_name)
+    stats_json.write_text(
+        json.dumps(
+            {"modules": {module_name: {
+                "num_cells": total_cells,
+                "num_cells_by_type": cell_counts,
+            }}},
+            indent=2,
+        ) + "\n",
+        encoding="utf-8",
+    )
     if total_cells <= 0:
         raise RuntimeError("Yosys produced an empty top-level cell netlist.")
 
