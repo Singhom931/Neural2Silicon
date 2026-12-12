@@ -59,7 +59,7 @@ def test_verilog_supports_bias_free_linear_layers():
 
     assert "module n2s_model (" in source
     assert "logic signed [31:0] layer_0_neuron_0_accumulator" in source
-    assert "assign layer_0_neuron_0_accumulator = 32'sd0 +" in source
+    assert "assign layer_0_neuron_0_accumulator = 32'sh00000000 +" in source
 
 
 def test_verilog_relu_and_identity_are_combinational():
