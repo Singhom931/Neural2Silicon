@@ -141,7 +141,9 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
     assert report["top_level_hierarchical_cell_count"] > 0
 
     # Independently flatten this tiny fixture in Yosys and prove that the
-    # instance-expanded count derived from partition stats is exact.
+    # recursive instance-expanded count matches the generic logic-cell count.
+    # -noscopeinfo excludes Yosys hierarchy-debug metadata cells, which are
+    # introduced by flattening and are not part of the exported hardware netlist.
     read_commands = [
         f'read_verilog -sv "{manifest["top_file"].replace(chr(92), "/")}"'
     ]
@@ -151,7 +153,7 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
     )
     flatten_script = "; ".join([
         *read_commands, "hierarchy -check -top n2s_parallel",
-        "flatten", "stat -json -top n2s_parallel",
+        "flatten -noscopeinfo", "stat -json -top n2s_parallel",
     ])
     flattened = subprocess.run(
         ["yosys", "-Q", "-p", flatten_script],
