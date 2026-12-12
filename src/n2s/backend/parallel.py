@@ -554,6 +554,25 @@ def _write_checkpoint(
         os.fsync(stream.fileno())
 
 
+def _tail_log_line(path: Path, limit: int = 8192) -> str:
+    """Return the latest non-empty Yosys log line without reading the whole log."""
+    if not path.is_file():
+        return "starting Yosys"
+    try:
+        with path.open("rb") as stream:
+            stream.seek(0, os.SEEK_END)
+            size = stream.tell()
+            stream.seek(max(0, size - limit))
+            lines = stream.read().decode("utf-8", errors="replace").splitlines()
+        for line in reversed(lines):
+            line = line.strip()
+            if line and not line.startswith("Yosys "):
+                return line[-100:]
+    except OSError:
+        pass
+    return "Yosys running"
+
+
 def _format_eta(seconds: float) -> str:
     if not math.isfinite(seconds) or seconds < 0:
         return "estimating"
@@ -627,10 +646,15 @@ def synthesize_partitioned(
     configuration = {"neurons_per_partition": neurons_per_partition}
     state_path = destination / "partition_state.json"
     journal_path = destination / "partition_journal.jsonl"
-    completed = _load_checkpoint(
-        state_path, journal_path, version=version, top=top,
-        manifest_hash=manifest_hash, configuration=configuration,
+    completed = (
+        _load_checkpoint(
+            state_path, journal_path, version=version, top=top,
+            manifest_hash=manifest_hash, configuration=configuration,
+        )
+        if resume else {}
     )
+    if not resume:
+        journal_path.write_text("", encoding="utf-8")
     state: dict[str, Any] = {
         "schema": "n2s.partition-state/v2",
         "top_module": top,
@@ -667,6 +691,12 @@ def synthesize_partitioned(
     worker_count, available_memory = _auto_worker_count(jobs)
     worker_count = max(1, min(worker_count, max(1, len(pending))))
     memory_gb = round(available_memory / 1024**3, 2) if available_memory is not None else None
+    if jobs and available_memory is not None and jobs * 2 * 1024**3 > available_memory:
+        print(
+            "WARNING: requested worker count exceeds the automatic 2-GiB-per-worker "
+            "memory heuristic. This is not a hard RAM cap; reduce --jobs if Windows pages.",
+            flush=True,
+        )
     print(
         f"N2S synthesis | {len(results)} restored / {len(manifest['partitions'])} total | "
         f"{len(pending)} pending | {worker_count} workers | priority={priority} | "
@@ -755,17 +785,20 @@ def synthesize_partitioned(
             elapsed = time.monotonic() - started
             avg = sum(durations) / len(durations) if durations else 0.0
             eta = (math.ceil(remaining / worker_count) * avg) if avg else float("nan")
-            active = [
-                f"{item['record']['module']} ({time.monotonic()-item['submitted']:.0f}s)"
-                for item in futures.values()
-            ]
+            active = []
+            for item in futures.values():
+                module = item["record"]["module"]
+                age = time.monotonic() - item["submitted"]
+                latest = _tail_log_line(work_dir / f"{module}.log")
+                active.append(f"{module} {age:.0f}s: {latest}")
             percent = 100.0 * completed_now / total if total else 100.0
             filled = int(30 * completed_now / total) if total else 30
             bar = "#" * filled + "-" * (30 - filled)
             status = (
                 f"\r[{bar}] {percent:5.1f}% {completed_now}/{total} | "
                 f"active {len(futures)}/{worker_count} | elapsed {_format_eta(elapsed)} | "
-                f"ETA {_format_eta(eta)} | checkpoint {last_checkpoint}"
+                f"ETA {_format_eta(eta)} | checkpoint {last_checkpoint} | "
+                f"{' ; '.join(active)[:180]}"
             )
             if __import__("sys").stdout.isatty():
                 print(status[:240], end="", flush=True)
