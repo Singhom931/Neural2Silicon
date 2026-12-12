@@ -176,7 +176,7 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
         ["yosys", "-Q", "-p", flatten_script],
         check=True, capture_output=True, text=True,
     )
-    flattened_stats = _extract_stats_payload(flattened.stdout)
+    flattened_stats = _extract_stats_payload(flattened.stdout + flattened.stderr)
     top_stats = next(
         value for name, value in flattened_stats["modules"].items()
         if name.lstrip("\\") == "n2s_parallel"
