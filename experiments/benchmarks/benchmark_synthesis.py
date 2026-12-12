@@ -83,10 +83,10 @@ def main() -> int:
     if not args.skip_monolithic:
         monolithic_dir = destination / "monolithic"
         monolithic_dir.mkdir(parents=True, exist_ok=True)
+        started = time.perf_counter()
         rtl_path = export_verilog(
             fixed, monolithic_dir / "model.sv", module_name=args.module
         )
-        started = time.perf_counter()
         mono_report = synthesize_verilog(
             rtl_path,
             monolithic_dir / "synthesis",
