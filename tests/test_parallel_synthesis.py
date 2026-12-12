@@ -177,7 +177,11 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
         check=True, capture_output=True, text=True,
     )
     flattened_stats = _extract_stats_payload(flattened.stdout)
-    actual_flattened_cells = flattened_stats["modules"]["n2s_parallel"]["num_cells"]
+    top_stats = next(
+        value for name, value in flattened_stats["modules"].items()
+        if name.lstrip("\\") == "n2s_parallel"
+    )
+    actual_flattened_cells = top_stats["num_cells"]
     assert report["flattened_generic_cell_count"] == actual_flattened_cells
 
     assert (tmp_path / "parallel" / "partition_state.json").is_file()
