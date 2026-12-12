@@ -493,6 +493,16 @@ def _inspect_openlane(
     print(f"\nOpenLane inspection report written to: {destination}")
     return 0 if report["run_directory_found"] else 1
 
+def _optimize_aig_gpu(input_aig: str, output_aig: str, executable: str | None, timeout: float | None) -> int:
+    from n2s.backend.gpu import optimize_aig_with_culs
+
+    report = optimize_aig_with_culs(
+        input_aig, output_aig, executable=executable, timeout_seconds=timeout
+    )
+    print(json.dumps(report, indent=2))
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="n2s", description="Neural network to hardware compiler (early development)."
@@ -577,6 +587,14 @@ def main() -> None:
         "--priority", choices=["low", "below-normal", "normal"], default="normal",
         help="priority for each Yosys worker process (default: normal)",
     )
+    gpu_parser = subparsers.add_parser(
+        "optimize-aig-gpu",
+        help="experimentally optimize a Yosys-exported AIG using the optional CULS GPU backend",
+    )
+    gpu_parser.add_argument("input_aig", help="input AIGER file exported from Yosys")
+    gpu_parser.add_argument("--output", required=True, help="optimized output AIGER path")
+    gpu_parser.add_argument("--culs-executable", default=None, help="gpuls executable path (defaults to gpuls on PATH)")
+    gpu_parser.add_argument("--timeout", type=float, default=None, help="optional timeout in seconds")
     openlane_parser = subparsers.add_parser(
         "run-openlane-sky130", help="run OpenLane 2 Classic for a prepared SKY130A design"
     )
@@ -671,6 +689,10 @@ def main() -> None:
                 neurons_per_partition=args.neurons_per_partition,
                 scratch_dir=args.scratch_dir,
             )
+        )
+    if args.command == "optimize-aig-gpu":
+        raise SystemExit(
+            _optimize_aig_gpu(args.input_aig, args.output, args.culs_executable, args.timeout)
         )
     if args.command == "run-openlane-sky130":
         raise SystemExit(
