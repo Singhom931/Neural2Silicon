@@ -49,6 +49,7 @@ def main() -> int:
     parser.add_argument("--module", default="n2s_core")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--neurons-per-partition", type=int, default=0)
+    parser.add_argument("--scratch-dir", type=Path, default=None)
     parser.add_argument("--priority", choices=["low", "below-normal", "normal"], default="normal")
     parser.add_argument("--cpu-cores", type=int, default=0,
                         help="monolithic Yosys CPU affinity limit; 0 means unrestricted")
@@ -116,6 +117,7 @@ def main() -> int:
         resume=False,
         priority=args.priority,
         neurons_per_partition=args.neurons_per_partition,
+        scratch_dir=args.scratch_dir,
     )
     parallel_wall = time.perf_counter() - started
     results["runs"]["parallel"] = {
