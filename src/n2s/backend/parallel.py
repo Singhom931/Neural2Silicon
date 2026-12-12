@@ -440,6 +440,11 @@ def _read_tail(path: Path, limit: int = 8192) -> str:
         stream.seek(max(0, size - limit))
         return stream.read().decode("utf-8", errors="replace")
 
+def _fit_progress_line(status: str, width: int) -> str:
+    """Keep an interactive progress update on one physical terminal line."""
+    usable_width = max(1, int(width) - 1)
+    return status[:usable_width].ljust(usable_width)
+
 
 def _run_partition(
     executable: str, record: dict[str, str], source_dir: Path, work_dir: Path,
@@ -989,7 +994,8 @@ def synthesize_partitioned(
                 f"{' ; '.join(active)[:180]}"
             )
             if __import__("sys").stdout.isatty():
-                print(status[:240], end="", flush=True)
+                terminal_width = shutil.get_terminal_size(fallback=(120, 24)).columns
+                print(_fit_progress_line(status, terminal_width), end="\\r", flush=True)
             elif time.monotonic() - last_status >= 15 or done:
                 print(status.lstrip(), flush=True)
                 last_status = time.monotonic()
