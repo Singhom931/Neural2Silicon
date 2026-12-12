@@ -365,8 +365,22 @@ def _sha256(path: Path) -> str:
 
 def _atomic_json(path: Path, value: dict[str, Any]) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+    with temporary.open("w", encoding="utf-8", newline="\n") as stream:
+        json.dump(value, stream, indent=2)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
     os.replace(temporary, path)
+    # Persist the directory entry where the platform supports directory fsync.
+    if os.name != "nt":
+        try:
+            descriptor = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        except OSError:
+            pass
 
 
 def _quote_path(path: Path) -> str:
@@ -381,6 +395,16 @@ def _priority_flags(priority: str) -> int:
         "below-normal": 0x00004000,
         "low": 0x00000040,
     }[priority]
+
+
+def _read_tail(path: Path, limit: int = 8192) -> str:
+    if not path.is_file():
+        return ""
+    with path.open("rb") as stream:
+        stream.seek(0, os.SEEK_END)
+        size = stream.tell()
+        stream.seek(max(0, size - limit))
+        return stream.read().decode("utf-8", errors="replace")
 
 
 def _run_partition(
@@ -411,7 +435,7 @@ def _run_partition(
     )
     elapsed = time.monotonic() - started
     if run.returncode != 0 or not temporary.is_file():
-        tail = log.read_text(encoding="utf-8", errors="replace")[-5000:] if log.exists() else ""
+        tail = _read_tail(log, 5000)
         raise RuntimeError(
             f"Partition {module} failed (exit {run.returncode}). Log: {log}\n{tail}"
         )
@@ -666,12 +690,10 @@ def synthesize_partitioned(
 
     pending: list[dict[str, str]] = []
     results: dict[str, dict[str, Any]] = {}
-    source_hashes: dict[str, str] = {}
     for record in manifest["partitions"]:
         source = rtl_dir / "partitions" / record["source"]
         mapped = work_dir / f"{record['module']}.mapped.v"
         digest = _sha256(source)
-        source_hashes[record["module"]] = digest
         previous = completed.get(record["module"], {})
         if (
             resume and mapped.is_file()
