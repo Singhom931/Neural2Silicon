@@ -199,21 +199,26 @@ def _render_activation(module_name: str, layer: Any) -> str:
 
 
 def generate_partitioned_verilog(
-    model: FixedPointModel, output_dir: str | Path, *, module_name: str = "n2s_model"
+    model: FixedPointModel,
+    output_dir: str | Path,
+    *,
+    module_name: str = "n2s_model",
+    neurons_per_partition: int = 1,
 ) -> dict[str, Any]:
-    """Emit a structural top plus one independently synthesizable module per neuron.
+    """Emit grouped, independently synthesizable neuron cones.
 
-    The partition boundary is a single neuron output. This exposes independent
-    combinational cones to process-level parallelism while preserving the exact
-    fixed-point datapath. The final netlist remains hierarchical.
+    A group is a single Yosys task containing several neuron modules. This
+    reduces process startup and filesystem overhead while retaining parallel
+    work between groups. A value of one preserves the original partitioning.
     """
+    if neurons_per_partition < 1:
+        raise ValueError("neurons_per_partition must be at least one.")
     input_features, output_features = _validate_model(model)
     top = _identifier(module_name)
     destination = Path(output_dir).expanduser().resolve()
     partition_dir = destination / "partitions"
     partition_dir.mkdir(parents=True, exist_ok=True)
-
-    partition_records: list[dict[str, str]] = []
+    records: list[dict[str, str]] = []
 
     clip_name = f"{top}_clip8"
     clip_path = partition_dir / f"{clip_name}.sv"
@@ -224,21 +229,16 @@ def generate_partitioned_verilog(
             "    output logic signed [7:0] out_data",
             ");",
             "    assign out_data = (in_data == -8'sd128) ? -8'sd127 : in_data;",
-            "endmodule",
-            "",
-        ]),
-        encoding="utf-8",
+            "endmodule", "",
+        ]), encoding="utf-8",
     )
-    partition_records.append({
-        "module": clip_name, "kind": "input_clip", "source": clip_path.name,
-    })
+    records.append({"module": clip_name, "kind": "input_clip", "source": clip_path.name})
 
     top_lines = [
         f"module {top} (",
         f"    input  logic signed [{input_features * 8 - 1}:0] in_data,",
         f"    output logic signed [{output_features * 8 - 1}:0] out_data",
-        ");",
-        "",
+        ");", "",
         f"    wire signed [{input_features * 8 - 1}:0] input_bus;",
     ]
     for feature in range(input_features):
@@ -247,69 +247,97 @@ def generate_partitioned_verilog(
             f".in_data($signed(in_data[{feature * 8} +: 8])), "
             f".out_data(input_bus[{feature * 8} +: 8]));"
         )
+
     previous_bus = "input_bus"
     previous_features = input_features
-
     for layer_index, layer in enumerate(model.layers):
+        count = int(layer.weight.shape[0]) if layer.op_type == "Linear" else previous_features
+        current_bus = f"layer_{layer_index}_bus"
+        top_lines.append(f"    wire signed [{count * 8 - 1}:0] {current_bus};")
+
         if layer.op_type == "Linear":
-            count = int(layer.weight.shape[0])
-            current_bus = f"layer_{layer_index}_bus"
-            top_lines.append(f"    wire signed [{count * 8 - 1}:0] {current_bus};")
-            for output_index in range(count):
-                leaf_name = f"{top}_l{layer_index}_n{output_index}"
-                leaf_path = partition_dir / f"{leaf_name}.sv"
-                leaf_path.write_text(
-                    _render_neuron(leaf_name, layer, output_index, previous_features),
-                    encoding="utf-8",
+            for group_index, first in enumerate(range(0, count, neurons_per_partition)):
+                indices = list(range(first, min(count, first + neurons_per_partition)))
+                group_name = f"{top}_l{layer_index}_g{group_index}"
+                group_path = partition_dir / f"{group_name}.sv"
+                source_parts: list[str] = []
+                instances: list[str] = []
+                for local_index, output_index in enumerate(indices):
+                    neuron_name = f"{group_name}_n{output_index}"
+                    source_parts.append(
+                        _render_neuron(neuron_name, layer, output_index, previous_features)
+                    )
+                    instances.append(
+                        f"    {neuron_name} neuron_{output_index} ("
+                        f".in_data(in_data), "
+                        f".out_data(out_data[{local_index * 8} +: 8]));"
+                    )
+                wrapper = [
+                    f"module {group_name} (",
+                    f"    input logic signed [{previous_features * 8 - 1}:0] in_data,",
+                    f"    output logic signed [{len(indices) * 8 - 1}:0] out_data",
+                    ");", *instances, "endmodule", "",
+                ]
+                group_path.write_text(
+                    "\n".join(source_parts + wrapper), encoding="utf-8"
                 )
-                partition_records.append({
-                    "module": leaf_name, "kind": "neuron", "source": leaf_path.name,
+                records.append({
+                    "module": group_name, "kind": "neuron_group", "source": group_path.name,
                 })
                 top_lines.append(
-                    f"    {leaf_name} neuron_{layer_index}_{output_index} ("
+                    f"    {group_name} group_{layer_index}_{group_index} ("
                     f".in_data({previous_bus}), "
-                    f".out_data({current_bus}[{output_index * 8} +: 8]));"
+                    f".out_data({current_bus}[{first * 8} +: {len(indices) * 8}]));"
                 )
-            previous_features = count
         else:
-            count = previous_features
-            current_bus = f"layer_{layer_index}_bus"
-            top_lines.append(f"    wire signed [{count * 8 - 1}:0] {current_bus};")
             activation_name = f"{top}_activation_{layer_index}"
-            activation_path = partition_dir / f"{activation_name}.sv"
-            activation_path.write_text(
-                _render_activation(activation_name, layer), encoding="utf-8"
+            activation_source = "\n".join(_render_activation(activation_name, layer))
+            group_name = f"{top}_activation_group_{layer_index}"
+            group_path = partition_dir / f"{group_name}.sv"
+            instances = [
+                f"    {activation_name} activation_{feature} ("
+                f".in_data($signed(in_data[{feature * 8} +: 8])), "
+                f".out_data(out_data[{feature * 8} +: 8]));"
+                for feature in range(count)
+            ]
+            wrapper = [
+                f"module {group_name} (",
+                f"    input logic signed [{count * 8 - 1}:0] in_data,",
+                f"    output logic signed [{count * 8 - 1}:0] out_data",
+                ");", *instances, "endmodule", "",
+            ]
+            group_path.write_text(
+                activation_source + "\n" + "\n".join(wrapper), encoding="utf-8"
             )
-            partition_records.append({
-                "module": activation_name, "kind": "activation", "source": activation_path.name,
+            records.append({
+                "module": group_name, "kind": "activation_group", "source": group_path.name,
             })
-            for feature in range(count):
-                top_lines.append(
-                    f"    {activation_name} activation_{layer_index}_{feature} ("
-                    f".in_data($signed({previous_bus}[{feature * 8} +: 8])), "
-                    f".out_data({current_bus}[{feature * 8} +: 8]));"
-                )
-        top_lines.append("")
+            top_lines.append(
+                f"    {group_name} activation_group_{layer_index} ("
+                f".in_data({previous_bus}), .out_data({current_bus}));"
+            )
         previous_bus = current_bus
+        previous_features = count
+        top_lines.append("")
 
     top_lines.extend([f"    assign out_data = {previous_bus};", "endmodule", ""])
     top_path = destination / f"{top}.sv"
     top_path.write_text("\n".join(top_lines), encoding="utf-8")
-
     manifest = {
-        "schema": "n2s.partitioned-rtl/v1",
+        "schema": "n2s.partitioned-rtl/v2",
         "top_module": top,
         "top_file": str(top_path),
         "partition_dir": str(partition_dir),
         "input_features": input_features,
         "output_features": output_features,
-        "partition_count": len(partition_records),
-        "partitions": partition_records,
+        "neurons_per_partition": neurons_per_partition,
+        "partition_count": len(records),
+        "partitions": records,
     }
-    manifest_path = destination / "partition_manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    (destination / "partition_manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
     return manifest
-
 
 def _extract_stats_payload(text: str) -> dict[str, Any]:
     """Extract the JSON object emitted by stat -json from Yosys console output."""
@@ -388,7 +416,15 @@ def _run_partition(
             f"Partition {module} failed (exit {run.returncode}). Log: {log}\n{tail}"
         )
     os.replace(temporary, mapped)
-    log_text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+    # Yosys emits stat -json at the end of the log. Read only a bounded tail
+    # rather than materializing potentially huge synthesis logs in Python.
+    log_text = ""
+    if log.exists():
+        with log.open("rb") as stream:
+            stream.seek(0, os.SEEK_END)
+            size = stream.tell()
+            stream.seek(max(0, size - 2 * 1024 * 1024))
+            log_text = stream.read().decode("utf-8", errors="replace")
     stats_payload = _extract_stats_payload(log_text)
     module_stats = next(
         (value for name, value in stats_payload.get("modules", {}).items()
@@ -407,6 +443,130 @@ def _run_partition(
     }
 
 
+
+def _available_memory_bytes() -> int | None:
+    """Best-effort available physical memory query without a hard dependency."""
+    try:
+        import psutil  # type: ignore
+        return int(psutil.virtual_memory().available)
+    except ImportError:
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+            status = MEMORYSTATUSEX()
+            status.dwLength = ctypes.sizeof(status)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return int(status.ullAvailPhys)
+        except Exception:
+            return None
+    try:
+        return int(os.sysconf("SC_AVPHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"))
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def _auto_worker_count(requested: int) -> tuple[int, int | None]:
+    cpu_count = os.cpu_count() or 1
+    available = _available_memory_bytes()
+    if requested:
+        return requested, available
+    # Conservative 2 GiB-per-worker heuristic. This is a scheduling heuristic,
+    # not a hard RAM limit; explicit --jobs overrides it.
+    memory_workers = max(1, available // (2 * 1024**3)) if available is not None else 4
+    return max(1, min(8, max(1, cpu_count - 1), int(memory_workers))), available
+
+
+def _poll_control_key() -> str | None:
+    """Read one non-blocking console key; C requests checkpoint, Q requests pause."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            if msvcrt.kbhit():
+                return msvcrt.getwch().lower()
+        else:
+            import select
+            ready, _, _ = select.select([__import__("sys").stdin], [], [], 0)
+            if ready:
+                return __import__("sys").stdin.read(1).lower()
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _append_journal(path: Path, record: dict[str, Any]) -> None:
+    """Append one tiny completion record; do not rewrite the full checkpoint."""
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record, separators=(",", ":")) + "\n")
+        stream.flush()
+
+
+def _load_checkpoint(
+    state_path: Path, journal_path: Path, *, version: str, top: str,
+    manifest_hash: str, configuration: dict[str, Any],
+) -> dict[str, Any]:
+    completed: dict[str, Any] = {}
+    if state_path.is_file():
+        try:
+            candidate = json.loads(state_path.read_text(encoding="utf-8"))
+            if (
+                candidate.get("schema") == "n2s.partition-state/v2"
+                and candidate.get("yosys_version") == version
+                and candidate.get("top_module") == top
+                and candidate.get("manifest_sha256") == manifest_hash
+                and candidate.get("configuration") == configuration
+            ):
+                completed.update(candidate.get("completed", {}))
+        except (OSError, json.JSONDecodeError):
+            pass
+    # A torn final journal line is ignored; all earlier completion records survive.
+    if journal_path.is_file():
+        with journal_path.open("r", encoding="utf-8", errors="replace") as stream:
+            for line in stream:
+                try:
+                    entry = json.loads(line)
+                    if entry.get("type") == "completed":
+                        completed[entry["module"]] = entry["checkpoint"]
+                except (json.JSONDecodeError, KeyError, TypeError):
+                    continue
+    return completed
+
+
+def _write_checkpoint(
+    state_path: Path, journal_path: Path, state: dict[str, Any],
+) -> None:
+    """Compact the append-only journal into one atomic, resumable snapshot."""
+    state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+    _atomic_json(state_path, state)
+    # Snapshot is durable before journal truncation; a crash between these
+    # operations merely replays duplicate records, which are harmless.
+    with journal_path.open("w", encoding="utf-8") as stream:
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _format_eta(seconds: float) -> str:
+    if not math.isfinite(seconds) or seconds < 0:
+        return "estimating"
+    seconds = int(seconds)
+    hours, remainder = divmod(seconds, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m"
+    if minutes:
+        return f"{minutes}m {secs:02d}s"
+    return f"{secs}s"
+
+
 def synthesize_partitioned(
     model: FixedPointModel,
     output_dir: str | Path,
@@ -415,10 +575,19 @@ def synthesize_partitioned(
     jobs: int = 0,
     resume: bool = True,
     priority: str = "normal",
+    neurons_per_partition: int = 0,
 ) -> dict[str, Any]:
-    """Synthesize independent neuron partitions concurrently with resumable outputs."""
+    """Resource-aware parallel synthesis with explicit, resumable checkpoints.
+
+    Interactive controls: C writes a durable checkpoint; Q stops scheduling
+    after active jobs finish and checkpoints; Ctrl+C follows the same safe pause.
+    Completed partitions are recorded in a small append-only journal so crash
+    recovery does not require repeatedly rewriting large state files.
+    """
     if jobs < 0:
         raise ValueError("jobs must be zero (automatic) or a positive integer.")
+    if neurons_per_partition < 0:
+        raise ValueError("neurons_per_partition cannot be negative.")
     if priority not in {"normal", "below-normal", "low"}:
         raise ValueError("priority must be normal, below-normal, or low.")
     overall_started = time.monotonic()
@@ -428,8 +597,24 @@ def synthesize_partitioned(
 
     destination = Path(output_dir).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
+    worker_hint, available_memory = _auto_worker_count(jobs)
+    if neurons_per_partition == 0:
+        # Aim for roughly four waves of work per worker while avoiding tiny
+        # partitions on small layers. This is an adaptive heuristic, not a
+        # claim that one grouping is optimal for every Yosys/CPU combination.
+        widths = [
+            int(layer.weight.shape[0]) for layer in model.layers
+            if layer.op_type == "Linear"
+        ]
+        target_groups = max(1, worker_hint * 4)
+        neurons_per_partition = max(
+            1, max((math.ceil(width / target_groups) for width in widths), default=1)
+        )
     rtl_dir = destination / "partitioned_rtl"
-    manifest = generate_partitioned_verilog(model, rtl_dir, module_name=module_name)
+    manifest = generate_partitioned_verilog(
+        model, rtl_dir, module_name=module_name,
+        neurons_per_partition=neurons_per_partition,
+    )
     top = manifest["top_module"]
     work_dir = destination / "partition_jobs"
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -437,35 +622,33 @@ def synthesize_partitioned(
     if version_run.returncode:
         raise RuntimeError("Could not determine Yosys version.")
     version = (version_run.stdout or version_run.stderr).strip()
-
+    manifest_path = rtl_dir / "partition_manifest.json"
+    manifest_hash = _sha256(manifest_path)
+    configuration = {"neurons_per_partition": neurons_per_partition}
     state_path = destination / "partition_state.json"
-    old_state: dict[str, Any] = {}
-    if resume and state_path.is_file():
-        try:
-            candidate = json.loads(state_path.read_text(encoding="utf-8"))
-            if (
-                candidate.get("schema") == "n2s.partition-state/v1"
-                and candidate.get("yosys_version") == version
-                and candidate.get("top_module") == top
-            ):
-                old_state = candidate
-        except (OSError, json.JSONDecodeError):
-            old_state = {}
+    journal_path = destination / "partition_journal.jsonl"
+    completed = _load_checkpoint(
+        state_path, journal_path, version=version, top=top,
+        manifest_hash=manifest_hash, configuration=configuration,
+    )
     state: dict[str, Any] = {
-        "schema": "n2s.partition-state/v1",
+        "schema": "n2s.partition-state/v2",
         "top_module": top,
         "yosys_version": version,
-        "completed": dict(old_state.get("completed", {})),
-        "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "manifest_sha256": manifest_hash,
+        "configuration": configuration,
+        "completed": completed,
     }
 
     pending: list[dict[str, str]] = []
     results: dict[str, dict[str, Any]] = {}
+    source_hashes: dict[str, str] = {}
     for record in manifest["partitions"]:
         source = rtl_dir / "partitions" / record["source"]
         mapped = work_dir / f"{record['module']}.mapped.v"
-        previous = state["completed"].get(record["module"], {})
         digest = _sha256(source)
+        source_hashes[record["module"]] = digest
+        previous = completed.get(record["module"], {})
         if (
             resume and mapped.is_file()
             and previous.get("source_sha256") == digest
@@ -476,70 +659,172 @@ def synthesize_partitioned(
         else:
             pending.append(record)
 
-    restored_partitions = len(results)
-    # Larger source partitions generally have wider fan-in and take longer;
-    # schedule them first to reduce the long-tail idle time at the end.
+    restored = len(results)
     pending.sort(
         key=lambda record: (rtl_dir / "partitions" / record["source"]).stat().st_size,
         reverse=True,
     )
-    worker_count = jobs or max(1, min(4, (os.cpu_count() or 2) - 1))
+    worker_count, available_memory = _auto_worker_count(jobs)
     worker_count = max(1, min(worker_count, max(1, len(pending))))
+    memory_gb = round(available_memory / 1024**3, 2) if available_memory is not None else None
     print(
-        f"N2S parallel synthesis: {len(results)}/{len(manifest['partitions'])} "
-        f"partitions restored; {len(pending)} pending; {worker_count} workers.",
+        f"N2S synthesis | {len(results)} restored / {len(manifest['partitions'])} total | "
+        f"{len(pending)} pending | {worker_count} workers | priority={priority} | "
+        f"available RAM={memory_gb if memory_gb is not None else 'unknown'} GiB | "
+        f"group size={neurons_per_partition}",
         flush=True,
     )
+    if __import__("sys").stdin.isatty():
+        print("Controls: C = write checkpoint now | Q = finish active jobs, checkpoint and pause | Ctrl+C = safe pause",
+              flush=True)
 
     started = time.monotonic()
-    durations: list[float] = [
+    durations = [
         float(item.get("elapsed_seconds", 0))
         for item in results.values() if item.get("elapsed_seconds")
     ]
-    futures: dict[concurrent.futures.Future[dict[str, Any]], dict[str, str]] = {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=worker_count) as pool:
-        for record in pending:
-            future = pool.submit(
-                _run_partition, executable, record,
-                rtl_dir / "partitions", work_dir, priority,
-            )
-            futures[future] = record
+    futures: dict[concurrent.futures.Future[dict[str, Any]], dict[str, Any]] = {}
+    next_index = 0
+    stop_requested = False
+    stop_reason = ""
+    error: BaseException | None = None
+    last_status = 0.0
+    last_checkpoint = "not written this session"
+    total = len(manifest["partitions"])
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=worker_count)
+    try:
+        while next_index < len(pending) or futures:
+            while not stop_requested and next_index < len(pending) and len(futures) < worker_count:
+                record = pending[next_index]
+                next_index += 1
+                future = pool.submit(
+                    _run_partition, executable, record,
+                    rtl_dir / "partitions", work_dir, priority,
+                )
+                futures[future] = {
+                    "record": record, "submitted": time.monotonic(),
+                }
 
-        while futures:
-            done, _ = concurrent.futures.wait(
-                futures, timeout=15, return_when=concurrent.futures.FIRST_COMPLETED
-            )
+            try:
+                done, _ = concurrent.futures.wait(
+                    futures, timeout=0.5,
+                    return_when=concurrent.futures.FIRST_COMPLETED,
+                )
+            except KeyboardInterrupt:
+                stop_requested = True
+                stop_reason = "keyboard interrupt"
+                done = set()
+
+            key = _poll_control_key() if __import__("sys").stdin.isatty() else None
+            if key == "c":
+                _write_checkpoint(state_path, journal_path, state)
+                last_checkpoint = time.strftime("%H:%M:%S")
+                print(f"\nCheckpoint saved at {last_checkpoint}: {len(state['completed'])} completed partitions.", flush=True)
+            elif key == "q":
+                stop_requested = True
+                stop_reason = "user requested pause"
+
             for future in done:
-                record = futures.pop(future)
-                result = future.result()
+                info = futures.pop(future)
+                record = info["record"]
+                try:
+                    result = future.result()
+                except BaseException as exc:
+                    error = exc
+                    stop_requested = True
+                    stop_reason = "worker failure"
+                    continue
                 results[result["module"]] = result
                 durations.append(float(result["elapsed_seconds"]))
-                state["completed"][result["module"]] = {
+                checkpoint = {
                     "source_sha256": result["source_sha256"],
                     "mapped_sha256": result["mapped_sha256"],
                     "yosys_version": version,
                     "result": result,
                 }
-                state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-                _atomic_json(state_path, state)
+                state["completed"][result["module"]] = checkpoint
+                _append_journal(journal_path, {
+                    "type": "completed", "module": result["module"],
+                    "checkpoint": checkpoint,
+                })
 
-            completed = len(results)
-            total = len(manifest["partitions"])
-            remaining = total - completed
+            # Drain already-running jobs after Q/Ctrl+C or an error. Never start
+            # another job until the user resumes in a fresh process.
+            completed_now = len(results)
+            remaining = total - completed_now
             elapsed = time.monotonic() - started
-            average = (sum(durations) / len(durations)) if durations else 0.0
-            eta = math.ceil(remaining / worker_count) * average if remaining else 0.0
-            active_modules = ", ".join(
-                record["module"] for record in futures.values()
+            avg = sum(durations) / len(durations) if durations else 0.0
+            eta = (math.ceil(remaining / worker_count) * avg) if avg else float("nan")
+            active = [
+                f"{item['record']['module']} ({time.monotonic()-item['submitted']:.0f}s)"
+                for item in futures.values()
+            ]
+            percent = 100.0 * completed_now / total if total else 100.0
+            filled = int(30 * completed_now / total) if total else 30
+            bar = "#" * filled + "-" * (30 - filled)
+            status = (
+                f"\r[{bar}] {percent:5.1f}% {completed_now}/{total} | "
+                f"active {len(futures)}/{worker_count} | elapsed {_format_eta(elapsed)} | "
+                f"ETA {_format_eta(eta)} | checkpoint {last_checkpoint}"
             )
-            if len(active_modules) > 120:
-                active_modules = active_modules[:117] + "..."
-            print(
-                f"N2S partitions {completed}/{total} | running {len(futures)} "
-                f"[{active_modules}] | elapsed {elapsed:.0f}s | "
-                f"estimated remaining ~{eta:.0f}s",
-                flush=True,
-            )
+            if __import__("sys").stdout.isatty():
+                print(status[:240], end="", flush=True)
+            elif time.monotonic() - last_status >= 15 or done:
+                print(status.lstrip(), flush=True)
+                last_status = time.monotonic()
+
+            if stop_requested and not futures:
+                break
+
+        pool.shutdown(wait=True, cancel_futures=True)
+    except KeyboardInterrupt:
+        stop_requested = True
+        stop_reason = "keyboard interrupt"
+        pool.shutdown(wait=True, cancel_futures=True)
+    finally:
+        if futures:
+            # Any submitted work is allowed to reach a safe partition boundary.
+            for future, info in list(futures.items()):
+                try:
+                    result = future.result()
+                except BaseException as exc:
+                    error = error or exc
+                    continue
+                checkpoint = {
+                    "source_sha256": result["source_sha256"],
+                    "mapped_sha256": result["mapped_sha256"],
+                    "yosys_version": version,
+                    "result": result,
+                }
+                state["completed"][result["module"]] = checkpoint
+                results[result["module"]] = result
+                _append_journal(journal_path, {
+                    "type": "completed", "module": result["module"],
+                    "checkpoint": checkpoint,
+                })
+            pool.shutdown(wait=True, cancel_futures=True)
+
+    _write_checkpoint(state_path, journal_path, state)
+    if error is not None:
+        raise RuntimeError(f"Partitioned synthesis paused after a worker failure: {error}") from error
+    if stop_requested and len(results) < total:
+        report = {
+            "schema": "n2s.parallel-synthesis-report/v2",
+            "status": "paused",
+            "pause_reason": stop_reason,
+            "completed_partitions": len(results),
+            "partition_count": total,
+            "restored_partitions": restored,
+            "parallel_workers": worker_count,
+            "priority": priority,
+            "checkpoint_state": str(state_path),
+            "checkpoint_journal": str(journal_path),
+            "resume_command": "Rerun the same n2s synthesize-partitioned command with --resume.",
+            "elapsed_seconds": round(time.monotonic() - overall_started, 3),
+        }
+        _atomic_json(destination / "synthesis_report.json", report)
+        print(f"\nPaused safely. {len(results)}/{total} partitions are resumable.", flush=True)
+        return report
 
     partition_wall_seconds = time.monotonic() - started
     top_file = Path(manifest["top_file"])
@@ -549,13 +834,11 @@ def synthesize_partitioned(
     ]
     netlist_json = destination / "synthesized_netlist.json"
     netlist_verilog = destination / "synthesized_netlist.v"
-    stats_json = destination / "yosys_stats.json"
     final_log = destination / "yosys_finalize.log"
-    read_commands = [f"read_verilog -sv {_quote_path(top_file)}"]
-    read_commands.extend(f"read_verilog -sv {_quote_path(path)}" for path in mapped_files)
     script_path = destination / "yosys_finalize.ys"
     script_lines = [
-        *read_commands,
+        f"read_verilog -sv {_quote_path(top_file)}",
+        *[f"read_verilog -sv {_quote_path(path)}" for path in mapped_files],
         f"hierarchy -check -top {top}",
         "check -assert",
         f"write_json {_quote_path(netlist_json)}",
@@ -565,41 +848,46 @@ def synthesize_partitioned(
     ]
     script_path.write_text("\n".join(script_lines) + "\n", encoding="utf-8")
     final_started = time.monotonic()
+    print("Final assembly: importing mapped partitions, checking hierarchy, exporting netlists and flattened statistics.", flush=True)
     final_run = subprocess.run(
         [executable, "-Q", "-l", str(final_log), "-s", str(script_path)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.STDOUT,
-        check=False,
+        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, check=False,
         creationflags=_priority_flags(priority),
     )
     final_seconds = time.monotonic() - final_started
     if final_run.returncode or not netlist_json.is_file() or not netlist_verilog.is_file():
         tail = final_log.read_text(encoding="utf-8", errors="replace")[-8000:] if final_log.exists() else ""
         raise RuntimeError(f"Final hierarchical netlist assembly failed.\n{tail}")
-    final_log_text = final_log.read_text(encoding="utf-8", errors="replace") if final_log.exists() else ""
-    stats_json.write_text(
-        json.dumps(_extract_stats_payload(final_log_text), indent=2) + "\n",
-        encoding="utf-8",
-    )
-
-    unique_partition_cells = sum(int(item.get("cell_count", 0)) for item in results.values())
+    with final_log.open("rb") as stream:
+        stream.seek(0, os.SEEK_END)
+        size = stream.tell()
+        stream.seek(max(0, size - 2 * 1024 * 1024))
+        final_log_text = stream.read().decode("utf-8", errors="replace")
+    stats_payload = _extract_stats_payload(final_log_text)
+    stats_path = destination / "yosys_stats.json"
+    stats_path.write_text(json.dumps(stats_payload, indent=2) + "\n", encoding="utf-8")
+    unique_cells = sum(int(item.get("cell_count", 0)) for item in results.values())
     report = {
-        "schema": "n2s.parallel-synthesis-report/v1",
+        "schema": "n2s.parallel-synthesis-report/v2",
+        "status": "complete",
         "tool": "Yosys",
         "tool_version": version,
         "top_module": top,
-        "architecture": "independent_per_neuron_leaf_modules",
+        "architecture": "adaptive_grouped_neuron_partitions",
         "technology_mapped": False,
         "standard_cell_library": None,
         "physical_layout_generated": False,
         "parallel_workers": worker_count,
-        "partition_count": len(manifest["partitions"]),
+        "priority": priority,
+        "available_memory_bytes_at_start": available_memory,
+        "neurons_per_partition": neurons_per_partition,
+        "partition_count": total,
         "completed_partitions": len(results),
-        "restored_partitions": restored_partitions,
+        "restored_partitions": restored,
         "partition_results": results,
-        "unique_partition_cell_count": unique_partition_cells,
+        "unique_partition_cell_count": unique_cells,
         "flattened_generic_cell_count": int(
-            _extract_stats_payload(final_log_text)["modules"].get(top, {}).get("num_cells", 0)
+            stats_payload["modules"].get(top, {}).get("num_cells", 0)
         ),
         "partition_wall_seconds": round(partition_wall_seconds, 3),
         "total_wall_time_seconds": round(time.monotonic() - overall_started, 3),
@@ -609,23 +897,16 @@ def synthesize_partitioned(
         "final_assembly_seconds": round(final_seconds, 3),
         "netlist_json": str(netlist_json),
         "netlist_verilog": str(netlist_verilog),
-        "partition_manifest": str(rtl_dir / "partition_manifest.json"),
+        "partition_manifest": str(manifest_path),
         "checkpoint_state": str(state_path),
+        "checkpoint_journal": str(journal_path),
         "hierarchical_netlist": True,
         "limitations": [
-            "Independent partitions are synthesized concurrently; this is process-level parallelism, not multithreaded ABC.",
-            "Cross-neuron logic sharing is restricted by partition boundaries and may increase area.",
-            "The reported partition cell count sums unique module templates; it is not an instance-expanded total.",
-            "No foundry-specific standard-cell library or physical layout is used.",
+            "Memory-aware worker selection uses a conservative available-RAM heuristic, not a hard memory cap.",
+            "Explicit --jobs overrides automatic worker selection and can exceed safe memory concurrency.",
+            "Partition boundaries can limit cross-neuron sharing and may increase generic cell count.",
+            "Generic synthesis is not technology mapping or physical layout.",
         ],
     }
-    report_path = destination / "synthesis_report.json"
-    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    state["final_assembly"] = {
-        "netlist_json": str(netlist_json),
-        "netlist_verilog": str(netlist_verilog),
-        "elapsed_seconds": round(final_seconds, 3),
-    }
-    state["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-    _atomic_json(state_path, state)
+    _atomic_json(destination / "synthesis_report.json", report)
     return report
