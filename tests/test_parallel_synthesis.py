@@ -10,6 +10,7 @@ torch = pytest.importorskip("torch")
 from torch import nn
 
 from n2s.backend.parallel import (
+    _extract_stats_payload,
     _load_checkpoint,
     _write_checkpoint,
     generate_partitioned_verilog,
@@ -157,6 +158,28 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
     )
     assert report["flattened_generic_cell_count"] == expected_expanded_cells
     assert report["top_level_hierarchical_cell_count"] > 0
+
+    # Independently flatten this tiny fixture in Yosys and prove that the
+    # instance-expanded count derived from partition stats is exact.
+    read_commands = [
+        f'read_verilog -sv "{manifest["top_file"].replace(chr(92), "/")}"'
+    ]
+    read_commands.extend(
+        f'read_verilog -sv "{report["partition_results"][item["module"]]["mapped_file"].replace(chr(92), "/")}"'
+        for item in manifest["partitions"]
+    )
+    flatten_script = "; ".join([
+        *read_commands, "hierarchy -check -top n2s_parallel",
+        "flatten", "stat -json -top n2s_parallel",
+    ])
+    flattened = subprocess.run(
+        ["yosys", "-Q", "-p", flatten_script],
+        check=True, capture_output=True, text=True,
+    )
+    flattened_stats = _extract_stats_payload(flattened.stdout)
+    actual_flattened_cells = flattened_stats["modules"]["n2s_parallel"]["num_cells"]
+    assert report["flattened_generic_cell_count"] == actual_flattened_cells
+
     assert (tmp_path / "parallel" / "partition_state.json").is_file()
     assert (tmp_path / "parallel" / "synthesized_netlist.v").is_file()
 
