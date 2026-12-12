@@ -166,7 +166,8 @@ those groups concurrently in separate Yosys processes:
 Use `--jobs 0` (the default) for automatic worker selection based on CPU count and available
 physical memory (a conservative 2 GiB-per-worker heuristic, capped at eight); a positive value
 overrides the heuristic. `--neurons-per-partition 0` (the default) adaptively groups neurons to
-create several waves of work per worker; set a positive value to force a group size. Each group
+create several waves of work per worker while bounding estimated multiply-accumulate terms
+per group using layer fan-in; set a positive value to force a group size. Each group
 is synthesized in one Yosys process, reducing process startup and file-count overhead while
 keeping independent groups parallel.
 
