@@ -421,6 +421,7 @@ def _run_partition(
     script = (
         f"read_verilog -sv {_quote_path(source)}; "
         f"synth -top {module}; "
+        "flatten; opt_clean; "
         "check -assert; "
         f"write_verilog -noattr {_quote_path(temporary)}; "
         f"stat -json -top {module}"
@@ -958,7 +959,6 @@ def synthesize_partitioned(
         "check -assert",
         f"write_json {_quote_path(netlist_json)}",
         f"write_verilog -noattr {_quote_path(netlist_verilog)}",
-        "flatten",
         f"stat -json -top {top}",
     ]
     script_path.write_text("\n".join(script_lines) + "\n", encoding="utf-8")
@@ -982,6 +982,20 @@ def synthesize_partitioned(
     stats_path = destination / "yosys_stats.json"
     stats_path.write_text(json.dumps(stats_payload, indent=2) + "\n", encoding="utf-8")
     unique_cells = sum(int(item.get("cell_count", 0)) for item in results.values())
+    clip_record = next(
+        record for record in manifest["partitions"]
+        if record["kind"] == "input_clip"
+    )
+    clip_cells = int(results[clip_record["module"]].get("cell_count", 0))
+    # Every neuron/activation group is instantiated once in the structural top;
+    # the input clip module is instantiated once per input feature. Since each
+    # worker's mapped group is flattened independently, this gives the exact
+    # instance-expanded generic cell count without flattening the entire design.
+    expanded_cells = clip_cells * int(manifest["input_features"]) + sum(
+        int(results[record["module"]].get("cell_count", 0))
+        for record in manifest["partitions"]
+        if record["kind"] != "input_clip"
+    )
     report = {
         "schema": "n2s.parallel-synthesis-report/v2",
         "status": "complete",
@@ -1003,9 +1017,11 @@ def synthesize_partitioned(
         "restored_partitions": restored,
         "partition_results": results,
         "unique_partition_cell_count": unique_cells,
-        "flattened_generic_cell_count": int(
+        "flattened_generic_cell_count": expanded_cells,
+        "top_level_hierarchical_cell_count": int(
             stats_payload["modules"].get(top, {}).get("num_cells", 0)
         ),
+        "cell_count_method": "sum of independently flattened partition cell counts multiplied by top-level instance multiplicity",
         "partition_wall_seconds": round(partition_wall_seconds, 3),
         "total_wall_time_seconds": round(time.monotonic() - overall_started, 3),
         "sum_partition_elapsed_seconds": round(
@@ -1023,6 +1039,7 @@ def synthesize_partitioned(
             "Explicit --jobs sets the concurrency ceiling; runtime memory sampling can temporarily throttle it.",
             "Available-RAM sampling is heuristic and cannot guarantee that an individual Yosys task fits in memory.",
             "Partition boundaries can limit cross-neuron sharing and may increase generic cell count.",
+            "The instance-expanded generic cell count is derived from independently flattened partition counts; the whole top-level design is kept hierarchical to avoid an expensive global flatten.",
             "Generic synthesis is not technology mapping or physical layout.",
         ],
     }
