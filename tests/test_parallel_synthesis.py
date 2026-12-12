@@ -11,6 +11,7 @@ from torch import nn
 
 from n2s.backend.parallel import (
     _extract_stats_payload,
+    _fit_progress_line,
     _load_checkpoint,
     _requant_function,
     _write_checkpoint,
@@ -286,3 +287,19 @@ def test_checkpoint_journal_recovers_completed_work_and_ignores_torn_tail(tmp_pa
         manifest_hash="manifest", configuration={"neurons_per_partition": 2},
     )
     assert again == restored
+
+
+
+@pytest.mark.parametrize(
+    ("status", "width", "expected_length"),
+    [
+        ("progress " + "x" * 300, 80, 79),
+        ("short", 120, 119),
+        ("long", 1, 1),
+    ],
+)
+def test_progress_line_fits_terminal_width(status, width, expected_length):
+    rendered = _fit_progress_line(status, width)
+    assert len(rendered) == expected_length
+    assert "\\n" not in rendered
+    assert "\\r" not in rendered
