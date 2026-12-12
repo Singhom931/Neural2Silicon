@@ -14,9 +14,9 @@ from n2s.fixedpoint import compile_fixed_point
 from n2s.frontend.pytorch import from_pytorch
 
 
-def _fixed_model():
+def _fixed_model(bias=True):
     torch.manual_seed(113)
-    model = nn.Sequential(nn.Linear(4, 5), nn.ReLU(), nn.Linear(5, 2)).eval()
+    model = nn.Sequential(nn.Linear(4, 5, bias=bias), nn.ReLU(), nn.Linear(5, 2, bias=bias)).eval()
     graph = from_pytorch(model, torch.randn(1, 4))
     return compile_fixed_point(graph, torch.randn(96, 4))
 
@@ -29,8 +29,9 @@ def _pack(values):
     shutil.which("iverilog") is None or shutil.which("vvp") is None,
     reason="Icarus Verilog is required for partitioned RTL simulation",
 )
-def test_partitioned_rtl_matches_fixedpoint_reference(tmp_path):
-    fixed = _fixed_model()
+@pytest.mark.parametrize("bias", [True, False])
+def test_partitioned_rtl_matches_fixedpoint_reference(tmp_path, bias):
+    fixed = _fixed_model(bias=bias)
     manifest = generate_partitioned_verilog(
         fixed, tmp_path / "rtl", module_name="n2s_parallel"
     )
