@@ -48,6 +48,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=Path("output/synthesis-benchmark"))
     parser.add_argument("--module", default="n2s_core")
     parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--neurons-per-partition", type=int, default=0)
     parser.add_argument("--priority", choices=["low", "below-normal", "normal"], default="normal")
     parser.add_argument("--cpu-cores", type=int, default=0,
                         help="monolithic Yosys CPU affinity limit; 0 means unrestricted")
@@ -57,6 +58,8 @@ def main() -> int:
 
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
+    if args.neurons_per_partition < 0:
+        parser.error("--neurons-per-partition cannot be negative")
     if args.cpu_cores < 0:
         parser.error("--cpu-cores cannot be negative")
 
@@ -112,6 +115,7 @@ def main() -> int:
         jobs=args.jobs,
         resume=False,
         priority=args.priority,
+        neurons_per_partition=args.neurons_per_partition,
     )
     parallel_wall = time.perf_counter() - started
     results["runs"]["parallel"] = {
