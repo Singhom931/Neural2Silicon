@@ -19,6 +19,7 @@ from typing import Any
 
 from n2s.backend.verilog import (
     _constant_product_expression,
+    _csd_terms,
     _identifier,
     _literal,
     _unsigned_literal,
@@ -27,22 +28,48 @@ from n2s.backend.verilog import (
 from n2s.fixedpoint import FixedPointModel
 
 
-def _requant_function() -> list[str]:
-    return [
+def _requant_function(multiplier: int, exponent: int) -> list[str]:
+    """Generate a constant-specialized Q31 requantizer using CSD shift/add logic."""
+    terms: list[str] = []
+    for sign, shift in _csd_terms(int(multiplier)):
+        term = "extended_accumulator" if shift == 0 else f"(extended_accumulator <<< {shift})"
+        terms.append(term if sign > 0 else f"-({term})")
+
+    declarations: list[str] = []
+    assignments: list[str] = []
+    current = list(terms)
+    level = 0
+    while len(current) > 1:
+        next_level: list[str] = []
+        for pair_index in range(0, len(current), 2):
+            if pair_index + 1 == len(current):
+                next_level.append(current[pair_index])
+                continue
+            wire_name = f"requant_sum_l{level}_{pair_index // 2}"
+            declarations.append(f"        logic signed [63:0] {wire_name};")
+            assignments.append(
+                f"            {wire_name} = {current[pair_index]} + {current[pair_index + 1]};"
+            )
+            next_level.append(wire_name)
+        current = next_level
+        level += 1
+
+    lines = [
         "    function automatic logic signed [7:0] n2s_requantize_q31 (",
-        "        input logic signed [31:0] accumulator,",
-        "        input logic [31:0] multiplier,",
-        "        input integer exponent",
+        "        input logic signed [31:0] accumulator",
         "    );",
+        "        logic signed [63:0] extended_accumulator;",
         "        logic signed [63:0] product;",
         "        logic [63:0] magnitude, quotient, remainder_value, halfway;",
         "        logic signed [63:0] rounded_value;",
         "        integer shift_amount;",
+        *declarations,
         "        begin",
-        "            product = $signed({{32{accumulator[31]}}, accumulator})",
-        "                    * $signed({32'd0, multiplier});",
+        "            extended_accumulator = $signed({{32{accumulator[31]}}, accumulator});",
+        *assignments,
+        f"            product = {current[0]};",
+        f"            shift_amount = 31 - ({int(exponent)});",
         "            magnitude = product[63] ? -product : product;",
-        "            shift_amount = 31 - exponent;",
         "            if (shift_amount > 0) begin",
         "                quotient = magnitude >> shift_amount;",
         "                remainder_value = magnitude - (quotient << shift_amount);",
@@ -68,7 +95,7 @@ def _requant_function() -> list[str]:
         "        end",
         "    endfunction",
     ]
-
+    return lines
 
 def _balanced_accumulator_terms(
     terms: list[str], prefix: str, declarations: list[str]
@@ -98,13 +125,15 @@ def _balanced_accumulator_terms(
 def _render_neuron(
     module_name: str, layer: Any, output_index: int, input_features: int
 ) -> str:
+    multiplier = int(layer.requant_multipliers[output_index])
+    exponent = int(layer.requant_shifts[output_index])
     lines = [
         f"module {module_name} (",
         f"    input  logic signed [{input_features * 8 - 1}:0] in_data,",
         "    output logic signed [7:0] out_data",
         ");",
         "",
-        *_requant_function(),
+        *_requant_function(multiplier, exponent),
         "",
     ]
     products: list[str] = []
@@ -133,10 +162,7 @@ def _render_neuron(
     lines.extend(tree_declarations)
     lines.append(f"    assign {accumulator} = {tree_root};")
     lines.append(
-        "    assign out_data = n2s_requantize_q31("
-        f"{accumulator}, "
-        f"{_unsigned_literal(32, int(layer.requant_multipliers[output_index]))}, "
-        f"{int(layer.requant_shifts[output_index])});"
+        f"    assign out_data = n2s_requantize_q31({accumulator});"
     )
     lines.extend(["endmodule", ""])
     return "\n".join(lines)
@@ -151,7 +177,7 @@ def _render_activation(module_name: str, layer: Any) -> str:
         "    output logic signed [7:0] out_data",
         ");",
         "",
-        *_requant_function(),
+        *_requant_function(multiplier, exponent),
         "",
         "    logic signed [7:0] pre_activation;",
     ]
@@ -163,8 +189,7 @@ def _render_activation(module_name: str, layer: Any) -> str:
         lines.append("    assign pre_activation = in_data;")
     lines.append(
         "    assign out_data = n2s_requantize_q31("
-        "{{24{pre_activation[7]}}, pre_activation}, "
-        f"{_unsigned_literal(32, multiplier)}, {exponent});"
+        "{{24{pre_activation[7]}}, pre_activation});"
     )
     lines.extend(["endmodule", ""])
     return "\n".join(lines)
