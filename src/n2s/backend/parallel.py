@@ -551,8 +551,13 @@ def _load_checkpoint(
                 and candidate.get("manifest_sha256") == manifest_hash
                 and candidate.get("configuration") == configuration
             ):
-                completed.update(candidate.get("completed", {}))
-        except (OSError, json.JSONDecodeError):
+                saved = candidate.get("completed", {})
+                if isinstance(saved, dict):
+                    completed.update({
+                        key: value for key, value in saved.items()
+                        if isinstance(key, str) and isinstance(value, dict)
+                    })
+        except (OSError, json.JSONDecodeError, TypeError, AttributeError):
             pass
     # A torn final journal line is ignored; all earlier completion records survive.
     if journal_path.is_file():
@@ -560,7 +565,12 @@ def _load_checkpoint(
             for line in stream:
                 try:
                     entry = json.loads(line)
-                    if entry.get("type") == "completed":
+                    if (
+                        isinstance(entry, dict)
+                        and entry.get("type") == "completed"
+                        and isinstance(entry.get("module"), str)
+                        and isinstance(entry.get("checkpoint"), dict)
+                    ):
                         completed[entry["module"]] = entry["checkpoint"]
                 except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
                     continue
@@ -726,8 +736,11 @@ def synthesize_partitioned(
         mapped = work_dir / f"{record['module']}.mapped.v"
         digest = _sha256(source)
         previous = completed.get(record["module"], {})
+        if not isinstance(previous, dict):
+            previous = {}
         if (
             resume and mapped.is_file()
+            and isinstance(previous.get("result"), dict)
             and previous.get("source_sha256") == digest
             and previous.get("mapped_sha256") == _sha256(mapped)
             and previous.get("yosys_version") == version
