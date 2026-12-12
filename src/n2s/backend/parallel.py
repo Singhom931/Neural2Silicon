@@ -644,6 +644,24 @@ def synthesize_partitioned(
     destination = Path(output_dir).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
     worker_hint, available_memory = _auto_worker_count(jobs)
+    rtl_dir = destination / "partitioned_rtl"
+    existing_manifest_path = rtl_dir / "partition_manifest.json"
+    if neurons_per_partition == 0 and resume and existing_manifest_path.is_file():
+        # Preserve the original adaptive grouping across restarts even if
+        # available RAM or the automatic worker count has changed.
+        try:
+            previous_manifest = json.loads(
+                existing_manifest_path.read_text(encoding="utf-8")
+            )
+            if (
+                previous_manifest.get("schema") == "n2s.partitioned-rtl/v2"
+                and previous_manifest.get("top_module") == _identifier(module_name)
+            ):
+                neurons_per_partition = int(
+                    previous_manifest.get("neurons_per_partition", 0)
+                )
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            neurons_per_partition = 0
     if neurons_per_partition == 0:
         # Aim for roughly four waves of work per worker while avoiding tiny
         # partitions on small layers. This is an adaptive heuristic, not a
@@ -656,7 +674,6 @@ def synthesize_partitioned(
         neurons_per_partition = max(
             1, max((math.ceil(width / target_groups) for width in widths), default=1)
         )
-    rtl_dir = destination / "partitioned_rtl"
     manifest = generate_partitioned_verilog(
         model, rtl_dir, module_name=module_name,
         neurons_per_partition=neurons_per_partition,
