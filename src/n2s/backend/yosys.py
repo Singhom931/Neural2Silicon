@@ -226,15 +226,16 @@ def _run_stage(
 def _extract_stats_payload(text: str) -> dict[str, Any]:
     """Find the JSON object emitted by Yosys stat -json in a mixed log stream."""
     decoder = json.JSONDecoder()
-    for index, character in enumerate(text):
-        if character != "{":
-            continue
+    index = text.rfind("{")
+    while index >= 0:
         try:
             payload, _ = decoder.raw_decode(text[index:])
         except json.JSONDecodeError:
+            index = text.rfind("{", 0, index)
             continue
         if isinstance(payload, dict) and isinstance(payload.get("modules"), dict):
             return payload
+        index = text.rfind("{", 0, index)
     raise RuntimeError("Could not find a Yosys stat -json payload in the synthesis log.")
 
 
