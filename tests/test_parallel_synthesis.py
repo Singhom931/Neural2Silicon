@@ -136,6 +136,7 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
         module_name="n2s_parallel",
         jobs=2,
         priority="normal",
+        neurons_per_partition=2,
     )
 
     netlist_path = Path(report["netlist_json"])
