@@ -218,6 +218,7 @@ def _synthesize_partitioned(
     resume: bool = True,
     priority: str = "normal",
     neurons_per_partition: int = 0,
+    scratch_dir: str | None = None,
 ) -> int:
     from n2s.backend.parallel import synthesize_partitioned
     from n2s.export import load_json
@@ -233,6 +234,7 @@ def _synthesize_partitioned(
         resume=resume,
         priority=priority,
         neurons_per_partition=neurons_per_partition,
+        scratch_dir=scratch_dir,
     )
     print(json.dumps(report, indent=2))
     print(f"\nPartitioned synthesis artifacts written to: {Path(output_dir).resolve()}")
@@ -568,6 +570,10 @@ def main() -> None:
         help="neurons per Yosys task (default: adaptive grouping based on worker count)",
     )
     partitioned_parser.add_argument(
+        "--scratch-dir", default=None,
+        help="directory for Yosys temporary files; use a fast SSD/NVMe path when available",
+    )
+    partitioned_parser.add_argument(
         "--priority", choices=["low", "below-normal", "normal"], default="normal",
         help="priority for each Yosys worker process (default: normal)",
     )
@@ -663,6 +669,7 @@ def main() -> None:
                 resume=args.resume,
                 priority=args.priority,
                 neurons_per_partition=args.neurons_per_partition,
+                scratch_dir=args.scratch_dir,
             )
         )
     if args.command == "run-openlane-sky130":
