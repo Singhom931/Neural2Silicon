@@ -68,6 +68,29 @@ def test_yosys_stats_reader_handles_escaped_module_names(tmp_path):
 
 
 
+def test_yosys_stats_reader_extracts_json_from_mixed_log(tmp_path):
+    stats_path = tmp_path / "yosys.log"
+    stats_path.write_text(
+        "Yosys synthesis log\\nPrinting statistics.\\n"
+        + json.dumps({
+            "creator": "Yosys",
+            "modules": {
+                "n2s_top": {
+                    "num_cells": 5,
+                    "num_cells_by_type": {"$_AND_": 3, "$_OR_": 2},
+                }
+            },
+        })
+        + "\\nEnd of log\\n",
+        encoding="utf-8",
+    )
+
+    total, counts = _read_yosys_stats(stats_path, "n2s_top")
+
+    assert total == 5
+    assert counts == {"$_AND_": 3, "$_OR_": 2}
+
+
 def test_yosys_path_uses_forward_slashes(tmp_path):
     rendered = _quote_yosys_path(tmp_path / "nested" / "model.sv")
 
