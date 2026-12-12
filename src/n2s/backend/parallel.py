@@ -532,6 +532,7 @@ def _append_journal(path: Path, record: dict[str, Any]) -> None:
     with path.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(record, separators=(",", ":")) + "\n")
         stream.flush()
+        os.fsync(stream.fileno())
 
 
 def _load_checkpoint(
