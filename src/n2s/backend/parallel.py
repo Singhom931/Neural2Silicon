@@ -33,6 +33,8 @@ def _requant_function(multiplier: int, exponent: int) -> list[str]:
     for sign, shift in _csd_terms(int(multiplier)):
         term = "extended_accumulator" if shift == 0 else f"(extended_accumulator <<< {shift})"
         terms.append(term if sign > 0 else f"-({term})")
+    if not terms:
+        terms.append("64'sd0")
 
     declarations: list[str] = []
     assignments: list[str] = []
