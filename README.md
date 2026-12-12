@@ -61,7 +61,7 @@ Generate a constant-specialized SystemVerilog module and SKY130 design package:
 n2s verilog-ir output/demo/model.json calibration.npy --module n2s_core --output output/verilog
 
 Run generic logic synthesis (live phase progress, automatic phase checkpoints,
-below-normal process priority, and a default two-core affinity limit):
+normal process priority, and no CPU affinity restriction by default):
 
     n2s synthesize-verilog output/verilog/model.sv --module n2s_core --output output/synthesis
 
@@ -69,7 +69,7 @@ Synthesis checkpoints are stored under `output/synthesis/checkpoints/`. If Yosys
 or the machine stops unexpectedly, rerun the same command: N2S verifies the
 source hash, top module, and Yosys version, then resumes from the last completed
 phase. Use `--no-resume` to start over, `--cpu-cores 1` to use one available
-CPU core, `--cpu-cores 0` to remove the affinity limit, and `--priority low`
+CPU core, `--cpu-cores 0` to remove the affinity limit, and `--priority below-normal` or `--priority low`
 to make Yosys yield more readily to interactive desktop work. CPU limits do not
 cap RAM; N2S writes phase logs and uses Yosys `stat -json` output to avoid
 loading the full synthesized JSON into Python just to calculate cell counts.
@@ -157,19 +157,38 @@ The synthesis command writes:
 
 The conventional `synthesize-verilog` flow sends the complete flattened combinational network
 through one Yosys/ABC mapping job. For supported sequential dense models, an experimental
-alternative partitions the datapath into independent per-neuron leaf modules and synthesizes
-those modules concurrently in separate Yosys processes:
+alternative partitions the datapath into independent neuron groups and synthesizes
+those groups concurrently in separate Yosys processes:
 
     n2s synthesize-partitioned output/demo/model.json calibration.npy \
       --module n2s_core --output output/parallel-synthesis --jobs 4
 
-Use `--jobs 0` (the default) for automatic worker selection, currently capped at four workers
-to avoid excessive RAM use; set a positive value to choose a worker count explicitly. The
-command regenerates a partitioned structural RTL design, checkpoints each completed leaf
-module, resumes only when its source hash and Yosys version match, and reports per-partition
-durations plus a live ETA based on completed jobs. Each neuron uses a balanced INT32 adder tree
-and a constant-specialized CSD shift/add Q31 requantizer. The final netlist preserves hierarchy
-and contains the independently mapped neuron modules.
+Use `--jobs 0` (the default) for automatic worker selection based on CPU count and available
+physical memory (a conservative 2 GiB-per-worker heuristic, capped at eight); a positive value
+overrides the heuristic. `--neurons-per-partition 0` (the default) adaptively groups neurons to
+create several waves of work per worker while bounding estimated multiply-accumulate terms
+per group using layer fan-in; set a positive value to force a group size. Each group
+is synthesized in one Yosys process, reducing process startup and file-count overhead while
+keeping independent groups parallel.
+
+The live progress display reports completed partitions, percentage, active worker count, each
+active Yosys log's latest operation, elapsed time and an ETA estimated from completed jobs.
+The estimate is approximate and becomes more useful as jobs finish. On an interactive terminal,
+press `C` to write a durable checkpoint now, `Q` to stop scheduling new work, finish active
+partitions, checkpoint and pause, or use Ctrl+C for the same safe pause. Rerun the exact command
+to resume. Completed work is recorded in a small append-only journal; manual checkpoints
+compact that journal into an atomic snapshot rather than repeatedly rewriting the full state.
+Resume validates the Yosys version, manifest/configuration, source hashes and mapped-file hashes.
+A partition interrupted before its completion record is safely rebuilt.
+
+The command uses normal process priority by default and automatic worker selection. Runtime
+memory sampling can temporarily reduce concurrency when available RAM falls; `--jobs` sets the
+maximum worker ceiling, not a hard memory cap. Use `--scratch-dir D:\n2s-scratch` to place
+Yosys temporary files on a fast SSD/NVMe drive. The final netlist preserves the grouped hierarchy. Each worker flattens only its own group;
+the instance-expanded generic cell count is calculated from group statistics and instance
+multiplicity, avoiding a potentially expensive whole-design flatten during final assembly.
+Each neuron uses a balanced INT32 adder tree and a constant-specialized CSD shift/add Q31
+requantizer.
 
 This is process-level parallelism across independent neuron cones, not multithreaded ABC.
 Partition boundaries can prevent cross-neuron logic sharing and may increase cell area, so
@@ -184,7 +203,7 @@ To measure the trade-off against the conventional monolithic flow on the same ma
       --model output/mnist/model.json \
       --calibration output/mnist/calibration.npy \
       --output output/mnist/synthesis_benchmark \
-      --jobs 4 --priority low --cpu-cores 2
+      --jobs 4 --priority normal --cpu-cores 0
 
 This performs both real synthesis runs and writes `benchmark_report.json` with wall times,
 generic cell counts and the measured speedup ratio. It can take a long time on large models;

@@ -1,11 +1,10 @@
-import shutil
-
 import numpy as np
 import pytest
 import torch
 from torch import nn
 
 from n2s.backend.spice import (
+    _find_ngspice_executable,
     calibrate_conductance_device,
     generate_spice,
     map_weight_to_conductances,
@@ -76,6 +75,36 @@ def test_generate_spice_rejects_invalid_input_and_parameters():
         generate_spice(graph, np.zeros(3), v_ref=0)
 
 
+def test_find_ngspice_prefers_console_executable_on_windows(monkeypatch):
+    available = {
+        "ngspice_con": r"D:\Spice64\bin\ngspice_con.exe",
+        "ngspice": r"D:\Spice64\bin\ngspice.exe",
+    }
+    monkeypatch.setattr(
+        "n2s.backend.spice.shutil.which",
+        lambda name: available.get(name),
+    )
+    assert _find_ngspice_executable(windows=True) == available["ngspice_con"]
+
+
+def test_find_ngspice_falls_back_to_standard_executable_on_windows(monkeypatch):
+    monkeypatch.setattr(
+        "n2s.backend.spice.shutil.which",
+        lambda name: r"D:\Spice64\bin\ngspice.exe" if name == "ngspice" else None,
+    )
+    assert _find_ngspice_executable(windows=True) == r"D:\Spice64\bin\ngspice.exe"
+
+
+def test_find_ngspice_uses_standard_executable_on_non_windows(monkeypatch):
+    calls = []
+    def fake_which(name):
+        calls.append(name)
+        return "/usr/bin/ngspice" if name == "ngspice" else None
+    monkeypatch.setattr("n2s.backend.spice.shutil.which", fake_which)
+    assert _find_ngspice_executable(windows=False) == "/usr/bin/ngspice"
+    assert calls == ["ngspice"]
+
+
 def test_run_ngspice_requires_installed_tool(tmp_path, monkeypatch):
     deck = tmp_path / "model.cir"
     deck.write_text(".end\n", encoding="utf-8")
@@ -84,7 +113,7 @@ def test_run_ngspice_requires_installed_tool(tmp_path, monkeypatch):
         run_ngspice(deck)
 
 
-@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+@pytest.mark.skipif(_find_ngspice_executable() is None, reason="ngspice is not installed")
 def test_generated_spice_deck_executes_with_ngspice(tmp_path):
     graph = from_pytorch(make_model(), torch.randn(1, 3))
     deck, report = generate_spice(graph, np.array([0.25, -0.5, 0.75]))
@@ -108,7 +137,7 @@ def test_generated_spice_deck_executes_with_ngspice(tmp_path):
 
 
 
-@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is required for device calibration")
+@pytest.mark.skipif(_find_ngspice_executable() is None, reason="ngspice is required for device calibration")
 def test_calibrate_conductance_device_measures_supplied_spice_subcircuit(tmp_path):
     model_file = tmp_path / "test_device.spice"
     model_file.write_text(
@@ -139,7 +168,7 @@ def test_calibrate_conductance_device_measures_supplied_spice_subcircuit(tmp_pat
     np.testing.assert_allclose(conductances, [1 / 8000, 1 / 4000, 1 / 2000, 1 / 1000], rtol=1e-5)
 
 
-@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is required for device calibration")
+@pytest.mark.skipif(_find_ngspice_executable() is None, reason="ngspice is required for device calibration")
 def test_generate_spice_uses_calibrated_subcircuit_instead_of_ideal_resistors(tmp_path):
     model_file = tmp_path / "test_device.spice"
     model_file.write_text(

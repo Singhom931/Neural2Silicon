@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -18,6 +19,22 @@ import numpy as np
 
 from n2s.ir import ModelGraph, validate_graph
 from n2s.validation import evaluate_numpy
+
+
+def _find_ngspice_executable(*, windows: bool | None = None) -> str | None:
+    """Find the ngspice CLI executable, preferring the console build on Windows.
+
+    The Windows GUI executable can exit without producing batch-mode output.
+    ngspice_con.exe is the console build intended for command-line use.
+    """
+    if windows is None:
+        windows = os.name == "nt"
+    candidates = ("ngspice_con", "ngspice") if windows else ("ngspice",)
+    for candidate in candidates:
+        executable = shutil.which(candidate)
+        if executable is not None:
+            return executable
+    return None
 
 
 def _identifier(value: str) -> str:
@@ -419,7 +436,7 @@ def run_ngspice(
     output_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run ngspice in batch mode and preserve its console output."""
-    executable = shutil.which("ngspice")
+    executable = _find_ngspice_executable()
     if executable is None:
         raise RuntimeError("ngspice was not found. Install ngspice or run deck generation without --simulate.")
     deck = Path(deck_path).expanduser().resolve()
@@ -512,7 +529,7 @@ def calibrate_conductance_device(
     followed by any extra pins listed in tie_nodes. The swept parameter must
     alter its effective DC conductance.
     """
-    executable = shutil.which("ngspice")
+    executable = _find_ngspice_executable()
     if executable is None:
         raise RuntimeError("ngspice was not found. Install ngspice to calibrate an analog device.")
 
