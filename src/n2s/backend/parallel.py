@@ -291,7 +291,7 @@ def generate_partitioned_verilog(
                 )
         else:
             activation_name = f"{top}_activation_{layer_index}"
-            activation_source = "\n".join(_render_activation(activation_name, layer))
+            activation_source = _render_activation(activation_name, layer)
             group_name = f"{top}_activation_group_{layer_index}"
             group_path = partition_dir / f"{group_name}.sv"
             instances = [
