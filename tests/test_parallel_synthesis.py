@@ -139,6 +139,7 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
     assert report["hierarchical_netlist"] is True
     assert report["parallel_workers"] == 2
     assert report["completed_partitions"] == report["partition_count"]
+    assert report["flattened_generic_cell_count"] > 0
     assert (tmp_path / "parallel" / "partition_state.json").is_file()
     assert (tmp_path / "parallel" / "synthesized_netlist.v").is_file()
 
