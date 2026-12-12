@@ -151,8 +151,9 @@ def _render_neuron(
 
     accumulator = "accumulator"
     lines.append(f"    logic signed [31:0] {accumulator};")
+    bias = int(layer.bias_int32[output_index]) if layer.bias_int32 is not None else 0
     terms = [
-        _literal(32, int(layer.bias_int32[output_index])),
+        _literal(32, bias),
         *[f"{{{{16{{{name}[15]}}}}, {name}}}" for name in products],
     ]
     tree_declarations: list[str] = []
