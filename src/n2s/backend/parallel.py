@@ -1008,6 +1008,16 @@ def synthesize_partitioned(
     stats_payload = _extract_stats_payload(final_log_text)
     stats_path = destination / "yosys_stats.json"
     stats_path.write_text(json.dumps(stats_payload, indent=2) + "\n", encoding="utf-8")
+    netlist_payload = json.loads(netlist_json.read_text(encoding="utf-8"))
+    top_module_data = next(
+        (
+            module_data
+            for module_name, module_data in netlist_payload.get("modules", {}).items()
+            if module_name.lstrip("\\\\") == top
+        ),
+        {},
+    )
+    top_level_cells = len(top_module_data.get("cells", {}))
     unique_cells = sum(int(item.get("cell_count", 0)) for item in results.values())
     clip_record = next(
         record for record in manifest["partitions"]
@@ -1046,9 +1056,7 @@ def synthesize_partitioned(
         "partition_results": results,
         "unique_partition_cell_count": unique_cells,
         "flattened_generic_cell_count": expanded_cells,
-        "top_level_hierarchical_cell_count": int(
-            stats_payload["modules"].get(top, {}).get("num_cells", 0)
-        ),
+        "top_level_hierarchical_cell_count": top_level_cells,
         "cell_count_method": "sum of independently flattened partition cell counts multiplied by top-level instance multiplicity",
         "partition_wall_seconds": round(partition_wall_seconds, 3),
         "total_wall_time_seconds": round(time.monotonic() - overall_started, 3),
