@@ -399,6 +399,7 @@ def _run_partition(
         "elapsed_seconds": round(elapsed, 3),
         "cell_count": int(module_stats.get("num_cells", 0)),
         "source_sha256": _sha256(source),
+        "mapped_sha256": _sha256(mapped),
         "mapped_file": str(mapped),
         "log_file": str(log),
     }
@@ -466,6 +467,7 @@ def synthesize_partitioned(
         if (
             resume and mapped.is_file()
             and previous.get("source_sha256") == digest
+            and previous.get("mapped_sha256") == _sha256(mapped)
             and previous.get("yosys_version") == version
         ):
             results[record["module"]] = previous["result"]
