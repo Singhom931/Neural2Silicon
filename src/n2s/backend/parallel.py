@@ -474,6 +474,7 @@ def synthesize_partitioned(
         else:
             pending.append(record)
 
+    restored_partitions = len(results)
     # Larger source partitions generally have wider fan-in and take longer;
     # schedule them first to reduce the long-tail idle time at the end.
     pending.sort(
@@ -584,6 +585,7 @@ def synthesize_partitioned(
         "parallel_workers": worker_count,
         "partition_count": len(manifest["partitions"]),
         "completed_partitions": len(results),
+        "restored_partitions": restored_partitions,
         "partition_results": results,
         "unique_partition_cell_count": unique_partition_cells,
         "partition_wall_seconds": round(partition_wall_seconds, 3),
