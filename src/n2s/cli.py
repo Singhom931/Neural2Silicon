@@ -190,8 +190,8 @@ def _synthesize_verilog(
     module_name: str = "n2s_model",
     *,
     resume: bool = True,
-    priority: str = "below-normal",
-    cpu_cores: int | None = 2,
+    priority: str = "normal",
+    cpu_cores: int | None = None,
 ) -> int:
     from n2s.backend.yosys import synthesize_verilog
 
@@ -216,7 +216,8 @@ def _synthesize_partitioned(
     *,
     jobs: int = 0,
     resume: bool = True,
-    priority: str = "below-normal",
+    priority: str = "normal",
+    neurons_per_partition: int = 0,
 ) -> int:
     from n2s.backend.parallel import synthesize_partitioned
     from n2s.export import load_json
@@ -231,6 +232,7 @@ def _synthesize_partitioned(
         jobs=jobs,
         resume=resume,
         priority=priority,
+        neurons_per_partition=neurons_per_partition,
     )
     print(json.dumps(report, indent=2))
     print(f"\nPartitioned synthesis artifacts written to: {Path(output_dir).resolve()}")
@@ -538,12 +540,12 @@ def main() -> None:
         help="resume from the last completed Yosys checkpoint (default: enabled)",
     )
     synth_parser.add_argument(
-        "--priority", choices=["low", "below-normal", "normal"], default="below-normal",
-        help="Yosys process priority; lower priority keeps the desktop more responsive",
+        "--priority", choices=["low", "below-normal", "normal"], default="normal",
+        help="Yosys process priority (default: normal)",
     )
     synth_parser.add_argument(
-        "--cpu-cores", type=int, default=2,
-        help="restrict Yosys to this many CPU cores (default: 2; use 0 for all cores)",
+        "--cpu-cores", type=int, default=0,
+        help="restrict Yosys to this many CPU cores (default: all available)",
     )
     partitioned_parser = subparsers.add_parser(
         "synthesize-partitioned",
@@ -555,15 +557,19 @@ def main() -> None:
     partitioned_parser.add_argument("--output", default="output/parallel-synthesis")
     partitioned_parser.add_argument(
         "--jobs", type=int, default=0,
-        help="parallel Yosys jobs (default: automatic, capped at 4 to limit RAM use)",
+        help="parallel Yosys jobs (default: automatic, based on CPU and available RAM)",
     )
     partitioned_parser.add_argument(
         "--resume", action=argparse.BooleanOptionalAction, default=True,
         help="reuse completed, hash-validated neuron partitions",
     )
     partitioned_parser.add_argument(
-        "--priority", choices=["low", "below-normal", "normal"], default="below-normal",
-        help="priority for each Yosys worker process",
+        "--neurons-per-partition", type=int, default=0,
+        help="neurons per Yosys task (default: adaptive grouping based on worker count)",
+    )
+    partitioned_parser.add_argument(
+        "--priority", choices=["low", "below-normal", "normal"], default="normal",
+        help="priority for each Yosys worker process (default: normal)",
     )
     openlane_parser = subparsers.add_parser(
         "run-openlane-sky130", help="run OpenLane 2 Classic for a prepared SKY130A design"
@@ -656,6 +662,7 @@ def main() -> None:
                 jobs=args.jobs,
                 resume=args.resume,
                 priority=args.priority,
+                neurons_per_partition=args.neurons_per_partition,
             )
         )
     if args.command == "run-openlane-sky130":
