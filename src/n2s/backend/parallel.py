@@ -995,7 +995,7 @@ def synthesize_partitioned(
             )
             if __import__("sys").stdout.isatty():
                 terminal_width = shutil.get_terminal_size(fallback=(120, 24)).columns
-                print(_fit_progress_line(status, terminal_width), end="\\r", flush=True)
+                print(_fit_progress_line(status, terminal_width), end="\r", flush=True)
             elif time.monotonic() - last_status >= 15 or done:
                 print(status.lstrip(), flush=True)
                 last_status = time.monotonic()
