@@ -96,6 +96,7 @@ def _requant_function(multiplier: int, exponent: int) -> list[str]:
     ]
     return lines
 
+
 def _balanced_accumulator_terms(
     terms: list[str], prefix: str, declarations: list[str]
 ) -> str:
