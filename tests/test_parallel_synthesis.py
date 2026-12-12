@@ -126,6 +126,16 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
     assert (tmp_path / "parallel" / "partition_state.json").is_file()
     assert (tmp_path / "parallel" / "synthesized_netlist.v").is_file()
 
+    resumed = synthesize_partitioned(
+        fixed,
+        tmp_path / "parallel",
+        module_name="n2s_parallel",
+        jobs=2,
+        priority="normal",
+        resume=True,
+    )
+    assert resumed["restored_partitions"] == resumed["partition_count"]
+
     state = json.loads(
         (tmp_path / "parallel" / "partition_state.json").read_text(encoding="utf-8")
     )
