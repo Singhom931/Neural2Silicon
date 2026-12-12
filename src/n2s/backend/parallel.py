@@ -413,6 +413,7 @@ def synthesize_partitioned(
         raise ValueError("jobs must be zero (automatic) or a positive integer.")
     if priority not in {"normal", "below-normal", "low"}:
         raise ValueError("priority must be normal, below-normal, or low.")
+    overall_started = time.monotonic()
     executable = shutil.which("yosys")
     if executable is None:
         raise RuntimeError("Yosys was not found on PATH.")
@@ -466,6 +467,12 @@ def synthesize_partitioned(
         else:
             pending.append(record)
 
+    # Larger source partitions generally have wider fan-in and take longer;
+    # schedule them first to reduce the long-tail idle time at the end.
+    pending.sort(
+        key=lambda record: (rtl_dir / "partitions" / record["source"]).stat().st_size,
+        reverse=True,
+    )
     worker_count = jobs or max(1, min(4, (os.cpu_count() or 2) - 1))
     worker_count = max(1, min(worker_count, max(1, len(pending))))
     print(
@@ -567,6 +574,11 @@ def synthesize_partitioned(
         "completed_partitions": len(results),
         "partition_results": results,
         "unique_partition_cell_count": unique_partition_cells,
+        "partition_wall_seconds": round(time.monotonic() - started, 3),
+        "total_wall_time_seconds": round(time.monotonic() - overall_started, 3),
+        "sum_partition_elapsed_seconds": round(
+            sum(float(item.get("elapsed_seconds", 0)) for item in results.values()), 3
+        ),
         "final_assembly_seconds": round(final_seconds, 3),
         "netlist_json": str(netlist_json),
         "netlist_verilog": str(netlist_verilog),
