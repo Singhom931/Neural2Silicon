@@ -540,17 +540,19 @@ def synthesize_partitioned(
     final_log = destination / "yosys_finalize.log"
     read_commands = [f"read_verilog -sv {_quote_path(top_file)}"]
     read_commands.extend(f"read_verilog -sv {_quote_path(path)}" for path in mapped_files)
-    script = "; ".join([
+    script_path = destination / "yosys_finalize.ys"
+    script_lines = [
         *read_commands,
         f"hierarchy -check -top {top}",
         "check -assert",
         f"write_json {_quote_path(netlist_json)}",
         f"write_verilog -noattr {_quote_path(netlist_verilog)}",
         f"stat -json -top {top}",
-    ])
+    ]
+    script_path.write_text("\\n".join(script_lines) + "\\n", encoding="utf-8")
     final_started = time.monotonic()
     final_run = subprocess.run(
-        [executable, "-Q", "-l", str(final_log), "-p", script],
+        [executable, "-Q", "-l", str(final_log), "-s", str(script_path)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.STDOUT,
         check=False,
