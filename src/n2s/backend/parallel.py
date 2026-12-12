@@ -186,7 +186,6 @@ def generate_partitioned_verilog(
     partition_dir.mkdir(parents=True, exist_ok=True)
 
     partition_records: list[dict[str, str]] = []
-    module_paths: list[Path] = []
 
     clip_name = f"{top}_clip8"
     clip_path = partition_dir / f"{clip_name}.sv"
@@ -202,7 +201,6 @@ def generate_partitioned_verilog(
         ]),
         encoding="utf-8",
     )
-    module_paths.append(clip_path)
     partition_records.append({
         "module": clip_name, "kind": "input_clip", "source": clip_path.name,
     })
@@ -236,7 +234,6 @@ def generate_partitioned_verilog(
                     _render_neuron(leaf_name, layer, output_index, previous_features),
                     encoding="utf-8",
                 )
-                module_paths.append(leaf_path)
                 partition_records.append({
                     "module": leaf_name, "kind": "neuron", "source": leaf_path.name,
                 })
@@ -255,7 +252,6 @@ def generate_partitioned_verilog(
             activation_path.write_text(
                 _render_activation(activation_name, layer), encoding="utf-8"
             )
-            module_paths.append(activation_path)
             partition_records.append({
                 "module": activation_name, "kind": "activation", "source": activation_path.name,
             })
@@ -268,7 +264,7 @@ def generate_partitioned_verilog(
         top_lines.append("")
         previous_bus = current_bus
 
-    top_lines.extend(["    assign out_data = previous_bus;", "endmodule", ""])
+    top_lines.extend([f"    assign out_data = {previous_bus};", "endmodule", ""])
     top_path = destination / f"{top}.sv"
     top_path.write_text("\n".join(top_lines), encoding="utf-8")
 
