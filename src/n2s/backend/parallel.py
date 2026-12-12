@@ -312,15 +312,16 @@ def generate_partitioned_verilog(
 def _extract_stats_payload(text: str) -> dict[str, Any]:
     """Extract the JSON object emitted by stat -json from Yosys console output."""
     decoder = json.JSONDecoder()
-    for index, character in enumerate(text):
-        if character != "{":
-            continue
+    index = text.rfind("{")
+    while index >= 0:
         try:
             payload, _ = decoder.raw_decode(text[index:])
         except json.JSONDecodeError:
+            index = text.rfind("{", 0, index)
             continue
         if isinstance(payload, dict) and isinstance(payload.get("modules"), dict):
             return payload
+        index = text.rfind("{", 0, index)
     raise RuntimeError("Yosys did not emit a parseable stat -json payload.")
 
 
