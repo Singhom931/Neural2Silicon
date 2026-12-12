@@ -537,7 +537,7 @@ def _confirm_keyboard_pause() -> bool:
         return True
     try:
         answer = input(
-            "\\nCtrl+C requested a safe pause. Confirm? [y/N]: "
+            "\nCtrl+C requested a safe pause. Confirm? [y/N]: "
         ).strip().lower()
     except EOFError:
         return True
@@ -651,9 +651,9 @@ def synthesize_partitioned(
 ) -> dict[str, Any]:
     """Resource-aware parallel synthesis with explicit, resumable checkpoints.
 
-    Interactive controls: C writes a durable checkpoint; Q prompts for Y/N
-    confirmation before stopping scheduling and safely pausing; Ctrl+C follows
-    the same safe pause. Completed partitions are recorded in a small append-only journal so crash
+    Interactive controls: C writes a durable checkpoint; Q and Ctrl+C prompt for
+    confirmation before stopping scheduling and safely pausing. Completed
+    partitions are recorded in a small append-only journal so crash
     recovery does not require repeatedly rewriting large state files.
     """
     if jobs < 0:
