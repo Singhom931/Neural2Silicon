@@ -514,6 +514,7 @@ def synthesize_partitioned(
                 durations.append(float(result["elapsed_seconds"]))
                 state["completed"][result["module"]] = {
                     "source_sha256": result["source_sha256"],
+                    "mapped_sha256": result["mapped_sha256"],
                     "yosys_version": version,
                     "result": result,
                 }
