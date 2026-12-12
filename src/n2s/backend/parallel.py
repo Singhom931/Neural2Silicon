@@ -560,6 +560,7 @@ def synthesize_partitioned(
         "check -assert",
         f"write_json {_quote_path(netlist_json)}",
         f"write_verilog -noattr {_quote_path(netlist_verilog)}",
+        "flatten",
         f"stat -json -top {top}",
     ]
     script_path.write_text("\n".join(script_lines) + "\n", encoding="utf-8")
@@ -597,6 +598,9 @@ def synthesize_partitioned(
         "restored_partitions": restored_partitions,
         "partition_results": results,
         "unique_partition_cell_count": unique_partition_cells,
+        "flattened_generic_cell_count": int(
+            _extract_stats_payload(final_log_text)["modules"].get(top, {}).get("num_cells", 0)
+        ),
         "partition_wall_seconds": round(partition_wall_seconds, 3),
         "total_wall_time_seconds": round(time.monotonic() - overall_started, 3),
         "sum_partition_elapsed_seconds": round(
