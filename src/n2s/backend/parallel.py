@@ -741,14 +741,22 @@ def synthesize_partitioned(
         previous = completed.get(record["module"], {})
         if not isinstance(previous, dict):
             previous = {}
+        cached_result = previous.get("result")
+        valid_result = (
+            isinstance(cached_result, dict)
+            and cached_result.get("module") == record["module"]
+            and cached_result.get("kind") == record["kind"]
+            and isinstance(cached_result.get("cell_count"), int)
+            and cached_result.get("cell_count", -1) >= 0
+            and cached_result.get("mapped_file") == str(mapped)
+        )
         if (
-            resume and mapped.is_file()
-            and isinstance(previous.get("result"), dict)
+            resume and mapped.is_file() and valid_result
             and previous.get("source_sha256") == digest
             and previous.get("mapped_sha256") == _sha256(mapped)
             and previous.get("yosys_version") == version
         ):
-            results[record["module"]] = previous["result"]
+            results[record["module"]] = cached_result
         else:
             pending.append(record)
 
