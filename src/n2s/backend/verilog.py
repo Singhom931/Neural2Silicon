@@ -107,8 +107,8 @@ def _validate_model(model: FixedPointModel) -> tuple[int, int]:
                 raise ValueError(f"Linear layer {layer.node_name!r} input width mismatch.")
             if len(weight.values) != out_features or len(weight.scales) != out_features:
                 raise ValueError(f"Quantized weight metadata is inconsistent in {layer.node_name!r}.")
-            if layer.bias_int32 is None or len(layer.bias_int32) != out_features:
-                raise ValueError(f"INT32 bias vector is missing or malformed in {layer.node_name!r}.")
+            if layer.bias_int32 is not None and len(layer.bias_int32) != out_features:
+                raise ValueError(f"INT32 bias vector is malformed in {layer.node_name!r}.")
             if len(layer.requant_multipliers or []) != out_features or len(layer.requant_shifts or []) != out_features:
                 raise ValueError(f"Q31 constants are malformed in {layer.node_name!r}.")
             for row in weight.values:
@@ -116,11 +116,14 @@ def _validate_model(model: FixedPointModel) -> tuple[int, int]:
                     raise ValueError(f"Quantized weight matrix is malformed in {layer.node_name!r}.")
                 if any(not isinstance(value, int) or not -127 <= value <= 127 for value in row):
                     raise ValueError("RTL weights must be in the symmetric INT8 range [-127, 127].")
-            if any(not isinstance(value, int) or not -(1 << 31) <= value < (1 << 31) for value in layer.bias_int32):
+            if layer.bias_int32 is not None and any(
+                not isinstance(value, int) or not -(1 << 31) <= value < (1 << 31)
+                for value in layer.bias_int32
+            ):
                 raise ValueError("RTL biases must fit signed INT32.")
             for output_index, row in enumerate(weight.values):
                 contribution_bound = 127 * sum(abs(value) for value in row)
-                bias_value = layer.bias_int32[output_index]
+                bias_value = layer.bias_int32[output_index] if layer.bias_int32 is not None else 0
                 if (
                     bias_value + contribution_bound > (1 << 31) - 1
                     or bias_value - contribution_bound < -(1 << 31)
@@ -256,8 +259,9 @@ def generate_verilog(model: FixedPointModel, module_name: str = "n2s_model") -> 
 
                 accumulator_name = f"layer_{layer_index}_neuron_{output}_accumulator"
                 lines.append(f"    logic signed [31:0] {accumulator_name};")
+                bias_value = layer.bias_int32[output] if layer.bias_int32 is not None else 0
                 terms = [
-                    _literal(32, layer.bias_int32[output]),
+                    _literal(32, bias_value),
                     *[f"{{{{16{{{name}[15]}}}}, {name}}}" for name in products],
                 ]
                 lines.append(f"    assign {accumulator_name} = {' + '.join(terms)};")
