@@ -683,7 +683,11 @@ def synthesize_partitioned(
             (int(layer.weight.shape[0]), int(layer.weight.shape[1]))
             for layer in model.layers if layer.op_type == "Linear"
         ]
-        target_groups = max(1, worker_hint * 4)
+        grouping_workers = worker_hint
+        if available_memory is not None:
+            memory_workers = max(1, int(available_memory // (2 * 1024**3)))
+            grouping_workers = min(grouping_workers, memory_workers)
+        target_groups = max(1, grouping_workers * 4)
         desired_group_size = max(
             (math.ceil(width / target_groups) for width, _ in dense_shapes),
             default=1,
