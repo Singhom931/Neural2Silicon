@@ -51,7 +51,7 @@ def test_yosys_stats_reader_handles_escaped_module_names(tmp_path):
         json.dumps(
             {
                 "modules": {
-                    "\n2s_top": {
+                    "\\n2s_top": {
                         "num_cells": 3,
                         "num_cells_by_type": {"$_AND_": 2, "$_NOT_": 1},
                     }
