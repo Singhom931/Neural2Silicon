@@ -283,6 +283,21 @@ def generate_partitioned_verilog(
     return manifest
 
 
+def _extract_stats_payload(text: str) -> dict[str, Any]:
+    """Extract the JSON object emitted by stat -json from Yosys console output."""
+    decoder = json.JSONDecoder()
+    for index, character in enumerate(text):
+        if character != "{":
+            continue
+        try:
+            payload, _ = decoder.raw_decode(text[index:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(payload, dict) and isinstance(payload.get("modules"), dict):
+            return payload
+    raise RuntimeError("Yosys did not emit a parseable stat -json payload.")
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -316,18 +331,15 @@ def _run_partition(
     mapped = work_dir / f"{module}.mapped.v"
     temporary = work_dir / f"{module}.mapped.tmp.v"
     log = work_dir / f"{module}.log"
-    stats = work_dir / f"{module}.stats.json"
     if temporary.exists():
         temporary.unlink()
-    if stats.exists():
-        stats.unlink()
     quote = lambda path: '"' + path.resolve().as_posix().replace('"', '\\"') + '"'
     script = (
         f"read_verilog -sv {quote(source)}; "
         f"synth -top {module}; "
         "check -assert; "
         f"write_verilog -noattr {quote(temporary)}; "
-        f"tee -o {quote(stats)} stat -json -top {module}"
+        f"stat -json -top {module}"
     )
     started = time.monotonic()
     run = subprocess.run(
@@ -338,13 +350,14 @@ def _run_partition(
         creationflags=_priority_flags(priority),
     )
     elapsed = time.monotonic() - started
-    if run.returncode != 0 or not temporary.is_file() or not stats.is_file():
+    if run.returncode != 0 or not temporary.is_file():
         tail = log.read_text(encoding="utf-8", errors="replace")[-5000:] if log.exists() else ""
         raise RuntimeError(
             f"Partition {module} failed (exit {run.returncode}). Log: {log}\n{tail}"
         )
     os.replace(temporary, mapped)
-    stats_payload = json.loads(stats.read_text(encoding="utf-8"))
+    log_text = run.stdout + "\\n" + (log.read_text(encoding="utf-8", errors="replace") if log.exists() else "")
+    stats_payload = _extract_stats_payload(log_text)
     module_stats = next(
         (value for name, value in stats_payload.get("modules", {}).items()
          if name.lstrip("\\") == module),
@@ -497,7 +510,7 @@ def synthesize_partitioned(
         "check -assert",
         f"write_json {quote(netlist_json)}",
         f"write_verilog -noattr {quote(netlist_verilog)}",
-        f"tee -o {quote(stats_json)} stat -json -top {top}",
+        f"stat -json -top {top}",
     ])
     final_started = time.monotonic()
     final_run = subprocess.run(
@@ -509,6 +522,13 @@ def synthesize_partitioned(
     if final_run.returncode or not netlist_json.is_file() or not netlist_verilog.is_file():
         tail = final_log.read_text(encoding="utf-8", errors="replace")[-8000:] if final_log.exists() else ""
         raise RuntimeError(f"Final hierarchical netlist assembly failed.\n{tail}")
+    final_log_text = final_run.stdout + "\\n" + (
+        final_log.read_text(encoding="utf-8", errors="replace") if final_log.exists() else ""
+    )
+    stats_json.write_text(
+        json.dumps(_extract_stats_payload(final_log_text), indent=2) + "\\n",
+        encoding="utf-8",
+    )
 
     unique_partition_cells = sum(int(item.get("cell_count", 0)) for item in results.values())
     report = {
