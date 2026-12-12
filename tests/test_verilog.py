@@ -49,6 +49,19 @@ def test_verilog_embeds_weights_as_constant_arithmetic():
     assert " * " not in product_line
 
 
+def test_verilog_supports_bias_free_linear_layers():
+    model = nn.Sequential(
+        nn.Linear(4, 5, bias=False), nn.ReLU(), nn.Linear(5, 2, bias=False)
+    ).eval()
+    graph = from_pytorch(model, torch.randn(1, 4))
+    fixed = compile_fixed_point(graph, torch.randn(64, 4))
+    source = generate_verilog(fixed)
+
+    assert "module n2s_model (" in source
+    assert "logic signed [31:0] layer_0_neuron_0_accumulator" in source
+    assert "assign layer_0_neuron_0_accumulator = 32'sh00000000 +" in source
+
+
 def test_verilog_relu_and_identity_are_combinational():
     model = nn.Sequential(
         nn.Linear(3, 3), nn.ReLU(), nn.Identity(), nn.Linear(3, 2)

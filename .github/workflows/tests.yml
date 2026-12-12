@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: n2s-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -28,6 +32,7 @@ jobs:
           python -c "import numpy as np; np.save('artifacts/calibration.npy', np.random.default_rng(7).normal(size=(512,8)).astype(np.float32))"
           n2s verilog-ir artifacts/demo/model.json artifacts/calibration.npy --module n2s_demo --output artifacts/verilog
           n2s synthesize-verilog artifacts/verilog/model.sv --module n2s_demo --output artifacts/synthesis
+          n2s synthesize-partitioned artifacts/demo/model.json artifacts/calibration.npy --module n2s_demo --output artifacts/parallel-synthesis --jobs 2 --priority low
       - uses: actions/upload-artifact@v4
         with:
           name: n2s-demo-hardware-${{ github.sha }}
