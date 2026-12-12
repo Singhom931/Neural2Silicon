@@ -788,7 +788,7 @@ def synthesize_partitioned(
     stop_reason = ""
     error: BaseException | None = None
     last_status = 0.0
-    last_checkpoint = "not written this session"
+    last_checkpoint = "snapshot not requested"
     total = len(manifest["partitions"])
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=worker_count)
     try:
@@ -876,7 +876,8 @@ def synthesize_partitioned(
             status = (
                 f"\r[{bar}] {percent:5.1f}% {completed_now}/{total} | "
                 f"active {len(futures)}/{effective_workers} (max {worker_count}) | elapsed {_format_eta(elapsed)} | "
-                f"ETA {_format_eta(eta)} | checkpoint {last_checkpoint} | "
+                f"ETA {_format_eta(eta)} | journaled {len(state['completed'])} | "
+                f"snapshot {last_checkpoint} | "
                 f"{' ; '.join(active)[:180]}"
             )
             if __import__("sys").stdout.isatty():
