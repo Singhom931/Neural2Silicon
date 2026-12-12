@@ -146,6 +146,17 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
     assert report["parallel_workers"] == 2
     assert report["completed_partitions"] == report["partition_count"]
     assert report["flattened_generic_cell_count"] > 0
+    manifest = json.loads(Path(report["partition_manifest"]).read_text(encoding="utf-8"))
+    clip = next(item for item in manifest["partitions"] if item["kind"] == "input_clip")
+    expected_expanded_cells = (
+        report["partition_results"][clip["module"]]["cell_count"] * manifest["input_features"]
+        + sum(
+            report["partition_results"][item["module"]]["cell_count"]
+            for item in manifest["partitions"] if item["kind"] != "input_clip"
+        )
+    )
+    assert report["flattened_generic_cell_count"] == expected_expanded_cells
+    assert report["top_level_hierarchical_cell_count"] > 0
     assert (tmp_path / "parallel" / "partition_state.json").is_file()
     assert (tmp_path / "parallel" / "synthesized_netlist.v").is_file()
 
