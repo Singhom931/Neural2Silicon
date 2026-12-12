@@ -374,8 +374,8 @@ def _run_partition(
     started = time.monotonic()
     run = subprocess.run(
         [executable, "-Q", "-l", str(log), "-p", script],
-        capture_output=True,
-        text=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
         check=False,
         creationflags=_priority_flags(priority),
     )
@@ -386,7 +386,7 @@ def _run_partition(
             f"Partition {module} failed (exit {run.returncode}). Log: {log}\n{tail}"
         )
     os.replace(temporary, mapped)
-    log_text = run.stdout + "\n" + (log.read_text(encoding="utf-8", errors="replace") if log.exists() else "")
+    log_text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
     stats_payload = _extract_stats_payload(log_text)
     module_stats = next(
         (value for name, value in stats_payload.get("modules", {}).items()
@@ -551,16 +551,16 @@ def synthesize_partitioned(
     final_started = time.monotonic()
     final_run = subprocess.run(
         [executable, "-Q", "-l", str(final_log), "-p", script],
-        capture_output=True, text=True, check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
+        check=False,
         creationflags=_priority_flags(priority),
     )
     final_seconds = time.monotonic() - final_started
     if final_run.returncode or not netlist_json.is_file() or not netlist_verilog.is_file():
         tail = final_log.read_text(encoding="utf-8", errors="replace")[-8000:] if final_log.exists() else ""
         raise RuntimeError(f"Final hierarchical netlist assembly failed.\n{tail}")
-    final_log_text = final_run.stdout + "\n" + (
-        final_log.read_text(encoding="utf-8", errors="replace") if final_log.exists() else ""
-    )
+    final_log_text = final_log.read_text(encoding="utf-8", errors="replace") if final_log.exists() else ""
     stats_json.write_text(
         json.dumps(_extract_stats_payload(final_log_text), indent=2) + "\n",
         encoding="utf-8",
