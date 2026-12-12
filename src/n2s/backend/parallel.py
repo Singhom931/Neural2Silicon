@@ -420,8 +420,10 @@ def _run_partition(
         temporary.unlink()
     script = (
         f"read_verilog -sv {_quote_path(source)}; "
-        f"synth -top {module}; "
-        "flatten; opt_clean; "
+        # Flatten before logic optimization and ABC so shared expressions
+        # across neurons in this group can be optimized together.
+        f"synth -top {module} -flatten; "
+        "opt_clean; "
         "check -assert; "
         f"write_verilog -noattr {_quote_path(temporary)}; "
         f"stat -json -top {module}"
