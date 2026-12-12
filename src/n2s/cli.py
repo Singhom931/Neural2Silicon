@@ -559,7 +559,7 @@ def main() -> None:
     partitioned_parser.add_argument("--output", default="output/parallel-synthesis")
     partitioned_parser.add_argument(
         "--jobs", type=int, default=0,
-        help="parallel Yosys jobs (default: automatic, based on CPU and available RAM)",
+        help="maximum parallel Yosys jobs (0 = automatic CPU/RAM selection; runtime RAM throttling may reduce it)",
     )
     partitioned_parser.add_argument(
         "--resume", action=argparse.BooleanOptionalAction, default=True,
@@ -567,7 +567,7 @@ def main() -> None:
     )
     partitioned_parser.add_argument(
         "--neurons-per-partition", type=int, default=0,
-        help="neurons per Yosys task (default: adaptive grouping based on worker count)",
+        help="neurons per Yosys task (default: adaptive grouping based on worker capacity and layer fan-in)",
     )
     partitioned_parser.add_argument(
         "--scratch-dir", default=None,
