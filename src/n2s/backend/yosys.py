@@ -458,7 +458,7 @@ def synthesize_verilog(
                 "num_cells_by_type": cell_counts,
             }}},
             indent=2,
-        ) + "\\n",
+        ) + "\n",
         encoding="utf-8",
     )
     if total_cells <= 0:
