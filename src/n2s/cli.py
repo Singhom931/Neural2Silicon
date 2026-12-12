@@ -208,6 +208,35 @@ def _synthesize_verilog(
     return 0
 
 
+def _synthesize_partitioned(
+    model_path: str,
+    calibration_path: str,
+    output_dir: str,
+    module_name: str = "n2s_model",
+    *,
+    jobs: int = 0,
+    resume: bool = True,
+    priority: str = "below-normal",
+) -> int:
+    from n2s.backend.parallel import synthesize_partitioned
+    from n2s.export import load_json
+    from n2s.fixedpoint import compile_fixed_point
+
+    graph = load_json(model_path)
+    fixed = compile_fixed_point(graph, _load_calibration(calibration_path))
+    report = synthesize_partitioned(
+        fixed,
+        output_dir,
+        module_name=module_name,
+        jobs=jobs,
+        resume=resume,
+        priority=priority,
+    )
+    print(json.dumps(report, indent=2))
+    print(f"\\nPartitioned synthesis artifacts written to: {Path(output_dir).resolve()}")
+    return 0
+
+
 def _run_openlane_sky130(
     design_dir: str,
     pdk_root: str | None,
@@ -516,6 +545,26 @@ def main() -> None:
         "--cpu-cores", type=int, default=2,
         help="restrict Yosys to this many CPU cores (default: 2; use 0 for all cores)",
     )
+    partitioned_parser = subparsers.add_parser(
+        "synthesize-partitioned",
+        help="synthesize independent neuron partitions concurrently using multiple Yosys processes",
+    )
+    partitioned_parser.add_argument("model", help="N2S model.json exported from the frontend")
+    partitioned_parser.add_argument("calibration", help="calibration .npy or .npz file")
+    partitioned_parser.add_argument("--module", default="n2s_model", help="top-level module name")
+    partitioned_parser.add_argument("--output", default="output/parallel-synthesis")
+    partitioned_parser.add_argument(
+        "--jobs", type=int, default=0,
+        help="parallel Yosys jobs (default: automatic, capped at 4 to limit RAM use)",
+    )
+    partitioned_parser.add_argument(
+        "--resume", action=argparse.BooleanOptionalAction, default=True,
+        help="reuse completed, hash-validated neuron partitions",
+    )
+    partitioned_parser.add_argument(
+        "--priority", choices=["low", "below-normal", "normal"], default="below-normal",
+        help="priority for each Yosys worker process",
+    )
     openlane_parser = subparsers.add_parser(
         "run-openlane-sky130", help="run OpenLane 2 Classic for a prepared SKY130A design"
     )
@@ -595,6 +644,18 @@ def main() -> None:
                 resume=args.resume,
                 priority=args.priority,
                 cpu_cores=None if args.cpu_cores == 0 else args.cpu_cores,
+            )
+        )
+    if args.command == "synthesize-partitioned":
+        raise SystemExit(
+            _synthesize_partitioned(
+                args.model,
+                args.calibration,
+                args.output,
+                args.module,
+                jobs=args.jobs,
+                resume=args.resume,
+                priority=args.priority,
             )
         )
     if args.command == "run-openlane-sky130":
