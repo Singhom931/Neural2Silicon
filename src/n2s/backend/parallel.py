@@ -531,6 +531,19 @@ def _poll_control_key() -> str | None:
     return None
 
 
+def _confirm_keyboard_pause() -> bool:
+    """Ask before Ctrl+C pauses synthesis; non-interactive runs remain safely pausable."""
+    if not __import__("sys").stdin.isatty():
+        return True
+    try:
+        answer = input(
+            "\\nCtrl+C requested a safe pause. Confirm? [y/N]: "
+        ).strip().lower()
+    except EOFError:
+        return True
+    return answer in {"y", "yes"}
+
+
 def _append_journal(path: Path, record: dict[str, Any]) -> None:
     """Append one tiny completion record; do not rewrite the full checkpoint."""
     with path.open("a", encoding="utf-8") as stream:
@@ -856,8 +869,11 @@ def synthesize_partitioned(
                     return_when=concurrent.futures.FIRST_COMPLETED,
                 )
             except KeyboardInterrupt:
-                stop_requested = True
-                stop_reason = "keyboard interrupt"
+                if _confirm_keyboard_pause():
+                    stop_requested = True
+                    stop_reason = "keyboard interrupt (confirmed)"
+                else:
+                    print("Pause cancelled. Synthesis continues.", flush=True)
                 done = set()
 
             key = _poll_control_key() if interactive_controls else None
@@ -945,9 +961,12 @@ def synthesize_partitioned(
 
         pool.shutdown(wait=True, cancel_futures=True)
     except KeyboardInterrupt:
-        stop_requested = True
-        stop_reason = "keyboard interrupt"
-        pool.shutdown(wait=True, cancel_futures=True)
+        if _confirm_keyboard_pause():
+            stop_requested = True
+            stop_reason = "keyboard interrupt (confirmed)"
+        else:
+            print("Pause cancelled. Synthesis continues.", flush=True)
+        pool.shutdown(wait=False, cancel_futures=False)
     finally:
         if futures:
             # Any submitted work is allowed to reach a safe partition boundary.
