@@ -9,7 +9,12 @@ import pytest
 torch = pytest.importorskip("torch")
 from torch import nn
 
-from n2s.backend.parallel import generate_partitioned_verilog, synthesize_partitioned
+from n2s.backend.parallel import (
+    _load_checkpoint,
+    _write_checkpoint,
+    generate_partitioned_verilog,
+    synthesize_partitioned,
+)
 from n2s.fixedpoint import compile_fixed_point
 from n2s.frontend.pytorch import from_pytorch
 
@@ -157,3 +162,101 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
         (tmp_path / "parallel" / "partition_state.json").read_text(encoding="utf-8")
     )
     assert len(state["completed"]) == report["partition_count"]
+
+
+@pytest.mark.skipif(
+    shutil.which("iverilog") is None or shutil.which("vvp") is None,
+    reason="Icarus Verilog is required for grouped partition RTL simulation",
+)
+def test_grouped_partitioned_rtl_matches_fixedpoint_reference(tmp_path):
+    fixed = _fixed_model()
+    manifest = generate_partitioned_verilog(
+        fixed, tmp_path / "grouped", module_name="n2s_grouped",
+        neurons_per_partition=2,
+    )
+    partition_paths = [
+        Path(manifest["partition_dir"]) / item["source"]
+        for item in manifest["partitions"]
+    ]
+    samples = np.random.default_rng(29).normal(size=(8, 4)).astype(np.float32)
+    quantized = fixed.quantize_input(samples)
+    expected = [
+        _pack(fixed.run_quantized(row.reshape(1, -1))[0])
+        for row in quantized
+    ]
+    vectors = [_pack(row) for row in quantized]
+    testbench = [
+        "module tb;",
+        "  logic signed [31:0] in_data;",
+        "  wire signed [15:0] out_data;",
+        "  n2s_grouped dut (.in_data(in_data), .out_data(out_data));",
+        "  initial begin",
+    ]
+    for value in vectors:
+        testbench.extend([
+            f"    in_data = 32'h{value:08x};",
+            "    #1;",
+            '    $display("N2S:%04h", out_data);',
+        ])
+    testbench.extend(["    $finish;", "  end", "endmodule", ""])
+    tb_path = tmp_path / "grouped_tb.sv"
+    tb_path.write_text("\n".join(testbench), encoding="utf-8")
+    executable = tmp_path / "grouped.vvp"
+    subprocess.run(
+        [
+            "iverilog", "-g2012", "-s", "tb", "-o", str(executable),
+            str(Path(manifest["top_file"])), *map(str, partition_paths), str(tb_path),
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    run = subprocess.run(
+        ["vvp", str(executable)], check=True, capture_output=True, text=True
+    )
+    actual = [
+        int(line.split("N2S:", 1)[1], 16)
+        for line in run.stdout.splitlines() if "N2S:" in line
+    ]
+    assert actual == expected
+    assert manifest["neurons_per_partition"] == 2
+    assert manifest["partition_count"] == 1 + 3 + 1 + 1
+
+
+def test_checkpoint_journal_recovers_completed_work_and_ignores_torn_tail(tmp_path):
+    state_path = tmp_path / "partition_state.json"
+    journal_path = tmp_path / "partition_journal.jsonl"
+    state = {
+        "schema": "n2s.partition-state/v2",
+        "top_module": "n2s_test",
+        "yosys_version": "Yosys test",
+        "manifest_sha256": "manifest",
+        "configuration": {"neurons_per_partition": 2},
+        "completed": {},
+    }
+    checkpoint = {
+        "source_sha256": "source-hash",
+        "mapped_sha256": "mapped-hash",
+        "yosys_version": "Yosys test",
+        "result": {"module": "n2s_test_l0_g0", "elapsed_seconds": 1.0},
+    }
+    journal_path.write_text(
+        json.dumps({
+            "type": "completed", "module": "n2s_test_l0_g0",
+            "checkpoint": checkpoint,
+        }) + "\n" + '{"type":"completed","module":',
+        encoding="utf-8",
+    )
+    restored = _load_checkpoint(
+        state_path, journal_path, version="Yosys test", top="n2s_test",
+        manifest_hash="manifest", configuration={"neurons_per_partition": 2},
+    )
+    assert restored["n2s_test_l0_g0"] == checkpoint
+
+    state["completed"] = restored
+    _write_checkpoint(state_path, journal_path, state)
+    assert json.loads(state_path.read_text(encoding="utf-8"))["completed"] == restored
+    assert journal_path.read_text(encoding="utf-8") == ""
+    again = _load_checkpoint(
+        state_path, journal_path, version="Yosys test", top="n2s_test",
+        manifest_hash="manifest", configuration={"neurons_per_partition": 2},
+    )
+    assert again == restored
