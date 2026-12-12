@@ -155,8 +155,11 @@ def test_partitioned_synthesis_writes_hierarchical_netlist_and_checkpoints(tmp_p
         *read_commands, "hierarchy -check -top n2s_parallel",
         "flatten -noscopeinfo", "stat -json -top n2s_parallel",
     ])
+    yosys_executable = shutil.which("yosys")
+    if yosys_executable is None:
+        pytest.skip("Yosys became unavailable before independent netlist verification")
     flattened = subprocess.run(
-        ["yosys", "-Q", "-p", flatten_script],
+        [yosys_executable, "-Q", "-p", flatten_script],
         check=True, capture_output=True, text=True,
     )
     flattened_stats = _extract_stats_payload(flattened.stdout + flattened.stderr)
