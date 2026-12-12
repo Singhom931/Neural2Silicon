@@ -90,6 +90,7 @@ def test_partitioned_rtl_matches_fixedpoint_reference(tmp_path, bias):
 
 def test_partitioned_neurons_use_balanced_adders_and_csd_requantization(tmp_path):
     fixed = _fixed_model()
+    fixed.layers[0].requant_multipliers[0] = 0x55555555
     manifest = generate_partitioned_verilog(
         fixed, tmp_path / "rtl", module_name="n2s_optimized"
     )
