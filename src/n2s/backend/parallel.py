@@ -668,10 +668,12 @@ def synthesize_partitioned(
                 previous_manifest.get("schema") == "n2s.partitioned-rtl/v2"
                 and previous_manifest.get("top_module") == _identifier(module_name)
             ):
-                neurons_per_partition = int(
+                saved_group_size = int(
                     previous_manifest.get("neurons_per_partition", 0)
                 )
-        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                if saved_group_size > 0:
+                    neurons_per_partition = saved_group_size
+        except (OSError, ValueError, TypeError, AttributeError, json.JSONDecodeError):
             neurons_per_partition = 0
     if neurons_per_partition == 0:
         # Aim for roughly four waves of work per worker while avoiding tiny
