@@ -22,7 +22,6 @@ from n2s.backend.verilog import (
     _csd_terms,
     _identifier,
     _literal,
-    _unsigned_literal,
     _validate_model,
 )
 from n2s.fixedpoint import FixedPointModel
