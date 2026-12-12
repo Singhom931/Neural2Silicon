@@ -409,7 +409,7 @@ def _read_tail(path: Path, limit: int = 8192) -> str:
 
 def _run_partition(
     executable: str, record: dict[str, str], source_dir: Path, work_dir: Path,
-    priority: str,
+    priority: str, environment: dict[str, str],
 ) -> dict[str, Any]:
     module = record["module"]
     source = source_dir / record["source"]
@@ -432,6 +432,7 @@ def _run_partition(
         stderr=subprocess.STDOUT,
         check=False,
         creationflags=_priority_flags(priority),
+        env=environment,
     )
     elapsed = time.monotonic() - started
     if run.returncode != 0 or not temporary.is_file():
@@ -620,6 +621,7 @@ def synthesize_partitioned(
     resume: bool = True,
     priority: str = "normal",
     neurons_per_partition: int = 0,
+    scratch_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Resource-aware parallel synthesis with explicit, resumable checkpoints.
 
@@ -662,6 +664,16 @@ def synthesize_partitioned(
     top = manifest["top_module"]
     work_dir = destination / "partition_jobs"
     work_dir.mkdir(parents=True, exist_ok=True)
+    scratch = (
+        Path(scratch_dir).expanduser().resolve()
+        if scratch_dir is not None else destination / "scratch"
+    )
+    scratch.mkdir(parents=True, exist_ok=True)
+    environment = os.environ.copy()
+    environment["TMPDIR"] = str(scratch)
+    if os.name == "nt":
+        environment["TEMP"] = str(scratch)
+        environment["TMP"] = str(scratch)
     version_run = subprocess.run([executable, "-V"], capture_output=True, text=True)
     if version_run.returncode:
         raise RuntimeError("Could not determine Yosys version.")
@@ -739,6 +751,9 @@ def synthesize_partitioned(
     ]
     futures: dict[concurrent.futures.Future[dict[str, Any]], dict[str, Any]] = {}
     next_index = 0
+    effective_workers = worker_count
+    max_active_workers = 0
+    last_memory_sample = 0.0
     stop_requested = False
     stop_reason = ""
     error: BaseException | None = None
@@ -748,16 +763,26 @@ def synthesize_partitioned(
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=worker_count)
     try:
         while next_index < len(pending) or futures:
-            while not stop_requested and next_index < len(pending) and len(futures) < worker_count:
+            now = time.monotonic()
+            if now - last_memory_sample >= 2.0:
+                current_available = _available_memory_bytes()
+                if current_available is not None:
+                    memory_limit = max(1, int(current_available // (2 * 1024**3)))
+                    effective_workers = min(worker_count, memory_limit)
+                else:
+                    effective_workers = worker_count
+                last_memory_sample = now
+            while not stop_requested and next_index < len(pending) and len(futures) < effective_workers:
                 record = pending[next_index]
                 next_index += 1
                 future = pool.submit(
                     _run_partition, executable, record,
-                    rtl_dir / "partitions", work_dir, priority,
+                    rtl_dir / "partitions", work_dir, priority, environment,
                 )
                 futures[future] = {
                     "record": record, "submitted": time.monotonic(),
                 }
+                max_active_workers = max(max_active_workers, len(futures))
 
             try:
                 done, _ = concurrent.futures.wait(
@@ -820,7 +845,7 @@ def synthesize_partitioned(
             bar = "#" * filled + "-" * (30 - filled)
             status = (
                 f"\r[{bar}] {percent:5.1f}% {completed_now}/{total} | "
-                f"active {len(futures)}/{worker_count} | elapsed {_format_eta(elapsed)} | "
+                f"active {len(futures)}/{effective_workers} (max {worker_count}) | elapsed {_format_eta(elapsed)} | "
                 f"ETA {_format_eta(eta)} | checkpoint {last_checkpoint} | "
                 f"{' ; '.join(active)[:180]}"
             )
@@ -873,10 +898,13 @@ def synthesize_partitioned(
             "partition_count": total,
             "restored_partitions": restored,
             "parallel_workers": worker_count,
+            "max_active_workers_observed": max_active_workers,
             "priority": priority,
+            "scratch_directory": str(scratch),
             "checkpoint_state": str(state_path),
             "checkpoint_journal": str(journal_path),
             "resume_command": "Rerun the same n2s synthesize-partitioned command with --resume.",
+            "scratch_directory": str(scratch),
             "elapsed_seconds": round(time.monotonic() - overall_started, 3),
         }
         _atomic_json(destination / "synthesis_report.json", report)
@@ -909,7 +937,7 @@ def synthesize_partitioned(
     final_run = subprocess.run(
         [executable, "-Q", "-l", str(final_log), "-s", str(script_path)],
         stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, check=False,
-        creationflags=_priority_flags(priority),
+        creationflags=_priority_flags(priority), env=environment,
     )
     final_seconds = time.monotonic() - final_started
     if final_run.returncode or not netlist_json.is_file() or not netlist_verilog.is_file():
@@ -935,7 +963,9 @@ def synthesize_partitioned(
         "standard_cell_library": None,
         "physical_layout_generated": False,
         "parallel_workers": worker_count,
+        "max_active_workers_observed": max_active_workers,
         "priority": priority,
+        "scratch_directory": str(scratch),
         "available_memory_bytes_at_start": available_memory,
         "neurons_per_partition": neurons_per_partition,
         "partition_count": total,
@@ -960,7 +990,8 @@ def synthesize_partitioned(
         "hierarchical_netlist": True,
         "limitations": [
             "Memory-aware worker selection uses a conservative available-RAM heuristic, not a hard memory cap.",
-            "Explicit --jobs overrides automatic worker selection and can exceed safe memory concurrency.",
+            "Explicit --jobs sets the concurrency ceiling; runtime memory sampling can temporarily throttle it.",
+            "Available-RAM sampling is heuristic and cannot guarantee that an individual Yosys task fits in memory.",
             "Partition boundaries can limit cross-neuron sharing and may increase generic cell count.",
             "Generic synthesis is not technology mapping or physical layout.",
         ],
