@@ -167,8 +167,9 @@ Use `--jobs 0` (the default) for automatic worker selection, currently capped at
 to avoid excessive RAM use; set a positive value to choose a worker count explicitly. The
 command regenerates a partitioned structural RTL design, checkpoints each completed leaf
 module, resumes only when its source hash and Yosys version match, and reports per-partition
-durations plus a live ETA based on completed jobs. The final netlist preserves hierarchy and
-contains the independently mapped neuron modules.
+durations plus a live ETA based on completed jobs. Each neuron uses a balanced INT32 adder tree
+and a constant-specialized CSD shift/add Q31 requantizer. The final netlist preserves hierarchy
+and contains the independently mapped neuron modules.
 
 This is process-level parallelism across independent neuron cones, not multithreaded ABC.
 Partition boundaries can prevent cross-neuron logic sharing and may increase cell area, so
