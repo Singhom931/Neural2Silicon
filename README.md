@@ -183,8 +183,11 @@ A partition interrupted before its completion record is safely rebuilt.
 The command uses normal process priority by default and automatic worker selection. Runtime
 memory sampling can temporarily reduce concurrency when available RAM falls; `--jobs` sets the
 maximum worker ceiling, not a hard memory cap. Use `--scratch-dir D:\n2s-scratch` to place
-Yosys temporary files on a fast SSD/NVMe drive. The final netlist preserves the grouped hierarchy. Each neuron uses a balanced INT32 adder tree and a constant-specialized
-CSD shift/add Q31 requantizer.
+Yosys temporary files on a fast SSD/NVMe drive. The final netlist preserves the grouped hierarchy. Each worker flattens only its own group;
+the instance-expanded generic cell count is calculated from group statistics and instance
+multiplicity, avoiding a potentially expensive whole-design flatten during final assembly.
+Each neuron uses a balanced INT32 adder tree and a constant-specialized CSD shift/add Q31
+requantizer.
 
 This is process-level parallelism across independent neuron cones, not multithreaded ABC.
 Partition boundaries can prevent cross-neuron logic sharing and may increase cell area, so
