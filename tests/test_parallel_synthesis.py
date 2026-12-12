@@ -88,6 +88,22 @@ def test_partitioned_rtl_matches_fixedpoint_reference(tmp_path, bias):
     assert manifest["partition_count"] == 1 + 5 + 2 + 1
 
 
+def test_partitioned_requantization_handles_zero_multiplier(tmp_path):
+    fixed = _fixed_model()
+    fixed.layers[0].requant_multipliers[0] = 0
+    manifest = generate_partitioned_verilog(
+        fixed, tmp_path / "zero", module_name="n2s_zero"
+    )
+    first_neuron = next(
+        item for item in manifest["partitions"]
+        if item["kind"] == "neuron" and item["module"] == "n2s_zero_l0_n0"
+    )
+    source = (Path(manifest["partition_dir"]) / first_neuron["source"]).read_text(
+        encoding="utf-8"
+    )
+    assert "product = 64'sd0;" in source
+
+
 def test_partitioned_neurons_use_balanced_adders_and_csd_requantization(tmp_path):
     fixed = _fixed_model()
     fixed.layers[0].requant_multipliers[0] = 0x55555555
