@@ -5,7 +5,7 @@ Example:
     --model output/mnist/model.json ^
     --calibration output/mnist/calibration.npy ^
     --output output/mnist/synthesis_benchmark ^
-    --jobs 4 --priority low --cpu-cores 2
+    --jobs 4 --priority normal --cpu-cores 0
 
 This benchmark performs real Yosys synthesis twice. It does not estimate or
 predict speedups. Use a small model first before running a large network.
@@ -48,7 +48,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=Path("output/synthesis-benchmark"))
     parser.add_argument("--module", default="n2s_core")
     parser.add_argument("--jobs", type=int, default=4)
-    parser.add_argument("--priority", choices=["low", "below-normal", "normal"], default="low")
+    parser.add_argument("--priority", choices=["low", "below-normal", "normal"], default="normal")
     parser.add_argument("--cpu-cores", type=int, default=0,
                         help="monolithic Yosys CPU affinity limit; 0 means unrestricted")
     parser.add_argument("--skip-monolithic", action="store_true",
