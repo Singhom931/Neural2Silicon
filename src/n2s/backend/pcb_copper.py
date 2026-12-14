@@ -1,0 +1,462 @@
+"""Geometry-encoded fixed-weight PCB crossbar prototype.
+
+This is an analytical copper-trace feasibility model, not a routed PCB.
+It maps signed matrix weights to differential copper conductances, selects
+serpentine trace dimensions, estimates fabrication quantization error, and
+emits a first-order ngspice deck for electrical validation.
+"""
+from __future__ import annotations
+
+import html
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+
+_COPPER_RESISTIVITY_20C_OHM_M = 1.724e-8
+_COPPER_TEMPERATURE_COEFFICIENT = 0.00393
+
+
+def copper_trace_resistance_ohm(
+    length_mm: float,
+    width_mm: float,
+    thickness_um: float,
+    *,
+    temperature_c: float = 20.0,
+    resistivity_20c_ohm_m: float = _COPPER_RESISTIVITY_20C_OHM_M,
+) -> float:
+    """Return DC resistance of a uniform copper trace using the bulk model."""
+    values = {
+        "length_mm": length_mm,
+        "width_mm": width_mm,
+        "thickness_um": thickness_um,
+        "temperature_c": temperature_c,
+        "resistivity_20c_ohm_m": resistivity_20c_ohm_m,
+    }
+    for name, value in values.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    if length_mm <= 0 or width_mm <= 0 or thickness_um <= 0:
+        raise ValueError("Trace length, width and copper thickness must be positive.")
+    if resistivity_20c_ohm_m <= 0:
+        raise ValueError("Copper resistivity must be positive.")
+    temperature_factor = 1.0 + _COPPER_TEMPERATURE_COEFFICIENT * (
+        temperature_c - 20.0
+    )
+    if temperature_factor <= 0:
+        raise ValueError("Temperature is outside the supported linear copper model.")
+    resistivity = resistivity_20c_ohm_m * temperature_factor
+    length_m = length_mm * 1e-3
+    width_m = width_mm * 1e-3
+    thickness_m = thickness_um * 1e-6
+    return resistivity * length_m / (width_m * thickness_m)
+
+
+def required_copper_length_mm(
+    resistance_ohm: float,
+    width_mm: float,
+    thickness_um: float,
+    *,
+    temperature_c: float = 20.0,
+) -> float:
+    """Invert the bulk copper resistance equation for trace length."""
+    if not math.isfinite(float(resistance_ohm)) or resistance_ohm <= 0:
+        raise ValueError("resistance_ohm must be finite and positive.")
+    unit_resistance = copper_trace_resistance_ohm(
+        1.0, width_mm, thickness_um, temperature_c=temperature_c
+    )
+    return resistance_ohm / unit_resistance
+
+
+def max_serpentine_length_mm(
+    width_mm: float,
+    *,
+    cell_width_mm: float = 25.0,
+    cell_height_mm: float = 25.0,
+    spacing_mm: float = 0.15,
+    edge_clearance_mm: float = 1.0,
+) -> float:
+    """Estimate centerline length capacity of a rectangular serpentine cell.
+
+    The estimate uses parallel straight runs joined by square U-turns. It is
+    a packing bound, not a routed-copper or DRC result.
+    """
+    values = (width_mm, cell_width_mm, cell_height_mm, spacing_mm, edge_clearance_mm)
+    if not all(math.isfinite(float(value)) for value in values):
+        raise ValueError("Serpentine dimensions must be finite.")
+    if width_mm <= 0 or spacing_mm < 0 or edge_clearance_mm < 0:
+        raise ValueError("Trace width must be positive; spacing and clearance cannot be negative.")
+    straight = cell_width_mm - 2.0 * edge_clearance_mm
+    usable_height = cell_height_mm - 2.0 * edge_clearance_mm
+    if straight <= 0 or usable_height <= 0:
+        raise ValueError("Cell dimensions must exceed twice the edge clearance.")
+    pitch = width_mm + spacing_mm
+    runs = int(math.floor(usable_height / pitch)) + 1
+    return runs * straight + max(0, runs - 1) * pitch
+
+
+def _width_candidates(min_width_mm: float, max_width_mm: float, grid_mm: float) -> list[float]:
+    if min_width_mm <= 0 or max_width_mm < min_width_mm or grid_mm <= 0:
+        raise ValueError("Invalid trace-width range or grid.")
+    count = int(math.floor((max_width_mm - min_width_mm) / grid_mm + 1e-9))
+    values = [round(min_width_mm + index * grid_mm, 6) for index in range(count + 1)]
+    if not math.isclose(values[-1], max_width_mm, abs_tol=1e-8):
+        values.append(float(max_width_mm))
+    return sorted(set(values), reverse=True)
+
+
+def solve_copper_trace_geometry(
+    resistance_ohm: float,
+    *,
+    copper_thickness_um: float = 35.0,
+    cell_width_mm: float = 25.0,
+    cell_height_mm: float = 25.0,
+    min_width_mm: float = 0.15,
+    max_width_mm: float = 0.50,
+    width_grid_mm: float = 0.025,
+    spacing_mm: float = 0.15,
+    edge_clearance_mm: float = 1.0,
+    length_grid_mm: float = 0.1,
+    temperature_c: float = 20.0,
+) -> dict[str, Any]:
+    """Choose the widest manufacturable trace that fits the target resistance.
+
+    Copper thickness is a layer-level stackup property. It is deliberately
+    shared by every trace in this prototype; ordinary PCB fabrication does
+    not independently set copper thickness for each trace.
+    """
+    if not math.isfinite(float(length_grid_mm)) or length_grid_mm <= 0:
+        raise ValueError("length_grid_mm must be finite and positive.")
+    candidates = _width_candidates(min_width_mm, max_width_mm, width_grid_mm)
+    rejected: list[dict[str, float]] = []
+    for width in candidates:
+        required = required_copper_length_mm(
+            resistance_ohm, width, copper_thickness_um, temperature_c=temperature_c
+        )
+        capacity = max_serpentine_length_mm(
+            width,
+            cell_width_mm=cell_width_mm,
+            cell_height_mm=cell_height_mm,
+            spacing_mm=spacing_mm,
+            edge_clearance_mm=edge_clearance_mm,
+        )
+        if required > capacity:
+            rejected.append({"width_mm": width, "required_length_mm": required, "capacity_mm": capacity})
+            continue
+        fabricated_length = max(length_grid_mm, round(required / length_grid_mm) * length_grid_mm)
+        actual_resistance = copper_trace_resistance_ohm(
+            fabricated_length, width, copper_thickness_um, temperature_c=temperature_c
+        )
+        return {
+            "shape": "serpentine",
+            "target_resistance_ohm": float(resistance_ohm),
+            "actual_resistance_ohm": float(actual_resistance),
+            "width_mm": float(width),
+            "target_length_mm": float(required),
+            "fabricated_length_mm": float(fabricated_length),
+            "length_grid_mm": float(length_grid_mm),
+            "copper_thickness_um": float(copper_thickness_um),
+            "temperature_c": float(temperature_c),
+            "cell_width_mm": float(cell_width_mm),
+            "cell_height_mm": float(cell_height_mm),
+            "spacing_mm": float(spacing_mm),
+            "edge_clearance_mm": float(edge_clearance_mm),
+            "estimated_capacity_mm": float(capacity),
+            "length_quantization_error_ohm": float(actual_resistance - resistance_ohm),
+            "geometry_model": "bulk_copper_dc_plus_serpentine_packing_estimate",
+            "manufacturing_status": "analytical_only_not_drc_checked",
+        }
+    best = rejected[-1] if rejected else None
+    detail = (
+        f" Best tested width {best['width_mm']:.3f} mm needs "
+        f"{best['required_length_mm']:.1f} mm, exceeding its estimated "
+        f"{best['capacity_mm']:.1f} mm cell capacity."
+        if best else ""
+    )
+    raise ValueError(
+        f"Target resistance {resistance_ohm:g} ohm cannot fit the configured "
+        f"{cell_width_mm:g} x {cell_height_mm:g} mm copper cell.{detail}"
+    )
+
+
+def encode_fixed_weight_matrix(
+    weights: np.ndarray,
+    *,
+    copper_thickness_um: float = 35.0,
+    min_resistance_ohm: float = 0.15,
+    max_resistance_ohm: float = 1.5,
+    cell_width_mm: float = 25.0,
+    cell_height_mm: float = 25.0,
+    min_width_mm: float = 0.15,
+    max_width_mm: float = 0.50,
+    width_grid_mm: float = 0.025,
+    spacing_mm: float = 0.15,
+    length_grid_mm: float = 0.1,
+    temperature_c: float = 20.0,
+) -> dict[str, Any]:
+    """Map a 2-D signed weight matrix to fixed differential copper traces."""
+    matrix = np.asarray(weights, dtype=np.float64)
+    if matrix.ndim != 2 or not matrix.size:
+        raise ValueError("weights must be a non-empty 2-D matrix.")
+    if not np.all(np.isfinite(matrix)):
+        raise ValueError("weights must contain only finite values.")
+    if not math.isfinite(min_resistance_ohm) or not math.isfinite(max_resistance_ohm):
+        raise ValueError("Resistance limits must be finite.")
+    if min_resistance_ohm <= 0 or max_resistance_ohm <= min_resistance_ohm:
+        raise ValueError("Require 0 < min_resistance_ohm < max_resistance_ohm.")
+
+    g_min = 1.0 / max_resistance_ohm
+    g_max = 1.0 / min_resistance_ohm
+    max_abs_weight = float(np.max(np.abs(matrix)))
+    conductance_scale = (g_max - g_min) / max_abs_weight if max_abs_weight else 1.0
+    cells: list[dict[str, Any]] = []
+    reconstructed = np.zeros_like(matrix)
+    for output_index in range(matrix.shape[0]):
+        for input_index in range(matrix.shape[1]):
+            weight = float(matrix[output_index, input_index])
+            g_positive = g_min + max(weight, 0.0) * conductance_scale
+            g_negative = g_min + max(-weight, 0.0) * conductance_scale
+            if g_positive > g_max * (1.0 + 1e-10) or g_negative > g_max * (1.0 + 1e-10):
+                raise ValueError("Weight exceeds the configured conductance range.")
+            positive = solve_copper_trace_geometry(
+                1.0 / g_positive,
+                copper_thickness_um=copper_thickness_um,
+                cell_width_mm=cell_width_mm,
+                cell_height_mm=cell_height_mm,
+                min_width_mm=min_width_mm,
+                max_width_mm=max_width_mm,
+                width_grid_mm=width_grid_mm,
+                spacing_mm=spacing_mm,
+                length_grid_mm=length_grid_mm,
+                temperature_c=temperature_c,
+            )
+            negative = solve_copper_trace_geometry(
+                1.0 / g_negative,
+                copper_thickness_um=copper_thickness_um,
+                cell_width_mm=cell_width_mm,
+                cell_height_mm=cell_height_mm,
+                min_width_mm=min_width_mm,
+                max_width_mm=max_width_mm,
+                width_grid_mm=width_grid_mm,
+                spacing_mm=spacing_mm,
+                length_grid_mm=length_grid_mm,
+                temperature_c=temperature_c,
+            )
+            actual_g_positive = 1.0 / positive["actual_resistance_ohm"]
+            actual_g_negative = 1.0 / negative["actual_resistance_ohm"]
+            actual_weight = (actual_g_positive - actual_g_negative) / conductance_scale
+            reconstructed[output_index, input_index] = actual_weight
+            cells.append({
+                "output_index": output_index,
+                "input_index": input_index,
+                "target_weight": weight,
+                "reconstructed_weight": float(actual_weight),
+                "weight_error": float(actual_weight - weight),
+                "positive": positive,
+                "negative": negative,
+            })
+
+    errors = reconstructed - matrix
+    return {
+        "schema": "n2s.pcb-copper-weight-encoding/v1",
+        "backend": "fixed_differential_copper_trace_matrix",
+        "matrix_shape": list(matrix.shape),
+        "weight_count": int(matrix.size),
+        "physical_trace_count": int(matrix.size * 2),
+        "encoding": "G_positive - G_negative, with common-mode minimum conductance",
+        "copper_material": "bulk_copper",
+        "copper_resistivity_20c_ohm_m": _COPPER_RESISTIVITY_20C_OHM_M,
+        "copper_temperature_coefficient_per_c": _COPPER_TEMPERATURE_COEFFICIENT,
+        "copper_thickness_um": float(copper_thickness_um),
+        "copper_thickness_scope": "uniform_per_copper_layer_not_per_trace",
+        "min_resistance_ohm": float(min_resistance_ohm),
+        "max_resistance_ohm": float(max_resistance_ohm),
+        "g_min_siemens": float(g_min),
+        "g_max_siemens": float(g_max),
+        "conductance_scale_siemens_per_weight": float(conductance_scale),
+        "cell_size_mm": [float(cell_width_mm), float(cell_height_mm)],
+        "width_range_mm": [float(min_width_mm), float(max_width_mm)],
+        "width_grid_mm": float(width_grid_mm),
+        "spacing_mm": float(spacing_mm),
+        "length_grid_mm": float(length_grid_mm),
+        "temperature_c": float(temperature_c),
+        "target_weights": matrix.tolist(),
+        "reconstructed_weights_after_length_quantization": reconstructed.tolist(),
+        "max_abs_weight_error": float(np.max(np.abs(errors))),
+        "rmse_weight_error": float(np.sqrt(np.mean(np.square(errors)))),
+        "cells": cells,
+        "limitations": [
+            "This is a bulk-copper DC and serpentine-packing estimate, not a field solver.",
+            "Copper thickness is selected per PCB copper layer, not independently per trace.",
+            "The preview is not a routed PCB and has no Gerber, drill, DRC or fabrication signoff.",
+            "Crossbar loading, via resistance, skin effect, parasitic capacitance, mutual coupling, amplifier offsets and thermal gradients are not yet modelled.",
+            "Copper trace resistance is low; the prototype uses a deliberately low-ohm conductance range and requires a low-voltage, current-aware analog front end.",
+            "A passive copper matrix alone does not implement nonlinear Transformer operations.",
+        ],
+    }
+
+
+def generate_matrix_spice_deck(
+    design: dict[str, Any],
+    input_vector: np.ndarray,
+    *,
+    input_voltage_scale_v: float = 1e-3,
+    transimpedance_ohm: float = 10.0,
+) -> tuple[str, dict[str, Any]]:
+    """Generate a first-order differential-resistor matrix ngspice deck."""
+    vector = np.asarray(input_vector, dtype=np.float64).reshape(-1)
+    rows, columns = design["matrix_shape"]
+    if vector.size != columns:
+        raise ValueError(f"input_vector has {vector.size} values; expected {columns}.")
+    if not np.all(np.isfinite(vector)):
+        raise ValueError("input_vector must contain only finite values.")
+    if not math.isfinite(input_voltage_scale_v) or input_voltage_scale_v <= 0:
+        raise ValueError("input_voltage_scale_v must be finite and positive.")
+    if not math.isfinite(transimpedance_ohm) or transimpedance_ohm <= 0:
+        raise ValueError("transimpedance_ohm must be finite and positive.")
+
+    lines = [
+        "* Neural2Silicon fixed-weight PCB copper crossbar prototype.",
+        "* Copper traces are represented by their geometry-derived DC resistances.",
+        "* Input sources, virtual-ground clamps and TIAs are ideal first-order models.",
+        "* This deck does not include PCB field extraction or amplifier macromodels.",
+        ".option numdgt=12",
+        ".temp 20",
+        "",
+    ]
+    for index, value in enumerate(vector):
+        lines.append(f"V_IN_{index} in_{index} 0 DC {input_voltage_scale_v * value:.12g}")
+    for row in range(rows):
+        lines.extend([
+            f"V_SUM_P_{row} sum_p_{row} 0 DC 0",
+            f"V_SUM_N_{row} sum_n_{row} 0 DC 0",
+        ])
+    cell_by_index = {
+        (cell["output_index"], cell["input_index"]): cell for cell in design["cells"]
+    }
+    for output_index in range(rows):
+        for input_index in range(columns):
+            cell = cell_by_index[(output_index, input_index)]
+            positive_r = cell["positive"]["actual_resistance_ohm"]
+            negative_r = cell["negative"]["actual_resistance_ohm"]
+            lines.append(
+                f"R_P_{output_index}_{input_index} in_{input_index} "
+                f"sum_p_{output_index} {positive_r:.12g}"
+            )
+            lines.append(
+                f"R_N_{output_index}_{input_index} in_{input_index} "
+                f"sum_n_{output_index} {negative_r:.12g}"
+            )
+        lines.append(
+            f"B_OUT_{output_index} out_{output_index} 0 "
+            f"V = {{{transimpedance_ohm:.12g} * "
+            f"(I(V_SUM_P_{output_index}) - I(V_SUM_N_{output_index}))}}"
+        )
+    lines.extend(["", ".control", "set noaskquit", "op"])
+    for output_index in range(rows):
+        lines.append(f"print v(out_{output_index})")
+    lines.extend(["quit", ".endc", ".end", ""])
+
+    actual_weights = np.asarray(
+        design["reconstructed_weights_after_length_quantization"], dtype=np.float64
+    )
+    scale = float(design["conductance_scale_siemens_per_weight"])
+    expected = (
+        transimpedance_ohm
+        * input_voltage_scale_v
+        * scale
+        * (actual_weights @ vector)
+    )
+    ideal = (
+        transimpedance_ohm
+        * input_voltage_scale_v
+        * scale
+        * (np.asarray(design["target_weights"], dtype=np.float64) @ vector)
+    )
+    return "\n".join(lines), {
+        "input_vector": vector.tolist(),
+        "input_voltage_scale_v": float(input_voltage_scale_v),
+        "transimpedance_ohm": float(transimpedance_ohm),
+        "expected_output_volts_from_quantized_geometry": expected.tolist(),
+        "ideal_output_volts_from_target_weights": ideal.tolist(),
+        "max_abs_output_error_volts": float(np.max(np.abs(expected - ideal))),
+        "simulation_performed": False,
+    }
+
+
+def geometry_preview_svg(design: dict[str, Any]) -> str:
+    """Create a schematic weight/geometry summary; not a fabrication layout."""
+    rows, columns = design["matrix_shape"]
+    cell_w, cell_h = 260, 104
+    margin = 24
+    width = margin * 2 + columns * cell_w
+    height = margin * 2 + rows * cell_h
+    cell_lookup = {
+        (cell["output_index"], cell["input_index"]): cell for cell in design["cells"]
+    }
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
+        '<rect width="100%" height="100%" fill="#ffffff"/>',
+        '<text x="24" y="18" font-family="sans-serif" font-size="13" fill="#111">GENN copper geometry summary — schematic, not PCB artwork</text>',
+    ]
+    for row in range(rows):
+        for col in range(columns):
+            cell = cell_lookup[(row, col)]
+            x = margin + col * cell_w
+            y = margin + 20 + row * cell_h
+            p = cell["positive"]
+            n = cell["negative"]
+            parts.append(
+                f'<rect x="{x}" y="{y}" width="{cell_w - 10}" height="{cell_h - 8}" '
+                'fill="#f7f8fa" stroke="#87909c" stroke-width="1"/>'
+            )
+            parts.append(
+                f'<text x="{x + 10}" y="{y + 19}" font-family="sans-serif" font-size="12" fill="#111">'
+                f'W[{row},{col}] = {cell["target_weight"]:.5g}</text>'
+            )
+            parts.append(
+                f'<text x="{x + 10}" y="{y + 39}" font-family="sans-serif" font-size="10" fill="#155e75">'
+                f'P: {p["fabricated_length_mm"]:.1f} mm × {p["width_mm"]:.3f} mm, '
+                f'{p["actual_resistance_ohm"]:.4g} Ω</text>'
+            )
+            parts.append(
+                f'<text x="{x + 10}" y="{y + 57}" font-family="sans-serif" font-size="10" fill="#9a3412">'
+                f'N: {n["fabricated_length_mm"]:.1f} mm × {n["width_mm"]:.3f} mm, '
+                f'{n["actual_resistance_ohm"]:.4g} Ω</text>'
+            )
+            parts.append(
+                f'<text x="{x + 10}" y="{y + 77}" font-family="sans-serif" font-size="10" fill="#555">'
+                f'error: {cell["weight_error"]:+.3g}</text>'
+            )
+    parts.append("</svg>")
+    return "\n".join(parts)
+
+
+def write_pcb_copper_prototype(
+    weights: np.ndarray,
+    input_vector: np.ndarray | None,
+    output_dir: str | Path,
+    **design_options: Any,
+) -> dict[str, Any]:
+    """Write the geometry report, preview SVG and SPICE deck for a fixed matrix."""
+    destination = Path(output_dir).expanduser()
+    destination.mkdir(parents=True, exist_ok=True)
+    design = encode_fixed_weight_matrix(weights, **design_options)
+    vector = (
+        np.zeros(design["matrix_shape"][1], dtype=np.float64)
+        if input_vector is None
+        else np.asarray(input_vector, dtype=np.float64)
+    )
+    deck, electrical = generate_matrix_spice_deck(design, vector)
+    design["electrical_reference"] = electrical
+    (destination / "geometry_report.json").write_text(
+        json.dumps(design, indent=2) + "\n", encoding="utf-8"
+    )
+    (destination / "matrix.spice").write_text(deck, encoding="utf-8")
+    (destination / "geometry_preview.svg").write_text(
+        geometry_preview_svg(design), encoding="utf-8"
+    )
+    return design
