@@ -85,9 +85,13 @@ def test_sequential_rtl_matches_fixedpoint_reference(tmp_path):
     tb_path.write_text("\n".join(tb), encoding="utf-8")
 
     executable = tmp_path / "sequential.vvp"
-    subprocess.run(
+    compile_result = subprocess.run(
         ["iverilog", "-g2012", "-s", "tb", "-o", str(executable), str(rtl_path), str(tb_path)],
-        check=True, capture_output=True, text=True,
+        check=False, capture_output=True, text=True,
+    )
+    assert compile_result.returncode == 0, (
+        "Icarus Verilog compilation failed:\\n"
+        + compile_result.stdout + "\\n" + compile_result.stderr
     )
     run = subprocess.run(
         ["vvp", str(executable)], check=True, capture_output=True, text=True, timeout=30,
