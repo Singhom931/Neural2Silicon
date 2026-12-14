@@ -121,8 +121,11 @@ def test_write_prototype_creates_reproducible_artifacts(tmp_path):
     assert (output / "geometry_report.json").is_file()
     assert (output / "matrix.spice").is_file()
     assert (output / "geometry_preview.svg").is_file()
+    assert (output / "resistor_routes.json").is_file()
+    assert (output / "resistor_routes.svg").is_file()
     loaded = json.loads((output / "geometry_report.json").read_text())
     assert loaded["schema"] == report["schema"]
+    assert loaded["physical_route_reference"]["trace_count"] == 32
 
 
 def test_electrical_budget_reports_driver_current_trace_current_and_power():
