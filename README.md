@@ -206,6 +206,30 @@ uses a 2% relative tolerance and 10 µV absolute tolerance against the
 floating-point IR; a mismatch is a failed simulation check, not silently
 accepted as a successful analog mapping.
 
+### Geometry-encoded fixed-weight PCB copper experiment
+
+The new `pcb-copper-prototype` command explores encoding a fixed signed
+weight matrix directly into ordinary PCB copper. Each weight is represented
+by a differential pair of copper-trace conductances. The first-order model
+selects trace width and serpentine length for a uniform copper-layer
+thickness, quantizes the length, and reports the reconstructed-weight error.
+It emits a geometry report, a schematic SVG summary and an ngspice matrix
+deck.
+
+Example:
+
+    n2s pcb-copper-prototype weights.npy --input input.npy \
+      --copper-thickness-um 35 --output output/pcb-copper
+
+This is an analytical prototype, not a fabrication-ready PCB. Copper
+thickness is a layer-level stackup choice, not a per-trace variable. The
+serpentine capacity estimate is not a routed layout; the SVG is not PCB
+artwork. The generated SPICE deck uses ideal input sources, virtual-ground
+clamps and behavioral TIAs. Gerber generation, via and pad routing, DRC,
+field extraction, amplifier design, and physical measurements remain future
+work. The default low-ohm conductance range must be validated against the
+actual current, input-voltage and thermal limits of the analog front end.
+
 ## Roadmap
 
 - [x] Repository and project skeleton
@@ -227,6 +251,9 @@ accepted as a successful analog mapping.
 - [x] Initial SKY130 P+ poly resistor crossbar deck generation (TIA/ReLU remain ideal)
 - [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
 - [x] SKY130 P+ poly resistor crossbar ngspice simulation against the floating-point IR
+- [x] Initial bulk-copper geometry model for fixed differential PCB weight matrices
+- [ ] Route copper traces, vias and pads; generate Gerber/drill files and run PCB DRC
+- [ ] Validate copper-matrix electrical behavior with extracted parasitics and a physical PCB
 - [ ] Transistor-level TIA/ReLU, extracted parasitics, variability and corner characterization
 
 ## Continuous integration
