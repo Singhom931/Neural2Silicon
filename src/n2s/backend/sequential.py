@@ -176,6 +176,12 @@ def generate_sequential_verilog(
         "                    if (start) begin",
         "                        input_reg <= in_data;",
         "                        feature_index <= '0;",
+    ])
+    for index, layer in enumerate(model.layers):
+        if layer.op_type == "Linear":
+            for neuron in range(len(layer.weight.values)):
+                lines.append(f"                        layer_{index}_neuron_{neuron}_accumulator <= '0;")
+    lines.extend([
         "                        state <= S_LAYER_0;",
         "                    end",
         "                end",
@@ -220,7 +226,7 @@ def generate_sequential_verilog(
             exponent = int(layer.requant_shifts[0])
             for feature in range(width):
                 pre = (
-                    f"({source}[{feature * 8} +: 8][7] ? 32'sd0 : "
+                    f"({source}[{feature * 8 + 7}] ? 32'sd0 : "
                     f"{{{{24{{{source}[{feature * 8 + 7}]}}}}, {source}[{feature * 8} +: 8]}})"
                     if layer.op_type == "ReLU"
                     else f"{{{{24{{{source}[{feature * 8 + 7}]}}}}, {source}[{feature * 8} +: 8]}}"
