@@ -261,3 +261,22 @@ designs. It explicitly excludes mux, accumulator, activation, routing, memory,
 clock and I/O delays. Treat these latency figures as lower bounds, not silicon
 predictions. The next implementation step is sequential RTL generation and
 cycle-accurate comparison against the fixed-point reference.
+
+Generate cycle-driven RTL for the one-weight-multiplier-per-neuron experiment:
+
+    n2s verilog-sequential-ir output/demo/model.json calibration.npy \
+      --module n2s_sequential \
+      --output output/sequential-verilog
+
+The resulting sequential_model.sv exposes clk, active-low rst_n, start,
+ready, out_valid, packed INT8 input and packed INT8 output. Assert start
+for one clock while ready is high. The design then processes each Linear
+layer's input features serially while all neurons in that layer operate in
+parallel; out_valid pulses when the complete result is ready. The weights
+are compile-time constants selected by a feature-index mux, not a weight ROM.
+This RTL is an experimental area/latency trade-off. Its weight-multiplier
+count is one per output neuron, but Q31 requantization arithmetic remains
+separate, and the extra cycles make it unlikely to be the final choice when
+minimum single-inference latency is the overriding goal. Simulate and
+synthesize both architectures before choosing.
+
