@@ -211,6 +211,12 @@ def encode_fixed_weight_matrix(
     g_max = 1.0 / min_resistance_ohm
     max_abs_weight = float(np.max(np.abs(matrix)))
     conductance_scale = (g_max - g_min) / max_abs_weight if max_abs_weight else 1.0
+    # Reserve two non-overlapping side-by-side lanes per signed weight:
+    # one for positive conductance and one for negative conductance.
+    trace_lane_width_mm = (cell_width_mm - spacing_mm) / 2.0
+    if trace_lane_width_mm <= 0:
+        raise ValueError("cell_width_mm must exceed spacing_mm for differential trace lanes.")
+
     cells: list[dict[str, Any]] = []
     reconstructed = np.zeros_like(matrix)
     for output_index in range(matrix.shape[0]):
@@ -223,7 +229,7 @@ def encode_fixed_weight_matrix(
             positive = solve_copper_trace_geometry(
                 1.0 / g_positive,
                 copper_thickness_um=copper_thickness_um,
-                cell_width_mm=cell_width_mm,
+                cell_width_mm=trace_lane_width_mm,
                 cell_height_mm=cell_height_mm,
                 min_width_mm=min_width_mm,
                 max_width_mm=max_width_mm,
@@ -235,7 +241,7 @@ def encode_fixed_weight_matrix(
             negative = solve_copper_trace_geometry(
                 1.0 / g_negative,
                 copper_thickness_um=copper_thickness_um,
-                cell_width_mm=cell_width_mm,
+                cell_width_mm=trace_lane_width_mm,
                 cell_height_mm=cell_height_mm,
                 min_width_mm=min_width_mm,
                 max_width_mm=max_width_mm,
@@ -277,6 +283,8 @@ def encode_fixed_weight_matrix(
         "g_max_siemens": float(g_max),
         "conductance_scale_siemens_per_weight": float(conductance_scale),
         "cell_size_mm": [float(cell_width_mm), float(cell_height_mm)],
+        "differential_trace_lane_width_mm": float(trace_lane_width_mm),
+        "differential_trace_lane_layout": "positive and negative paths assigned separate side-by-side half-width lanes",
         "width_range_mm": [float(min_width_mm), float(max_width_mm)],
         "width_grid_mm": float(width_grid_mm),
         "spacing_mm": float(spacing_mm),
