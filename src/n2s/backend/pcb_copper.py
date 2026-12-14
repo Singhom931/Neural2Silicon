@@ -534,14 +534,28 @@ def write_pcb_copper_prototype(
     )
     deck, electrical = generate_matrix_spice_deck(design, vector)
     from .pcb_route import write_resistor_route_artifacts
+    from .pcb_bus import build_bus_routes
 
     routes = write_resistor_route_artifacts(design, destination)
+    buses = build_bus_routes(routes)
+    (destination / "bus_routes.json").write_text(
+        json.dumps(buses, indent=2) + "\\n", encoding="utf-8"
+    )
     design["physical_route_reference"] = {
         "schema": routes["schema"],
         "trace_count": routes["trace_count"],
         "connectivity_status": routes["connectivity_status"],
         "manufacturing_status": routes["manufacturing_status"],
         "max_abs_centerline_length_error_mm": routes["validation"]["max_abs_centerline_length_error_mm"],
+    }
+    design["physical_bus_reference"] = {
+        "schema": buses["schema"],
+        "net_count": buses["net_count"],
+        "endpoint_via_count": buses["endpoint_via_count"],
+        "segment_count": buses["segment_count"],
+        "connectivity_status": buses["connectivity_status"],
+        "manufacturing_status": buses["manufacturing_status"],
+        "validation": buses["validation"],
     }
     design["electrical_reference"] = electrical
     (destination / "geometry_report.json").write_text(
