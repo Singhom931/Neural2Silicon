@@ -11,7 +11,9 @@ The n2s.backend.pcb_copper module:
 - Solves for trace length at candidate widths and a board-level copper thickness.
 - Estimates whether a serpentine trace fits in a configured matrix cell.
 - Quantizes trace length to a configurable fabrication grid and reports the resulting reconstructed-weight error.
+- Estimates per-input driver current, per-trace current, total copper dissipation and TIA output levels.
 - Emits a first-order ngspice deck using the geometry-derived resistances.
+- Can run ngspice and compare simulated output voltages with the quantized-geometry matrix reference.
 - Writes a JSON report and a schematic geometry summary SVG.
 
 The default experiment uses 35 um copper, a 25 x 25 mm cell, 0.15-0.50 mm trace widths, 0.15 mm spacing, and a 0.1 mm trace-length grid. The differential conductance range corresponds to 0.15-1.5 ohm target traces. These are engineering starting assumptions, not a validated PCB process recipe.
@@ -30,16 +32,19 @@ Copper has very low resistivity. The initial low-ohm encoding range is chosen to
 
 The first milestone is to compare the analytical report and SPICE result, then replace the packing estimate with a routed PCB implementation and manufacturing-rule checks. Only after that should a physical prototype be ordered.
 
+The electrical budget is still an ideal DC estimate: it assumes ideal input voltage sources and virtual-ground output nodes. It is useful for rejecting obviously excessive current and power, but it is not an amplifier stability, thermal, signal-integrity or transient analysis.
+
 ## Run
 
 Prepare a 4 x 4 NumPy matrix of trained weights and an optional four-element input vector:
 
-    n2s pcb-copper-prototype weights.npy --input input.npy --output output/pcb-copper
+    n2s pcb-copper-prototype weights.npy --input input.npy --output output/pcb-copper --simulate
 
 The command writes:
 
 - geometry_report.json — target and reconstructed weights, each trace's width/length/resistance, and error metrics.
 - matrix.spice — first-order differential-resistor matrix deck.
 - geometry_preview.svg — schematic summary, not a fabrication layout.
+- ngspice_report.json and ngspice.log — generated when --simulate is used.
 
 Use --copper-thickness-um to evaluate another uniform layer thickness.
