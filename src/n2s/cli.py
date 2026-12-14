@@ -449,6 +449,25 @@ def _inspect_openlane(
     print(f"\nOpenLane inspection report written to: {destination}")
     return 0 if report["run_directory_found"] else 1
 
+def _estimate_neuron_parallel(
+    fixedpoint_path: str,
+    output_path: str,
+    clock_mhz: float,
+) -> int:
+    from n2s.backend.architecture import estimate_one_multiplier_per_neuron
+
+    fixedpoint_model = json.loads(
+        Path(fixedpoint_path).expanduser().read_text(encoding="utf-8")
+    )
+    report = estimate_one_multiplier_per_neuron(fixedpoint_model, clock_mhz=clock_mhz)
+    destination = Path(output_path).expanduser()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    print(f"\nArchitecture estimate written to: {destination.resolve()}")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="n2s", description="Neural network to hardware compiler (early development)."
@@ -547,7 +566,16 @@ def main() -> None:
     analog_parser.add_argument("--output", default="output/analog", help="output directory for SPICE files")
     analog_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
     analog_parser.add_argument("--device-calibration", default=None, help="device_calibration.json produced by calibrate-analog-device")
+    estimate_parser = subparsers.add_parser(
+        "estimate-neuron-parallel",
+        help="estimate one-multiplier-per-neuron resources and ideal scheduling latency",
+    )
+    estimate_parser.add_argument("fixedpoint_model", help="fixedpoint_model.json produced by fixedpoint-ir")
+    estimate_parser.add_argument("--clock-mhz", type=float, default=250.0)
+    estimate_parser.add_argument("--output", default="output/architecture/neuron_parallel_estimate.json")
     args = parser.parse_args()
+    if args.command == "estimate-neuron-parallel":
+        raise SystemExit(_estimate_neuron_parallel(args.fixedpoint_model, args.output, args.clock_mhz))
     if args.command == "demo":
         raise SystemExit(_demo(args.output, compact=args.compact))
     if args.command == "import-onnx":
