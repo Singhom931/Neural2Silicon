@@ -449,6 +449,46 @@ def _inspect_openlane(
     print(f"\nOpenLane inspection report written to: {destination}")
     return 0 if report["run_directory_found"] else 1
 
+
+def _pcb_copper_prototype(
+    weights_path: str,
+    input_path: str | None,
+    output_dir: str,
+    copper_thickness_um: float,
+    cell_width_mm: float,
+    cell_height_mm: float,
+    min_resistance_ohm: float,
+    max_resistance_ohm: float,
+) -> int:
+    from n2s.backend.pcb_copper import write_pcb_copper_prototype
+
+    weights = np.load(weights_path, allow_pickle=False)
+    input_vector = np.load(input_path, allow_pickle=False) if input_path else None
+    report = write_pcb_copper_prototype(
+        weights,
+        input_vector,
+        output_dir,
+        copper_thickness_um=copper_thickness_um,
+        cell_width_mm=cell_width_mm,
+        cell_height_mm=cell_height_mm,
+        min_resistance_ohm=min_resistance_ohm,
+        max_resistance_ohm=max_resistance_ohm,
+    )
+    print(json.dumps({
+        "schema": report["schema"],
+        "matrix_shape": report["matrix_shape"],
+        "physical_trace_count": report["physical_trace_count"],
+        "max_abs_weight_error": report["max_abs_weight_error"],
+        "rmse_weight_error": report["rmse_weight_error"],
+        "artifacts": [
+            str(Path(output_dir).resolve() / "geometry_report.json"),
+            str(Path(output_dir).resolve() / "matrix.spice"),
+            str(Path(output_dir).resolve() / "geometry_preview.svg"),
+        ],
+    }, indent=2))
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="n2s", description="Neural network to hardware compiler (early development)."
@@ -547,7 +587,28 @@ def main() -> None:
     analog_parser.add_argument("--output", default="output/analog", help="output directory for SPICE files")
     analog_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
     analog_parser.add_argument("--device-calibration", default=None, help="device_calibration.json produced by calibrate-analog-device")
+    pcb_parser = subparsers.add_parser(
+        "pcb-copper-prototype",
+        help="encode a fixed weight matrix into differential PCB copper trace geometry",
+    )
+    pcb_parser.add_argument("weights", help="2-D NumPy .npy file containing fixed weights")
+    pcb_parser.add_argument("--input", default=None, help="optional input-vector .npy file")
+    pcb_parser.add_argument("--output", default="output/pcb-copper")
+    pcb_parser.add_argument("--copper-thickness-um", type=float, default=35.0,
+                            help="uniform copper thickness for the selected PCB layer")
+    pcb_parser.add_argument("--cell-width-mm", type=float, default=25.0)
+    pcb_parser.add_argument("--cell-height-mm", type=float, default=25.0)
+    pcb_parser.add_argument("--min-resistance-ohm", type=float, default=0.15)
+    pcb_parser.add_argument("--max-resistance-ohm", type=float, default=1.5)
     args = parser.parse_args()
+    if args.command == "pcb-copper-prototype":
+        raise SystemExit(
+            _pcb_copper_prototype(
+                args.weights, args.input, args.output,
+                args.copper_thickness_um, args.cell_width_mm, args.cell_height_mm,
+                args.min_resistance_ohm, args.max_resistance_ohm,
+            )
+        )
     if args.command == "demo":
         raise SystemExit(_demo(args.output, compact=args.compact))
     if args.command == "import-onnx":
