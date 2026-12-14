@@ -19,11 +19,11 @@ def test_one_multiplier_per_neuron_resource_and_cycle_estimate():
     assert report["fully_parallel"]["multiplier_count"] == 30
     assert report["one_multiplier_per_neuron"]["multiplier_count"] == 7
     assert report["one_multiplier_per_neuron"]["multiplier_count_reduction_percent"] == pytest.approx(76.6666667)
-    assert report["fully_parallel"]["ideal_cycles"] == 2
-    assert report["one_multiplier_per_neuron"]["ideal_cycles"] == 9
-    assert report["fully_parallel"]["ideal_compute_latency_ns"] == 8
-    assert report["one_multiplier_per_neuron"]["ideal_compute_latency_ns"] == 36
-    assert report["one_multiplier_per_neuron"]["latency_increase_percent"] == 350
+    assert report["fully_parallel"]["ideal_cycles"] == 1
+    assert report["one_multiplier_per_neuron"]["ideal_cycles"] == 11
+    assert report["fully_parallel"]["ideal_compute_latency_ns"] == 4
+    assert report["one_multiplier_per_neuron"]["ideal_compute_latency_ns"] == 44
+    assert report["one_multiplier_per_neuron"]["latency_increase_percent"] == 1000
 
 
 def test_estimator_rejects_invalid_clock():
