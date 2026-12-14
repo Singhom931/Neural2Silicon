@@ -1,9 +1,11 @@
 import json
+import shutil
 
 import numpy as np
 import pytest
 
 from n2s.backend.pcb_copper import (
+    calculate_electrical_budget,
     copper_trace_resistance_ohm,
     encode_fixed_weight_matrix,
     generate_matrix_spice_deck,
@@ -120,3 +122,44 @@ def test_write_prototype_creates_reproducible_artifacts(tmp_path):
     assert (output / "geometry_preview.svg").is_file()
     loaded = json.loads((output / "geometry_report.json").read_text())
     assert loaded["schema"] == report["schema"]
+
+
+def test_electrical_budget_reports_driver_current_trace_current_and_power():
+    design = encode_fixed_weight_matrix(np.eye(4, dtype=np.float64))
+    budget = calculate_electrical_budget(
+        design, np.ones(4), input_voltage_scale_v=1e-3
+    )
+    assert budget["max_abs_input_driver_current_a"] > 0
+    assert budget["max_abs_trace_current_a"] > 0
+    assert budget["total_copper_trace_dissipation_w"] > 0
+    assert len(budget["input_driver_current_a"]) == 4
+    assert len(budget["output_voltage_v"]) == 4
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_ngspice_simulation_matches_quantized_matrix_reference(tmp_path):
+    from n2s.backend.spice import run_ngspice
+
+    weights = np.array(
+        [[1.0, -0.5, 0.25, 0.0],
+         [-0.25, 0.75, 0.0, -1.0],
+         [0.5, 0.125, -0.75, 0.25],
+         [0.0, -0.5, 1.0, -0.25]],
+        dtype=np.float64,
+    )
+    vector = np.array([0.25, -0.5, 0.75, 1.0], dtype=np.float64)
+    design = encode_fixed_weight_matrix(weights)
+    deck, reference = generate_matrix_spice_deck(design, vector)
+    deck_path = tmp_path / "matrix.spice"
+    deck_path.write_text(deck, encoding="utf-8")
+
+    result = run_ngspice(deck_path, tmp_path)
+    assert result["exit_code"] == 0
+    assert result["all_output_voltages_parsed"]
+    actual = np.asarray(
+        [result["output_voltages"][node] for node in result["output_nodes"]]
+    )
+    expected = np.asarray(
+        reference["expected_output_volts_from_quantized_geometry"]
+    )
+    np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-8)
