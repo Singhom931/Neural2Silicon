@@ -26,11 +26,9 @@ def test_route_builder_emits_two_real_centerlines_per_weight():
     assert report["pad_count"] == weights.size * 4
     assert report["connectivity_status"] == "resistor_endpoints_have_net_labels_and_local_pads_buses_unrouted"
     assert report["validation"]["all_terminal_pads_inside_board_edge_clearance"]
-    assert report["validation"]["all_terminal_pads_have_minimum_0_20mm_clearance"
+    assert report["validation"]["all_terminal_pads_have_minimum_0_20mm_clearance"]
 
-    routes_by_cell = {}
     for route in report["routes"]:
-        routes_by_cell.setdefault((route["output_index"], route["input_index"]), []).append(route)
         assert len(route["terminals"]) == 2
         input_pad, output_pad = route["terminals"]
         assert input_pad["net"] == f"VIN_{route['input_index']}"
