@@ -51,6 +51,7 @@ jobs:
           geometry = json.loads((root / "geometry_report.json").read_text())
           simulation = json.loads((root / "ngspice_report.json").read_text())
           routes = json.loads((root / "resistor_routes.json").read_text())
+          buses = json.loads((root / "bus_routes.json").read_text())
           assert geometry["matrix_shape"] == [4, 4]
           assert geometry["physical_trace_count"] == 32
           assert geometry["electrical_reference"]["electrical_budget"]["max_abs_input_driver_current_a"] > 0
@@ -65,6 +66,12 @@ jobs:
           assert routes["validation"]["max_abs_centerline_length_error_mm"] <= 1e-7
           assert routes["validation"]["all_terminal_pads_inside_board_edge_clearance"]
           assert routes["validation"]["all_terminal_pads_have_minimum_0_20mm_clearance"]
+          assert buses["net_count"] == 12
+          assert buses["endpoint_via_count"] == 64
+          assert buses["segment_count"] == 76
+          assert buses["validation"]["all_bus_segments_inside_board_clearance"]
+          assert buses["validation"]["different_nets_clear_on_same_copper_layer"]
+          assert buses["validation"]["through_via_clearance_to_other_net_tracks"]
           for route in routes["routes"]:
               input_pad, output_pad = route["terminals"]
               assert input_pad["net"] == f"VIN_{route['input_index']}"
@@ -72,7 +79,8 @@ jobs:
               assert input_pad["center_mm"] == route["start_mm"]
               assert output_pad["center_mm"] == route["end_mm"]
           print("Copper prototype ngspice validation passed.")
-          print("Isolated resistor centerlines and endpoint pads passed:", routes["trace_count"], "traces /", routes["pad_count"], "pads")
+          print("Resistor centerlines and endpoint pads passed:", routes["trace_count"], "traces /", routes["pad_count"], "pads")
+          print("Layer-separated bus routing passed:", buses["net_count"], "nets /", buses["endpoint_via_count"], "vias /", buses["segment_count"], "segments")
           print("Max output error (V):", simulation["numerical_validation"]["max_absolute_error_volts"])
           print("Max input driver current (A):", geometry["electrical_reference"]["electrical_budget"]["max_abs_input_driver_current_a"])
           print("Copper trace dissipation (W):", geometry["electrical_reference"]["electrical_budget"]["total_copper_trace_dissipation_w"])
