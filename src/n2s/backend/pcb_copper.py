@@ -539,7 +539,7 @@ def write_pcb_copper_prototype(
     routes = write_resistor_route_artifacts(design, destination)
     buses = build_bus_routes(routes)
     (destination / "bus_routes.json").write_text(
-        json.dumps(buses, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(buses, indent=2) + "\n", encoding="utf-8"
     )
     design["physical_route_reference"] = {
         "schema": routes["schema"],
