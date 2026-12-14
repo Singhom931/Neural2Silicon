@@ -51,8 +51,8 @@ def estimate_one_multiplier_per_neuron(
 
     full_multipliers = sum(x["weight_multiplications"] for x in dense)
     neuron_multipliers = sum(x["output_neurons"] for x in dense)
-    full_cycles = len(dense)
-    neuron_cycles = sum(x["input_features"] for x in dense)
+    full_cycles = 1
+    neuron_cycles = sum(x["input_features"] + 1 for x in dense)
     period_ns = 1000.0 / clock_mhz
 
     def timing(cycles: int) -> dict[str, float | int]:
@@ -73,9 +73,10 @@ def estimate_one_multiplier_per_neuron(
             "All neurons in the active layer compute concurrently.",
             "Each neuron's input features are accumulated one per cycle.",
             "Weights are constants selected by an input-index mux; no weight RAM is assumed.",
-            "Bias initialization and final requantization are folded into layer boundaries.",
+            "Bias initialization is folded into layer start; each layer gets one finalization/requantization cycle.",
             "Mux, accumulator, activation, routing, clock, memory and I/O delays are excluded.",
-            "Latency is an ideal scheduling lower bound, not measured RTL or silicon timing.",
+            "Fully parallel is assumed to complete the entire combinational network in one clock; this requires the full critical path to meet the selected period.",
+            "Latency is an ideal scheduling estimate, not measured RTL or silicon timing.",
         ],
         "layers": dense,
         "fully_parallel": {
