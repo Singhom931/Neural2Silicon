@@ -459,6 +459,7 @@ def _pcb_copper_prototype(
     cell_height_mm: float,
     min_resistance_ohm: float,
     max_resistance_ohm: float,
+    simulate: bool,
 ) -> int:
     from n2s.backend.pcb_copper import write_pcb_copper_prototype
 
@@ -486,6 +487,37 @@ def _pcb_copper_prototype(
             str(Path(output_dir).resolve() / "geometry_preview.svg"),
         ],
     }, indent=2))
+    if simulate:
+        from n2s.backend.spice import run_ngspice
+
+        deck_path = Path(output_dir) / "matrix.spice"
+        simulation = run_ngspice(deck_path, output_dir)
+        reference = report["electrical_reference"]["expected_output_volts_from_quantized_geometry"]
+        nodes = simulation["output_nodes"]
+        if not simulation["all_output_voltages_parsed"]:
+            raise RuntimeError("ngspice did not report every expected output node.")
+        actual = np.asarray(
+            [simulation["output_voltages"][node] for node in nodes],
+            dtype=np.float64,
+        )
+        expected = np.asarray(reference, dtype=np.float64)
+        errors = actual - expected
+        simulation["numerical_validation"] = {
+            "passed": bool(np.allclose(actual, expected, rtol=1e-5, atol=1e-8)),
+            "reference_output_volts": expected.tolist(),
+            "simulated_output_volts": actual.tolist(),
+            "max_absolute_error_volts": float(np.max(np.abs(errors))),
+            "rtol": 1e-5,
+            "atol": 1e-8,
+        }
+        (Path(output_dir) / "ngspice_report.json").write_text(
+            json.dumps(simulation, indent=2) + "\n", encoding="utf-8"
+        )
+        print(json.dumps(simulation, indent=2))
+        if not simulation["numerical_validation"]["passed"]:
+            return 1
+    else:
+        print("SPICE deck generated. Use --simulate to run ngspice.")
     return 0
 
 
@@ -600,13 +632,15 @@ def main() -> None:
     pcb_parser.add_argument("--cell-height-mm", type=float, default=25.0)
     pcb_parser.add_argument("--min-resistance-ohm", type=float, default=0.15)
     pcb_parser.add_argument("--max-resistance-ohm", type=float, default=1.5)
+    pcb_parser.add_argument("--simulate", action="store_true",
+                            help="run the generated matrix deck with ngspice and validate outputs")
     args = parser.parse_args()
     if args.command == "pcb-copper-prototype":
         raise SystemExit(
             _pcb_copper_prototype(
                 args.weights, args.input, args.output,
                 args.copper_thickness_um, args.cell_width_mm, args.cell_height_mm,
-                args.min_resistance_ohm, args.max_resistance_ohm,
+                args.min_resistance_ohm, args.max_resistance_ohm, args.simulate,
             )
         )
     if args.command == "demo":
