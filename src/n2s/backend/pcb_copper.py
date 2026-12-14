@@ -298,6 +298,66 @@ def encode_fixed_weight_matrix(
     }
 
 
+def calculate_electrical_budget(
+    design: dict[str, Any],
+    input_vector: np.ndarray,
+    *,
+    input_voltage_scale_v: float = 1e-3,
+    transimpedance_ohm: float = 10.0,
+) -> dict[str, Any]:
+    """Estimate DC input currents, trace dissipation and TIA output levels."""
+    vector = np.asarray(input_vector, dtype=np.float64).reshape(-1)
+    rows, columns = design["matrix_shape"]
+    if vector.size != columns or not np.all(np.isfinite(vector)):
+        raise ValueError(f"input_vector must contain {columns} finite values.")
+    if not math.isfinite(input_voltage_scale_v) or input_voltage_scale_v <= 0:
+        raise ValueError("input_voltage_scale_v must be finite and positive.")
+    if not math.isfinite(transimpedance_ohm) or transimpedance_ohm <= 0:
+        raise ValueError("transimpedance_ohm must be finite and positive.")
+
+    conductance_positive = np.zeros((rows, columns), dtype=np.float64)
+    conductance_negative = np.zeros((rows, columns), dtype=np.float64)
+    for cell in design["cells"]:
+        i, j = cell["output_index"], cell["input_index"]
+        conductance_positive[i, j] = 1.0 / cell["positive"]["actual_resistance_ohm"]
+        conductance_negative[i, j] = 1.0 / cell["negative"]["actual_resistance_ohm"]
+
+    input_volts = input_voltage_scale_v * vector
+    trace_current_positive = conductance_positive * input_volts[np.newaxis, :]
+    trace_current_negative = conductance_negative * input_volts[np.newaxis, :]
+    input_current = np.sum(trace_current_positive + trace_current_negative, axis=0)
+    trace_power = np.square(input_volts[np.newaxis, :]) * (
+        conductance_positive + conductance_negative
+    )
+    output_current = np.sum(
+        (conductance_positive - conductance_negative) * input_volts[np.newaxis, :],
+        axis=1,
+    )
+    output_volts = transimpedance_ohm * output_current
+    return {
+        "input_voltage_v": input_volts.tolist(),
+        "input_driver_current_a": input_current.tolist(),
+        "max_abs_input_driver_current_a": float(np.max(np.abs(input_current))),
+        "positive_trace_current_a": trace_current_positive.tolist(),
+        "negative_trace_current_a": trace_current_negative.tolist(),
+        "max_abs_trace_current_a": float(max(
+            np.max(np.abs(trace_current_positive)),
+            np.max(np.abs(trace_current_negative)),
+        )),
+        "trace_dissipation_w": trace_power.tolist(),
+        "total_copper_trace_dissipation_w": float(np.sum(trace_power)),
+        "output_current_a": output_current.tolist(),
+        "output_voltage_v": output_volts.tolist(),
+        "max_abs_output_voltage_v": float(np.max(np.abs(output_volts))),
+        "assumptions": [
+            "DC operation with ideal input voltage sources.",
+            "Output summing nodes are ideal virtual grounds.",
+            "Trace resistance uses bulk copper at the configured temperature.",
+            "No connector, via, bus, contact, amplifier or parasitic resistance is included.",
+        ],
+    }
+
+
 def generate_matrix_spice_deck(
     design: dict[str, Any],
     input_vector: np.ndarray,
@@ -375,6 +435,11 @@ def generate_matrix_spice_deck(
         * scale
         * (np.asarray(design["target_weights"], dtype=np.float64) @ vector)
     )
+    budget = calculate_electrical_budget(
+        design, vector,
+        input_voltage_scale_v=input_voltage_scale_v,
+        transimpedance_ohm=transimpedance_ohm,
+    )
     return "\n".join(lines), {
         "input_vector": vector.tolist(),
         "input_voltage_scale_v": float(input_voltage_scale_v),
@@ -382,6 +447,7 @@ def generate_matrix_spice_deck(
         "expected_output_volts_from_quantized_geometry": expected.tolist(),
         "ideal_output_volts_from_target_weights": ideal.tolist(),
         "max_abs_output_error_volts": float(np.max(np.abs(expected - ideal))),
+        "electrical_budget": budget,
         "simulation_performed": False,
     }
 
