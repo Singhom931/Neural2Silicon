@@ -1,0 +1,220 @@
+"""Layer-separated bus routing plan for the differential copper matrix.
+
+The router connects every resistor endpoint pad to a logical row/column bus
+using orthogonal centerlines and through-via records. It performs geometric
+clearance checks but does not emit a KiCad board or replace PCB DRC.
+"""
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from typing import Any
+
+
+def _point_segment_distance(point: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+    px, py = point
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    length2 = dx * dx + dy * dy
+    if length2 == 0:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length2))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def _segments_intersect(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float], d: tuple[float, float]) -> bool:
+    eps = 1e-9
+    def orient(p: tuple[float, float], q: tuple[float, float], r: tuple[float, float]) -> float:
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    o1, o2 = orient(a, b, c), orient(a, b, d)
+    o3, o4 = orient(c, d, a), orient(c, d, b)
+    if abs(o1) < eps and _point_segment_distance(c, a, b) < eps:
+        return True
+    if abs(o2) < eps and _point_segment_distance(d, a, b) < eps:
+        return True
+    if abs(o3) < eps and _point_segment_distance(a, c, d) < eps:
+        return True
+    if abs(o4) < eps and _point_segment_distance(b, c, d) < eps:
+        return True
+    return (o1 > 0) != (o2 > 0) and (o3 > 0) != (o4 > 0)
+
+
+def _segment_distance(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float], d: tuple[float, float]) -> float:
+    if _segments_intersect(a, b, c, d):
+        return 0.0
+    return min(
+        _point_segment_distance(a, c, d),
+        _point_segment_distance(b, c, d),
+        _point_segment_distance(c, a, b),
+        _point_segment_distance(d, a, b),
+    )
+
+
+def build_bus_routes(
+    route_report: dict[str, Any],
+    *,
+    bus_track_width_mm: float = 0.30,
+    via_diameter_mm: float = 0.60,
+    via_drill_mm: float = 0.30,
+    clearance_mm: float = 0.20,
+) -> dict[str, Any]:
+    """Connect all endpoint pads to column/row buses on three distinct layers."""
+    for name, value in {
+        "bus_track_width_mm": bus_track_width_mm,
+        "via_diameter_mm": via_diameter_mm,
+        "via_drill_mm": via_drill_mm,
+        "clearance_mm": clearance_mm,
+    }.items():
+        if not math.isfinite(float(value)) or value <= 0:
+            raise ValueError(f"{name} must be finite and positive.")
+    if via_drill_mm >= via_diameter_mm:
+        raise ValueError("Via drill must be smaller than via copper diameter.")
+
+    board_width, board_height = map(float, route_report["board_size_mm"])
+    cell_width, cell_height = map(float, route_report["cell_size_mm"])
+    rows, columns = map(int, route_report["matrix_shape"])
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for route in route_report["routes"]:
+        for pad in route["terminals"]:
+            groups[pad["net"]].append({
+                "pad": pad,
+                "route_id": route["route_id"],
+                "input_index": route["input_index"],
+                "output_index": route["output_index"],
+                "polarity": route["polarity"],
+            })
+
+    nets: list[dict[str, Any]] = []
+    segments: list[dict[str, Any]] = []
+    vias: list[dict[str, Any]] = []
+    for col in range(columns):
+        net = f"VIN_{col}"
+        layer = "B.Cu"
+        trunk_x = col * cell_width + cell_width / 2.0
+        endpoints = sorted(groups[net], key=lambda item: (item["pad"]["center_mm"][1], item["pad"]["center_mm"][0]))
+        ys = []
+        for endpoint in endpoints:
+            x, y = map(float, endpoint["pad"]["center_mm"])
+            ys.append(y)
+            segments.append({
+                "segment_id": f"{net}_{endpoint['route_id']}_BRANCH",
+                "net": net, "layer": layer, "role": "branch",
+                "width_mm": bus_track_width_mm, "start_mm": [x, y], "end_mm": [trunk_x, y],
+            })
+            vias.append({
+                "via_id": f"VIA_{endpoint['pad']['pad_id']}",
+                "net": net, "route_id": endpoint["route_id"], "pad_id": endpoint["pad"]["pad_id"],
+                "role": "input", "center_mm": [x, y], "diameter_mm": via_diameter_mm,
+                "drill_mm": via_drill_mm, "span": ["F.Cu", "B.Cu"], "target_bus_layer": layer,
+            })
+        if ys:
+            segments.append({
+                "segment_id": f"{net}_TRUNK", "net": net, "layer": layer, "role": "trunk",
+                "width_mm": bus_track_width_mm,
+                "start_mm": [trunk_x, min(ys)], "end_mm": [trunk_x, max(ys)],
+            })
+        nets.append({"net": net, "layer": layer, "endpoint_count": len(endpoints), "trunk_axis": "vertical", "trunk_coordinate_mm": trunk_x})
+
+    for row in range(rows):
+        for polarity, layer in (("positive", "In1.Cu"), ("negative", "In2.Cu")):
+            net = f"SUM_{'P' if polarity == 'positive' else 'N'}_{row}"
+            trunk_y = row * cell_height + cell_height / 2.0
+            endpoints = sorted(groups[net], key=lambda item: (item["pad"]["center_mm"][0], item["pad"]["center_mm"][1]))
+            xs = []
+            for endpoint in endpoints:
+                x, y = map(float, endpoint["pad"]["center_mm"])
+                xs.append(x)
+                segments.append({
+                    "segment_id": f"{net}_{endpoint['route_id']}_BRANCH",
+                    "net": net, "layer": layer, "role": "branch",
+                    "width_mm": bus_track_width_mm, "start_mm": [x, y], "end_mm": [x, trunk_y],
+                })
+                vias.append({
+                    "via_id": f"VIA_{endpoint['pad']['pad_id']}",
+                    "net": net, "route_id": endpoint["route_id"], "pad_id": endpoint["pad"]["pad_id"],
+                    "role": "output", "center_mm": [x, y], "diameter_mm": via_diameter_mm,
+                    "drill_mm": via_drill_mm, "span": ["F.Cu", "B.Cu"], "target_bus_layer": layer,
+                })
+            if xs:
+                segments.append({
+                    "segment_id": f"{net}_TRUNK", "net": net, "layer": layer, "role": "trunk",
+                    "width_mm": bus_track_width_mm,
+                    "start_mm": [min(xs), trunk_y], "end_mm": [max(xs), trunk_y],
+                })
+            nets.append({"net": net, "layer": layer, "endpoint_count": len(endpoints), "trunk_axis": "horizontal", "trunk_coordinate_mm": trunk_y})
+
+    bounds_ok = True
+    for segment in segments:
+        for x, y in (segment["start_mm"], segment["end_mm"]):
+            half = segment["width_mm"] / 2.0
+            if x < half + clearance_mm - 1e-8 or y < half + clearance_mm - 1e-8 or x > board_width - half - clearance_mm + 1e-8 or y > board_height - half - clearance_mm + 1e-8:
+                bounds_ok = False
+
+    same_layer_clearance_ok = True
+    min_track_clearance = float("inf")
+    for index, first in enumerate(segments):
+        a = tuple(first["start_mm"])
+        b = tuple(first["end_mm"])
+        for second in segments[index + 1:]:
+            if first["layer"] != second["layer"] or first["net"] == second["net"]:
+                continue
+            distance = _segment_distance(a, b, tuple(second["start_mm"]), tuple(second["end_mm"]))
+            edge_gap = distance - (first["width_mm"] + second["width_mm"]) / 2.0
+            min_track_clearance = min(min_track_clearance, edge_gap)
+            if edge_gap < clearance_mm - 1e-8:
+                same_layer_clearance_ok = False
+
+    via_clearance_ok = True
+    min_via_track_clearance = float("inf")
+    for segment in segments:
+        a, b = tuple(segment["start_mm"]), tuple(segment["end_mm"])
+        for via in vias:
+            if via["net"] == segment["net"]:
+                continue
+            distance = _point_segment_distance(tuple(via["center_mm"]), a, b)
+            edge_gap = distance - via["diameter_mm"] / 2.0 - segment["width_mm"] / 2.0
+            min_via_track_clearance = min(min_via_track_clearance, edge_gap)
+            if edge_gap < clearance_mm - 1e-8:
+                via_clearance_ok = False
+
+    if min_track_clearance == float("inf"):
+        min_track_clearance = None
+    if min_via_track_clearance == float("inf"):
+        min_via_track_clearance = None
+    endpoint_count = sum(net["endpoint_count"] for net in nets)
+    return {
+        "schema": "n2s.pcb-copper-bus-routes/v1",
+        "board_size_mm": [board_width, board_height],
+        "stackup": ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"],
+        "routing_strategy": {
+            "input_buses": "B.Cu_vertical_column_trunks",
+            "positive_output_buses": "In1.Cu_horizontal_row_trunks",
+            "negative_output_buses": "In2.Cu_horizontal_row_trunks",
+            "resistor_paths": "F.Cu",
+        },
+        "bus_track_width_mm": bus_track_width_mm,
+        "clearance_mm": clearance_mm,
+        "via": {"type": "through_hole", "diameter_mm": via_diameter_mm, "drill_mm": via_drill_mm},
+        "net_count": len(nets),
+        "endpoint_via_count": len(vias),
+        "segment_count": len(segments),
+        "nets": nets,
+        "vias": vias,
+        "segments": segments,
+        "validation": {
+            "all_bus_segments_inside_board_clearance": bounds_ok,
+            "different_nets_clear_on_same_copper_layer": same_layer_clearance_ok,
+            "through_via_clearance_to_other_net_tracks": via_clearance_ok,
+            "minimum_same_layer_track_edge_clearance_mm": min_track_clearance,
+            "minimum_via_to_other_net_track_edge_clearance_mm": min_via_track_clearance,
+        },
+        "connectivity_status": "logical_bus_centerlines_connect_each_endpoint_to_its_net_trunk",
+        "manufacturing_status": "routing_centerlines_and_through_vias_only_not_kicad_drc",
+        "limitations": [
+            "All endpoint vias are modeled as through-hole vias; annular rings and drill clearances are simplified.",
+            "Bus routes are orthogonal centerlines, not offset copper polygons.",
+            "Via keepout checks cover bus centerlines against vias of other nets, but not full copper pours, solder mask, drill-to-drill rules or fabrication tolerances.",
+            "No KiCad board, DRC, Gerber or drill files are generated.",
+        ],
+    }
