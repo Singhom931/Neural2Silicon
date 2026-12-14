@@ -22,7 +22,24 @@ def test_route_builder_emits_two_real_centerlines_per_weight():
     assert report["board_size_mm"] == [100.0, 100.0]
     assert report["validation"]["all_centerlines_within_assigned_lanes"]
     assert report["validation"]["lengths_match_requested_quantized_lengths"]
-    assert report["connectivity_status"] == "isolated_resistor_segments_no_buses_or_terminal_pads"
+    assert report["schema"] == "n2s.pcb-copper-centerline-routes/v2"
+    assert report["pad_count"] == weights.size * 4
+    assert report["connectivity_status"] == "resistor_endpoints_have_net_labels_and_local_pads_buses_unrouted"
+    assert report["validation"]["all_terminal_pads_inside_board_edge_clearance"]
+    assert report["validation"]["all_terminal_pads_have_minimum_0_20mm_clearance"
+
+    routes_by_cell = {}
+    for route in report["routes"]:
+        routes_by_cell.setdefault((route["output_index"], route["input_index"]), []).append(route)
+        assert len(route["terminals"]) == 2
+        input_pad, output_pad = route["terminals"]
+        assert input_pad["net"] == f"VIN_{route['input_index']}"
+        expected_output_net = f"SUM_{'P' if route['polarity'] == 'positive' else 'N'}_{route['output_index']}"
+        assert output_pad["net"] == expected_output_net
+        assert input_pad["center_mm"] == route["start_mm"]
+        assert output_pad["center_mm"] == route["end_mm"]
+        assert input_pad["connected_to_route_endpoint"]
+        assert output_pad["connected_to_route_endpoint"]
 
     for route in report["routes"]:
         points = route["points_mm"]
