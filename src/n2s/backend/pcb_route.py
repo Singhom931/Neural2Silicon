@@ -51,12 +51,15 @@ def _make_serpentine(
         raise ValueError("Requested length cannot be represented by this serpentine lane.")
 
     points: list[list[float]] = []
+    # Center the selected run length inside the available lane span.
+    route_start_x = x_min + (span - straight) / 2.0
+    route_end_x = route_start_x + straight
     y = y_min
     for run in range(runs):
         if run % 2 == 0:
-            start_x, end_x = x_min, x_min + straight
+            start_x, end_x = route_start_x, route_end_x
         else:
-            start_x, end_x = x_max, x_max - straight
+            start_x, end_x = route_end_x, route_start_x
         if run == 0:
             points.append([start_x, y])
         else:
