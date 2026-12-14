@@ -214,12 +214,14 @@ by a differential pair of copper-trace conductances. The first-order model
 selects trace width and serpentine length for a uniform copper-layer
 thickness, quantizes the length, and reports the reconstructed-weight error.
 It emits a geometry report, a schematic SVG summary and an ngspice matrix
-deck.
+deck. The report includes first-order input-current, trace-current and copper-
+dissipation estimates. Pass `--simulate` to run ngspice and compare the
+simulated output voltages against the quantized geometry reference.
 
 Example:
 
     n2s pcb-copper-prototype weights.npy --input input.npy \
-      --copper-thickness-um 35 --output output/pcb-copper
+      --copper-thickness-um 35 --output output/pcb-copper --simulate
 
 This is an analytical prototype, not a fabrication-ready PCB. Copper
 thickness is a layer-level stackup choice, not a per-trace variable. The
