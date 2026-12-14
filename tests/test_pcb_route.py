@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from n2s.backend.pcb_copper import encode_fixed_weight_matrix
-from n2s.backend.pcb_route import build_resistor_routes
+from n2s.backend.pcb_route import build_resistor_routes\nfrom n2s.backend.pcb_bus import build_bus_routes
 
 
 def test_route_builder_emits_two_real_centerlines_per_weight():
@@ -60,3 +60,37 @@ def test_route_builder_rejects_missing_or_infeasible_geometry():
     with pytest.raises(ValueError, match="supports only"):
         build_resistor_routes(design)
 
+
+
+
+def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
+    weights = np.array(
+        [[1.0, -0.5, 0.25, 0.0],
+         [-0.25, 0.75, 0.0, -1.0],
+         [0.5, 0.125, -0.75, 0.25],
+         [0.0, -0.5, 1.0, -0.25]],
+        dtype=np.float64,
+    )
+    resistor_routes = build_resistor_routes(encode_fixed_weight_matrix(weights))
+    buses = build_bus_routes(resistor_routes)
+
+    assert buses["schema"] == "n2s.pcb-copper-bus-routes/v1"
+    assert buses["net_count"] == 12
+    assert buses["endpoint_via_count"] == 64
+    assert buses["segment_count"] == 76
+    assert buses["stackup"] == ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
+    assert buses["validation"]["all_bus_segments_inside_board_clearance"]
+    assert buses["validation"]["different_nets_clear_on_same_copper_layer"]
+    assert buses["validation"]["through_via_clearance_to_other_net_tracks"]
+
+    assert {net["layer"] for net in buses["nets"] if net["net"].startswith("VIN_")} == {"B.Cu"}
+    assert {net["layer"] for net in buses["nets"] if net["net"].startswith("SUM_P_")} == {"In1.Cu"}
+    assert {net["layer"] for net in buses["nets"] if net["net"].startswith("SUM_N_")} == {"In2.Cu"}
+    assert all(via["span"] == ["F.Cu", "B.Cu"] for via in buses["vias"])
+
+    for via in buses["vias"]:
+        assert via["diameter_mm"] > via["drill_mm"] > 0
+        assert via["target_bus_layer"] in {"B.Cu", "In1.Cu", "In2.Cu"}
+    for segment in buses["segments"]:
+        assert segment["start_mm"] != segment["end_mm"]
+        assert segment["layer"] in {"B.Cu", "In1.Cu", "In2.Cu"}
