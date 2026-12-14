@@ -148,6 +148,13 @@ def solve_copper_trace_geometry(
             rejected.append({"width_mm": width, "required_length_mm": required, "capacity_mm": capacity})
             continue
         fabricated_length = max(length_grid_mm, round(required / length_grid_mm) * length_grid_mm)
+        if fabricated_length > capacity + 1e-9:
+            rejected.append({
+                "width_mm": width,
+                "required_length_mm": required,
+                "capacity_mm": capacity,
+            })
+            continue
         actual_resistance = copper_trace_resistance_ohm(
             fabricated_length, width, copper_thickness_um, temperature_c=temperature_c
         )
