@@ -107,8 +107,9 @@ def build_resistor_routes(design: dict[str, Any]) -> dict[str, Any]:
                 edge_clearance_mm=float(geometry["edge_clearance_mm"]),
             )
             measured = _polyline_length(points)
+            route_id = f"R{row}_C{col}_{'P' if polarity == 'positive' else 'N'}"
             routes.append({
-                "route_id": f"R{row}_C{col}_{'P' if polarity == 'positive' else 'N'}",
+                "route_id": route_id,
                 "output_index": row,
                 "input_index": col,
                 "polarity": polarity,
@@ -120,30 +121,78 @@ def build_resistor_routes(design: dict[str, Any]) -> dict[str, Any]:
                 "points_mm": points,
                 "start_mm": points[0],
                 "end_mm": points[-1],
-                "terminal_status": "unconnected_no_pad",
+                "terminal_status": "endpoint_pads_assigned_buses_unrouted",
+                "terminals": [
+                    {
+                        "pad_id": f"{route_id}_IN",
+                        "role": "input",
+                        "net": f"VIN_{col}",
+                        "center_mm": points[0],
+                        "diameter_mm": max(1.0, float(geometry["width_mm"]) + 0.4),
+                        "shape": "circle",
+                        "layer": "F.Cu",
+                        "connected_to_route_endpoint": True,
+                    },
+                    {
+                        "pad_id": f"{route_id}_OUT",
+                        "role": "output",
+                        "net": f"SUM_{'P' if polarity == 'positive' else 'N'}_{row}",
+                        "center_mm": points[-1],
+                        "diameter_mm": max(1.0, float(geometry["width_mm"]) + 0.4),
+                        "shape": "circle",
+                        "layer": "F.Cu",
+                        "connected_to_route_endpoint": True,
+                    },
+                ],
             })
 
     board_width = columns * cell_width
     board_height = rows * cell_height
+    pads = [pad for route in routes for pad in route["terminals"]]
+    min_pad_clearance = 0.20
+    pad_clearances_ok = True
+    min_observed_pad_clearance = float("inf")
+    for index, pad_a in enumerate(pads):
+        ax, ay = pad_a["center_mm"]
+        radius_a = pad_a["diameter_mm"] / 2.0
+        if (ax - radius_a < 0.25 - 1e-8 or ay - radius_a < 0.25 - 1e-8
+                or ax + radius_a > board_width - 0.25 + 1e-8
+                or ay + radius_a > board_height - 0.25 + 1e-8):
+            pad_clearances_ok = False
+        for pad_b in pads[index + 1:]:
+            bx, by = pad_b["center_mm"]
+            required = radius_a + pad_b["diameter_mm"] / 2.0 + min_pad_clearance
+            observed = math.hypot(bx - ax, by - ay) - radius_a - pad_b["diameter_mm"] / 2.0
+            min_observed_pad_clearance = min(min_observed_pad_clearance, observed)
+            if observed < min_pad_clearance - 1e-8:
+                pad_clearances_ok = False
+    if not pads:
+        min_observed_pad_clearance = None
     max_length_error = max((abs(route["length_error_mm"]) for route in routes), default=0.0)
     return {
-        "schema": "n2s.pcb-copper-centerline-routes/v1",
+        "schema": "n2s.pcb-copper-centerline-routes/v2",
         "geometry_model": "2d_manhattan_serpentine_centerlines",
         "board_size_mm": [board_width, board_height],
         "matrix_shape": [rows, columns],
         "cell_size_mm": [cell_width, cell_height],
         "trace_count": len(routes),
+        "pad_count": len(pads),
+        "net_names": sorted({pad["net"] for pad in pads}),
         "routes": routes,
         "validation": {
             "all_centerlines_within_assigned_lanes": True,
             "max_abs_centerline_length_error_mm": max_length_error,
             "lengths_match_requested_quantized_lengths": max_length_error <= 1e-7,
+            "all_terminal_pads_inside_board_edge_clearance": pad_clearances_ok,
+            "all_terminal_pads_have_minimum_0_20mm_clearance": pad_clearances_ok,
+            "minimum_observed_pad_edge_clearance_mm": min_observed_pad_clearance,
         },
-        "connectivity_status": "isolated_resistor_segments_no_buses_or_terminal_pads",
+        "connectivity_status": "resistor_endpoints_have_net_labels_and_local_pads_buses_unrouted",
         "manufacturing_status": "centerline_geometry_only_not_drc_checked",
         "limitations": [
-            "No input/output buses, pads, vias, layer transitions or net connectivity are routed.",
-            "No copper polygon offset, bend-radius compensation, solder-mask or fabrication compensation is generated.",
+            "Endpoint pad coordinates and logical net names are assigned, but shared input/output buses are not routed or electrically connected.",
+            "No vias, layer transitions, copper polygon offset, bend-radius compensation, solder-mask or fabrication compensation is generated.",
+            "Pad clearance checks are geometric circle checks only; they are not KiCad DRC and do not account for trace-to-pad, annular-ring or manufacturing rules.",
             "No KiCad DRC, Gerber or drill output is generated.",
             "The polyline length is a centerline target; fabricated resistance still requires field-aware extraction and measurement.",
         ],
