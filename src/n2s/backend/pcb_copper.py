@@ -7,7 +7,6 @@ emits a first-order ngspice deck for electrical validation.
 """
 from __future__ import annotations
 
-import html
 import json
 import math
 from pathlib import Path
