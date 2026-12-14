@@ -37,7 +37,7 @@ def test_geometry_solver_chooses_widest_feasible_width_and_quantizes_length():
     geometry = solve_copper_trace_geometry(0.15)
     assert geometry["shape"] == "serpentine"
     assert geometry["width_mm"] == 0.5
-    assert geometry["fabricated_length_mm"] % 0.1 == pytest.approx(0.0)
+    assert geometry["fabricated_length_mm"] / 0.1 == pytest.approx(round(geometry["fabricated_length_mm"] / 0.1))
     assert geometry["estimated_capacity_mm"] >= geometry["fabricated_length_mm"]
     assert geometry["actual_resistance_ohm"] == pytest.approx(
         copper_trace_resistance_ohm(
