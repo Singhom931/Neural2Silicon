@@ -1,6 +1,7 @@
 import math
 
 import numpy as np
+import pytest
 
 from n2s.backend.pcb_copper import encode_fixed_weight_matrix
 from n2s.backend.pcb_route import build_resistor_routes
@@ -44,5 +45,3 @@ def test_route_builder_rejects_missing_or_infeasible_geometry():
     with pytest.raises(ValueError, match="supports only"):
         build_resistor_routes(design)
 
-
-import pytest
