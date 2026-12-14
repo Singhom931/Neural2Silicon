@@ -123,7 +123,12 @@ def test_write_prototype_creates_reproducible_artifacts(tmp_path):
     assert (output / "geometry_preview.svg").is_file()
     assert (output / "resistor_routes.json").is_file()
     assert (output / "resistor_routes.svg").is_file()
+    assert (output / "bus_routes.json").is_file()
     loaded = json.loads((output / "geometry_report.json").read_text())
+    buses = json.loads((output / "bus_routes.json").read_text())
+    assert buses["net_count"] == 12
+    assert buses["endpoint_via_count"] == 64
+    assert loaded["physical_bus_reference"]["net_count"] == 12
     assert loaded["schema"] == report["schema"]
     assert loaded["physical_route_reference"]["trace_count"] == 32
 
