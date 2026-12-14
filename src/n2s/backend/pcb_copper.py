@@ -88,12 +88,14 @@ def max_serpentine_length_mm(
         raise ValueError("Serpentine dimensions must be finite.")
     if width_mm <= 0 or spacing_mm < 0 or edge_clearance_mm < 0:
         raise ValueError("Trace width must be positive; spacing and clearance cannot be negative.")
-    straight = cell_width_mm - 2.0 * edge_clearance_mm
-    usable_height = cell_height_mm - 2.0 * edge_clearance_mm
-    if straight <= 0 or usable_height <= 0:
-        raise ValueError("Cell dimensions must exceed twice the edge clearance.")
+    # Work with trace centerlines: the copper half-width must remain inside
+    # the edge clearance on both axes.
+    straight = cell_width_mm - 2.0 * edge_clearance_mm - width_mm
+    usable_height = cell_height_mm - 2.0 * edge_clearance_mm - width_mm
+    if straight <= 0 or usable_height < 0:
+        raise ValueError("Cell dimensions are too small for the trace width and edge clearance.")
     pitch = width_mm + spacing_mm
-    runs = int(math.floor(usable_height / pitch)) + 1
+    runs = int(math.floor(usable_height / pitch + 1e-10)) + 1
     return runs * straight + max(0, runs - 1) * pitch
 
 
@@ -296,9 +298,9 @@ def encode_fixed_weight_matrix(
         "rmse_weight_error": float(np.sqrt(np.mean(np.square(errors)))),
         "cells": cells,
         "limitations": [
-            "This is a bulk-copper DC and serpentine-packing estimate, not a field solver.",
+            "The resistor centerline paths are exported separately; they are not a connected crossbar or a field-solver result.",
             "Copper thickness is selected per PCB copper layer, not independently per trace.",
-            "The preview is not a routed PCB and has no Gerber, drill, DRC or fabrication signoff.",
+            "The route preview contains isolated resistor centerlines only; no buses, pads, vias, Gerber, drill, DRC or fabrication signoff.",
             "Crossbar loading, via resistance, skin effect, parasitic capacitance, mutual coupling, amplifier offsets and thermal gradients are not yet modelled.",
             "Copper trace resistance is low; the prototype uses a deliberately low-ohm conductance range and requires a low-voltage, current-aware analog front end.",
             "A passive copper matrix alone does not implement nonlinear Transformer operations.",
@@ -514,7 +516,7 @@ def write_pcb_copper_prototype(
     output_dir: str | Path,
     **design_options: Any,
 ) -> dict[str, Any]:
-    """Write the geometry report, preview SVG and SPICE deck for a fixed matrix."""
+    """Write geometry reports, isolated resistor routes, preview SVG and SPICE deck."""
     destination = Path(output_dir).expanduser()
     destination.mkdir(parents=True, exist_ok=True)
     design = encode_fixed_weight_matrix(weights, **design_options)
@@ -524,6 +526,16 @@ def write_pcb_copper_prototype(
         else np.asarray(input_vector, dtype=np.float64)
     )
     deck, electrical = generate_matrix_spice_deck(design, vector)
+    from .pcb_route import write_resistor_route_artifacts
+
+    routes = write_resistor_route_artifacts(design, destination)
+    design["physical_route_reference"] = {
+        "schema": routes["schema"],
+        "trace_count": routes["trace_count"],
+        "connectivity_status": routes["connectivity_status"],
+        "manufacturing_status": routes["manufacturing_status"],
+        "max_abs_centerline_length_error_mm": routes["validation"]["max_abs_centerline_length_error_mm"],
+    }
     design["electrical_reference"] = electrical
     (destination / "geometry_report.json").write_text(
         json.dumps(design, indent=2) + "\n", encoding="utf-8"
