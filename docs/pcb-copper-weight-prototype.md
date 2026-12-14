@@ -17,6 +17,7 @@ The n2s.backend.pcb_copper module:
 - Writes a JSON report and a schematic geometry summary SVG.
 - Generates deterministic 2-D Manhattan serpentine centerlines for each positive/negative resistor path and exports `resistor_routes.json` plus a scaled `resistor_routes.svg`.
 - Assigns logical input and differential-output net names to each resistor endpoint and adds local circular endpoint-pad geometry with basic board-edge and pad-to-pad clearance checks.
+- Builds a four-layer bus-routing plan: F.Cu resistor paths, B.Cu vertical input trunks, In1.Cu positive-output trunks and In2.Cu negative-output trunks. It adds a through-via at each endpoint and orthogonal branches/trunks, then checks same-layer track spacing and bus-track clearance to other-net through-vias.
 
 The default experiment uses 35 um copper, a 25 x 25 mm cell, 0.15-0.50 mm trace widths, 0.15 mm spacing, and a 0.1 mm trace-length grid. The differential conductance range corresponds to 0.15-1.5 ohm target traces. These are engineering starting assumptions, not a validated PCB process recipe.
 
@@ -28,9 +29,9 @@ The resistance model is the bulk-copper DC equation:
 
     R = rho * L / (w * t)
 
-The new resistor route export is an actual 2-D centerline polyline for each isolated resistor segment, with trace-width strokes in its SVG preview. Each route now has two endpoint-pad records: its start is assigned to `VIN_<input>`, while its end is assigned to `SUM_P_<output>` or `SUM_N_<output>` according to polarity. Pads are represented as circular F.Cu geometry sized to at least 1.0 mm, and the report checks their board-edge clearance and pairwise pad spacing. These are logical net labels and isolated local pads only: shared input/output buses are not routed, so the matrix is still not electrically connected. No vias, layer transitions, copper polygon offsets or bend compensation are generated. The pad checks are simple geometric checks, not KiCad DRC. The schematic SVG remains a weight/geometry summary. No Gerber, drill file, DRC result, or fabrication-ready layout is generated yet.
+The new resistor route export is an actual 2-D centerline polyline for each isolated resistor segment, with trace-width strokes in its SVG preview. Each route now has two endpoint-pad records: its start is assigned to `VIN_<input>`, while its end is assigned to `SUM_P_<output>` or `SUM_N_<output>` according to polarity. Pads are represented as circular F.Cu geometry sized to at least 1.0 mm, and the report checks their board-edge clearance and pairwise pad spacing. The bus router now emits `bus_routes.json`: 12 logical bus nets for a 4 x 4 matrix, 64 through-via records and orthogonal branch/trunk centerlines on the three bus layers. It checks board-edge clearance, different-net track spacing on the same layer, and bus-track clearance around other-net through-vias. This is still a routing-centerline plan, not a copper-filled PCB: via annular rings, drill-to-drill spacing, trace-to-pad polygons, layer-specific via keepouts, solder mask and fabrication tolerances are simplified. It is not KiCad DRC. The schematic SVG remains a weight/geometry summary. No Gerber, drill file, DRC result, or fabrication-ready layout is generated yet.
 
-The centerline router uses horizontal runs separated by trace-width-plus-clearance pitch, joined by vertical segments. It places positive and negative branches in separate side-by-side lanes. The generated JSON records every route's coordinates, layer, width, endpoints, centerline-length error, endpoint pad IDs, logical nets and pad centers. The endpoint pads are not connected to shared buses. These isolated paths and net labels are a stepping stone toward a connected KiCad board, not evidence that the full matrix can yet be routed without crossings.
+The centerline router uses horizontal runs separated by trace-width-plus-clearance pitch, joined by vertical segments. It places positive and negative branches in separate side-by-side lanes. The generated JSON records every route's coordinates, layer, width, endpoints, centerline-length error, endpoint pad IDs, logical nets and pad centers. The bus centerline plan connects each logical endpoint to its row/column trunk on a separate layer and adds endpoint through-vias. The exported geometry still requires conversion to actual copper polygons and a KiCad board, with full DRC and connectivity validation before it can be treated as a physical PCB.
 
 Copper has very low resistivity. The initial low-ohm encoding range is chosen to keep required trace lengths within a small cell; it implies low input voltages and appreciable currents. The analog front end must be designed for the selected conductance, voltage, current, and TIA feedback resistance. The SPICE deck uses ideal input sources, virtual-ground clamps and behavioral TIAs; it is not a complete circuit simulation.
 
@@ -50,7 +51,8 @@ The command writes:
 - matrix.spice — first-order differential-resistor matrix deck.
 - geometry_preview.svg — schematic summary, not a fabrication layout.
 - resistor_routes.json — resistor centerline coordinates, endpoint pads, logical net labels and geometric validation.
-- resistor_routes.svg — scaled preview of the isolated resistor centerlines; no buses or pads.
+- resistor_routes.svg — scaled preview of isolated resistor centerlines; it does not render buses or pads.
+- bus_routes.json — layer-separated input/output bus centerlines, through-via records and geometric clearance checks.
 - ngspice_report.json and ngspice.log — generated when --simulate is used.
 
 Use --copper-thickness-um to evaluate another uniform layer thickness.
