@@ -72,6 +72,7 @@ def test_differential_matrix_encodes_signed_weights_with_copper_geometry():
     assert report["matrix_shape"] == [4, 4]
     assert report["physical_trace_count"] == 32
     assert report["copper_thickness_scope"] == "uniform_per_copper_layer_not_per_trace"
+    assert report["differential_trace_lane_width_mm"] == pytest.approx((25.0 - 0.15) / 2)
     np.testing.assert_allclose(
         report["reconstructed_weights_after_length_quantization"],
         weights,
