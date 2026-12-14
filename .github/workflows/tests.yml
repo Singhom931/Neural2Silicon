@@ -51,12 +51,18 @@ jobs:
           root = Path("artifacts/pcb-copper/generated")
           geometry = json.loads((root / "geometry_report.json").read_text())
           simulation = json.loads((root / "ngspice_report.json").read_text())
+          routes = json.loads((root / "resistor_routes.json").read_text())
           assert geometry["matrix_shape"] == [4, 4]
           assert geometry["physical_trace_count"] == 32
           assert geometry["electrical_reference"]["electrical_budget"]["max_abs_input_driver_current_a"] > 0
           assert simulation["simulation_performed"]
           assert simulation["numerical_validation"]["passed"]
+          assert routes["trace_count"] == 32
+          assert routes["validation"]["all_centerlines_within_assigned_lanes"]
+          assert routes["validation"]["lengths_match_requested_quantized_lengths"]
+          assert routes["validation"]["max_abs_centerline_length_error_mm"] <= 1e-7
           print("Copper prototype ngspice validation passed.")
+          print("Isolated resistor centerline routing passed:", routes["trace_count"], "traces")
           print("Max output error (V):", simulation["numerical_validation"]["max_absolute_error_volts"])
           print("Max input driver current (A):", geometry["electrical_reference"]["electrical_budget"]["max_abs_input_driver_current_a"])
           print("Copper trace dissipation (W):", geometry["electrical_reference"]["electrical_budget"]["total_copper_trace_dissipation_w"])
