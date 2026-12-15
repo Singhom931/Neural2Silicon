@@ -426,14 +426,14 @@ def _sky130_ota_spice(
     deck_path.write_text(deck, encoding="utf-8")
     report["deck"] = str(deck_path.resolve())
     report_path = destination / "sky130_ota_report.json"
-    report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
 
     if simulate:
         simulation = run_ngspice(deck_path, destination)
         report["simulation_performed"] = bool(simulation["simulation_performed"])
         report["simulation"] = simulation
-        report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(simulation, indent=2))
         return 0 if simulation["simulation_performed"] else 1
 
