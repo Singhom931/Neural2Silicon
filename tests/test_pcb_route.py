@@ -82,9 +82,34 @@ def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
     assert buses["stackup"] == ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
     assert buses["validation"]["all_bus_segments_inside_board_clearance"]
     assert buses["validation"]["different_nets_clear_on_same_copper_layer"]
+    def point_segment_distance(point, start, end):
+        px, py = point
+        ax, ay = start
+        bx, by = end
+        dx, dy = bx - ax, by - ay
+        length2 = dx * dx + dy * dy
+        if length2 == 0:
+            return math.hypot(px - ax, py - ay)
+        t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length2))
+        return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+    via_track_pairs = []
+    for segment in buses["segments"]:
+        for via in buses["vias"]:
+            if segment["net"] == via["net"]:
+                continue
+            distance = point_segment_distance(
+                via["center_mm"], segment["start_mm"], segment["end_mm"]
+            )
+            edge_gap = distance - via["diameter_mm"] / 2 - segment["width_mm"] / 2
+            via_track_pairs.append((
+                edge_gap, segment["segment_id"], via["via_id"],
+                segment["net"], via["net"], segment["layer"],
+                segment["start_mm"], segment["end_mm"], via["center_mm"],
+            ))
+    closest_via_track = min(via_track_pairs, key=lambda pair: pair[0])
     assert buses["validation"]["through_via_clearance_to_other_net_tracks"], (
-        f"minimum via-to-other-net-track edge clearance = "
-        f"{buses['validation']['minimum_via_to_other_net_track_edge_clearance_mm']:.6f} mm; "
+        f"closest foreign via/track pair = {closest_via_track!r}; "
         f"validation = {buses['validation']!r}"
     )
 
