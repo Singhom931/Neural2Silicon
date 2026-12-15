@@ -82,6 +82,9 @@ def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
     assert buses["stackup"] == ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
     assert buses["validation"]["all_bus_segments_inside_board_clearance"]
     assert buses["validation"]["different_nets_clear_on_same_copper_layer"]
+    assert buses["validation"]["different_net_vias_have_minimum_clearance"]
+    assert buses["validation"]["minimum_different_net_via_edge_clearance_mm"] >= 0.20 - 1e-8
+    assert buses["validation"]["closest_different_net_via_pair"] is not None
     def point_segment_distance(point, start, end):
         px, py = point
         ax, ay = start
@@ -118,6 +121,18 @@ def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
     assert {net["layer"] for net in buses["nets"] if net["net"].startswith("SUM_P_")} == {"In1.Cu"}
     assert {net["layer"] for net in buses["nets"] if net["net"].startswith("SUM_N_")} == {"In2.Cu"}
     assert all(via["span"] == ["F.Cu", "B.Cu"] for via in buses["vias"])
+
+    # Every pair of through-vias on different nets must preserve copper-edge
+    # clearance, not merely center-to-center spacing.
+    for index, first in enumerate(buses["vias"]):
+        for second in buses["vias"][index + 1:]:
+            if first["net"] == second["net"]:
+                continue
+            center_distance = math.dist(first["center_mm"], second["center_mm"])
+            copper_gap = center_distance - (
+                first["diameter_mm"] + second["diameter_mm"]
+            ) / 2.0
+            assert copper_gap >= buses["clearance_mm"] - 1e-8
 
     for via in buses["vias"]:
         assert via["diameter_mm"] > via["drill_mm"] > 0
