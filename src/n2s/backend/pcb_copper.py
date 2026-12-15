@@ -543,7 +543,8 @@ def write_pcb_copper_prototype(
         json.dumps(buses, indent=2) + "\n", encoding="utf-8"
     )
     kicad_board = write_kicad_pcb(
-        routes, buses, destination / "crossbar.kicad_pcb"
+        routes, buses, destination / "crossbar.kicad_pcb",
+        copper_thickness_um=float(design["copper_thickness_um"]),
     )
     design["kicad_board_reference"] = {
         "schema": kicad_board["schema"],
