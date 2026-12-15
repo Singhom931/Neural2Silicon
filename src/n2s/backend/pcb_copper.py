@@ -785,7 +785,7 @@ def write_pcb_copper_prototype(
     frontend_deck, frontend_report = generate_nonideal_frontend_spice_deck(design, vector)
     from .pcb_route import write_resistor_route_artifacts
     from .pcb_bus import build_bus_routes
-    from .pcb_network import build_bus_resistance_network
+    from .pcb_network import build_bus_resistance_network, generate_bus_aware_spice_deck
     from .pcb_kicad import write_kicad_pcb
 
     routes = write_resistor_route_artifacts(design, destination)
@@ -798,6 +798,15 @@ def write_pcb_copper_prototype(
     )
     (destination / "bus_routes.json").write_text(
         json.dumps(buses, indent=2) + "\n", encoding="utf-8"
+    )
+    bus_aware_deck, bus_aware_report = generate_bus_aware_spice_deck(
+        design, bus_network, routes, vector.tolist()
+    )
+    (destination / "matrix_with_bus_parasitics.spice").write_text(
+        bus_aware_deck, encoding="utf-8"
+    )
+    (destination / "bus_aware_simulation_report.json").write_text(
+        json.dumps(bus_aware_report, indent=2) + "\\n", encoding="utf-8"
     )
     topology = build_copper_electrical_topology(design)
     (destination / "electrical_topology.json").write_text(
@@ -836,6 +845,16 @@ def write_pcb_copper_prototype(
         "connectivity_status": routes["connectivity_status"],
         "manufacturing_status": routes["manufacturing_status"],
         "max_abs_centerline_length_error_mm": routes["validation"]["max_abs_centerline_length_error_mm"],
+    }
+    design["bus_aware_spice_reference"] = {
+        "schema": bus_aware_report["schema"],
+        "deck_file": "matrix_with_bus_parasitics.spice",
+        "report_file": "bus_aware_simulation_report.json",
+        "matrix_resistor_count": bus_aware_report["matrix_resistor_count"],
+        "bus_trace_resistor_count": bus_aware_report["bus_trace_resistor_count"],
+        "via_barrel_resistor_count": bus_aware_report["via_barrel_resistor_count"],
+        "total_resistor_count": bus_aware_report["total_resistor_count"],
+        "simulation_performed": False,
     }
     design["bus_resistance_network_reference"] = {
         "schema": bus_network["schema"],
