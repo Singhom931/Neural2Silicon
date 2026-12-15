@@ -82,7 +82,7 @@ def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
     assert buses["stackup"] == ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
     assert buses["validation"]["all_bus_segments_inside_board_clearance"]
     assert buses["validation"]["different_nets_clear_on_same_copper_layer"]
-    assert buses["validation"]["through_via_clearance_to_other_net_tracks"]
+    assert buses["validation"]["through_via_clearance_to_other_net_tracks"], buses["validation"]
 
     assert {net["layer"] for net in buses["nets"] if net["net"].startswith("VIN_")} == {"B.Cu"}
     assert {net["layer"] for net in buses["nets"] if net["net"].startswith("SUM_P_")} == {"In1.Cu"}
