@@ -441,6 +441,55 @@ def _sky130_ota_spice(
     return 0
 
 
+\n
+def _sky130_tia_spice(
+    pdk_root: str,
+    output_dir: str,
+    corner: str,
+    vdd: float,
+    input_common_mode: float,
+    bias_resistance_ohm: float,
+    feedback_resistance_ohm: float,
+    feedback_capacitance_f: float,
+    input_current_peak_a: float,
+    input_frequency_hz: float,
+    simulate: bool,
+) -> int:
+    from n2s.backend.sky130_tia import generate_sky130_tia
+    from n2s.backend.spice import run_ngspice
+
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    deck, report = generate_sky130_tia(
+        pdk_root=pdk_root,
+        corner=corner,
+        vdd=vdd,
+        input_common_mode=input_common_mode,
+        bias_resistance_ohm=bias_resistance_ohm,
+        feedback_resistance_ohm=feedback_resistance_ohm,
+        feedback_capacitance_f=feedback_capacitance_f,
+        input_current_peak_a=input_current_peak_a,
+        input_frequency_hz=input_frequency_hz,
+    )
+    deck_path = destination / "sky130_tia.cir"
+    deck_path.write_text(deck, encoding="utf-8")
+    report["deck"] = str(deck_path.resolve())
+    report_path = destination / "sky130_tia_report.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+
+    if simulate:
+        simulation = run_ngspice(deck_path, destination)
+        report["simulation_performed"] = bool(simulation["simulation_performed"])
+        report["simulation"] = simulation
+        report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+        print(json.dumps(simulation, indent=2))
+        return 0 if simulation["simulation_performed"] else 1
+
+    print("SKY130 TIA deck generated. Use --simulate to run ngspice with the PDK models.")
+    return 0
+
+
 
 def _calibrate_analog_device(
     model_file: str,
@@ -593,6 +642,22 @@ def main() -> None:
     sky130_ota_parser.add_argument("--load-capacitance-f", type=float, default=2e-12)
     sky130_ota_parser.add_argument("--output", default="output/sky130-ota")
     sky130_ota_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
+
+    sky130_tia_parser = subparsers.add_parser(
+        "sky130-tia-spice",
+        help="generate and optionally simulate an experimental closed-loop SKY130 TIA",
+    )
+    sky130_tia_parser.add_argument("--pdk-root", required=True, help="complete SKY130 PDK root")
+    sky130_tia_parser.add_argument("--corner", default="tt", choices=["tt", "ss", "ff", "sf", "fs"])
+    sky130_tia_parser.add_argument("--vdd", type=float, default=1.8)
+    sky130_tia_parser.add_argument("--input-common-mode", type=float, default=0.9)
+    sky130_tia_parser.add_argument("--bias-resistance-ohm", type=float, default=100_000.0)
+    sky130_tia_parser.add_argument("--feedback-resistance-ohm", type=float, default=100_000.0)
+    sky130_tia_parser.add_argument("--feedback-capacitance-f", type=float, default=100e-15)
+    sky130_tia_parser.add_argument("--input-current-peak-a", type=float, default=100e-9)
+    sky130_tia_parser.add_argument("--input-frequency-hz", type=float, default=10e3)
+    sky130_tia_parser.add_argument("--output", default="output/sky130-tia")
+    sky130_tia_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
     calibration_parser = subparsers.add_parser(
         "calibrate-analog-device",
         help="measure a supplied SPICE device subcircuit's conductance range with ngspice",
@@ -651,6 +716,15 @@ def main() -> None:
                 args.input_differential, args.transistor_length_um,
                 args.input_width_um, args.load_width_um, args.tail_width_um,
                 args.load_capacitance_f, args.simulate,
+            )
+        )
+    if args.command == "sky130-tia-spice":
+        raise SystemExit(
+            _sky130_tia_spice(
+                args.pdk_root, args.output, args.corner, args.vdd,
+                args.input_common_mode, args.bias_resistance_ohm,
+                args.feedback_resistance_ohm, args.feedback_capacitance_f,
+                args.input_current_peak_a, args.input_frequency_hz, args.simulate,
             )
         )
     if args.command == "calibrate-analog-device":
