@@ -196,12 +196,45 @@ def test_ngspice_nonideal_frontend_ac_characterization_writes_frequency_response
     result = run_ngspice(path, tmp_path / "ac_run")
     assert result["exit_code"] == 0, result
     assert result["all_output_voltages_parsed"]
+
+    # AC excitation must not change the independent DC operating point.
+    dc_deck, _ = generate_nonideal_frontend_spice_deck(
+        design, np.array([1.0, 0.0])
+    )
+    dc_path = tmp_path / "frontend_dc.spice"
+    dc_path.write_text(dc_deck, encoding="utf-8")
+    dc_result = run_ngspice(dc_path, tmp_path / "dc_run")
+    assert dc_result["exit_code"] == 0, dc_result
+    assert dc_result["all_output_voltages_parsed"]
+    assert result["output_voltages"].keys() == dc_result["output_voltages"].keys()
+    for node, voltage in dc_result["output_voltages"].items():
+        assert result["output_voltages"][node] == pytest.approx(
+            voltage, rel=1e-9, abs=1e-12
+        )
+
     for filename in report["ac_characterization"]["output_files"]:
         response = tmp_path / "ac_run" / filename
         assert response.is_file() and response.stat().st_size > 0
         rows = np.loadtxt(response)
         assert rows.ndim == 2 and rows.shape[0] > 100
+        assert rows.shape[1] >= 6
         assert np.all(np.isfinite(rows))
+        # ngspice wrdata emits a scale/value pair for each requested vector.
+        frequency = rows[:, 0]
+        np.testing.assert_allclose(rows[:, 2], frequency, rtol=1e-10, atol=1e-12)
+        np.testing.assert_allclose(rows[:, 4], frequency, rtol=1e-10, atol=1e-12)
+        assert np.all(np.diff(frequency) > 0)
+        assert frequency[0] == pytest.approx(1.0, rel=1e-6)
+        assert frequency[-1] == pytest.approx(100e6, rel=1e-6)
+        assert rows.shape[0] >= 700
+        magnitude = rows[:, 3]
+        decibels = rows[:, 5]
+        assert np.all(magnitude >= 0)
+        positive = magnitude > 0
+        np.testing.assert_allclose(
+            decibels[positive], 20.0 * np.log10(magnitude[positive]),
+            rtol=1e-5, atol=1e-5,
+        )
 
 
 @pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
