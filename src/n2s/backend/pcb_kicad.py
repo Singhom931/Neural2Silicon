@@ -239,10 +239,19 @@ def build_kicad_pcb(
     bus_report: dict[str, Any],
     *,
     board_thickness_mm: float = 1.6,
+    copper_thickness_um: float = 35.0,
 ) -> tuple[str, dict[str, Any]]:
     """Build a native KiCad S-expression board from validated route reports."""
     if not math.isfinite(float(board_thickness_mm)) or board_thickness_mm <= 0:
         raise ValueError("board_thickness_mm must be finite and positive.")
+    if not math.isfinite(float(copper_thickness_um)) or copper_thickness_um <= 0:
+        raise ValueError("copper_thickness_um must be finite and positive.")
+    copper_thickness_mm = float(copper_thickness_um) / 1000.0
+    dielectric_total_mm = float(board_thickness_mm) - 4.0 * copper_thickness_mm
+    outer_prepreg_mm = 0.20
+    core_mm = dielectric_total_mm - 2.0 * outer_prepreg_mm
+    if core_mm <= 0:
+        raise ValueError("Board thickness leaves no positive core thickness for the selected copper stackup.")
     if route_report.get("schema") != "n2s.pcb-copper-centerline-routes/v2":
         raise ValueError("Unsupported resistor route report schema.")
     if bus_report.get("schema") != "n2s.pcb-copper-bus-routes/v1":
@@ -350,7 +359,16 @@ def build_kicad_pcb(
         '(48 "B.Fab" user)',
         '(49 "F.Fab" user)',
     ]
-    setup = """(setup
+    setup = f"""(setup
+    (stackup
+      (layer "F.Cu" 0 (type "copper") (thickness {_fmt(copper_thickness_mm)}))
+      (layer "dielectric 1" 1 (type "prepreg") (thickness {_fmt(outer_prepreg_mm)}) (material "FR4") (epsilon_r 4.5))
+      (layer "In1.Cu" 2 (type "copper") (thickness {_fmt(copper_thickness_mm)}))
+      (layer "dielectric 2" 3 (type "core") (thickness {_fmt(core_mm)}) (material "FR4") (epsilon_r 4.5))
+      (layer "In2.Cu" 4 (type "copper") (thickness {_fmt(copper_thickness_mm)}))
+      (layer "dielectric 3" 5 (type "prepreg") (thickness {_fmt(outer_prepreg_mm)}) (material "FR4") (epsilon_r 4.5))
+      (layer "B.Cu" 6 (type "copper") (thickness {_fmt(copper_thickness_mm)}))
+    )
     (last_trace_width 0.3)
     (trace_clearance 0.15)
     (zone_clearance 0.15)
@@ -422,6 +440,15 @@ def build_kicad_pcb(
         "board_file_format_version": _BOARD_VERSION,
         "board_size_mm": [board_width, board_height],
         "board_thickness_mm": float(board_thickness_mm),
+        "stackup": {
+            "material": "FR-4",
+            "copper_thickness_um": float(copper_thickness_um),
+            "dielectric_layers_mm": [
+                outer_prepreg_mm, core_mm, outer_prepreg_mm
+            ],
+            "dielectric_total_mm": dielectric_total_mm,
+            "assumption": "generic 4-layer 1.6 mm stackup; confirm with board house before fabrication",
+        },
         "copper_layers": list(_COPPER_LAYERS),
         "net_count": 1,
         "net_name": _NET_NAME,
@@ -461,12 +488,14 @@ def write_kicad_pcb(
     output_path: str | Path,
     *,
     board_thickness_mm: float = 1.6,
+    copper_thickness_um: float = 35.0,
 ) -> dict[str, Any]:
     """Write a native KiCad PCB board and its machine-readable report."""
     destination = Path(output_path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     board_text, report = build_kicad_pcb(
-        route_report, bus_report, board_thickness_mm=board_thickness_mm
+        route_report, bus_report, board_thickness_mm=board_thickness_mm,
+        copper_thickness_um=copper_thickness_um,
     )
     destination.write_text(board_text, encoding="utf-8")
     report["board_file"] = destination.name
