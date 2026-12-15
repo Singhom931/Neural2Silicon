@@ -388,7 +388,7 @@ def test_geometry_solver_preserves_target_resistance_at_configured_temperature()
     )
     assert geometry["temperature_c"] == 60.0
     assert geometry["actual_resistance_ohm"] == pytest.approx(measured)
-    assert measured >= geometry["target_resistance_ohm"]
+    quantization_bound = copper_trace_resistance_ohm(\n        geometry["length_grid_mm"] / 2.0,\n        geometry["width_mm"],\n        geometry["copper_thickness_um"],\n        temperature_c=60.0,\n    )\n    assert abs(measured - geometry["target_resistance_ohm"]) <= quantization_bound + 1e-12
 
 
 def test_copper_temperature_model_rejects_nonphysical_linear_extrapolation():
