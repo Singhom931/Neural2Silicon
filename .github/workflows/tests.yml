@@ -55,6 +55,8 @@ jobs:
           routes = json.loads((root / "resistor_routes.json").read_text())
           buses = json.loads((root / "bus_routes.json").read_text())
           topology = json.loads((root / "electrical_topology.json").read_text())
+          bus_network = json.loads((root / "bus_resistance_network.json").read_text())
+          bus_aware = json.loads((root / "bus_aware_simulation_report.json").read_text())
           kicad = json.loads((root / "kicad_board_report.json").read_text())
           board_file = root / "crossbar.kicad_pcb"
           assert board_file.is_file() and board_file.stat().st_size > 1000
@@ -110,6 +112,15 @@ jobs:
           assert not topology["kicad_board_relationship"]["equivalent_to_this_resistor_separated_netlist"]
           assert buses["net_count"] == 12
           assert buses["endpoint_via_count"] == 64
+          assert bus_network["schema"] == "n2s.pcb-copper-bus-resistance-network/v1"
+          assert bus_network["bus_trace_element_count"] == 116
+          assert bus_network["via_element_count"] == 64
+          assert bus_network["element_count"] == 180
+          assert bus_network["validation"]["shared_trunks_split_at_every_branch_junction"]
+          assert bus_aware["schema"] == "n2s.pcb-bus-aware-spice/v1"
+          assert bus_aware["matrix_resistor_count"] == 32
+          assert bus_aware["total_resistor_count"] == 212
+          assert (root / "matrix_with_bus_parasitics.spice").is_file()
           assert buses["segment_count"] == 76
           assert buses["validation"]["all_bus_segments_inside_board_clearance"]
           assert buses["validation"]["different_nets_clear_on_same_copper_layer"]
@@ -120,7 +131,17 @@ jobs:
               assert output_pad["net"] == f"SUM_{'P' if route['polarity'] == 'positive' else 'N'}_{route['output_index']}"
               assert input_pad["center_mm"] == route["start_mm"]
               assert output_pad["center_mm"] == route["end_mm"]
+          import re
+          import subprocess
+          bus_deck = root / "matrix_with_bus_parasitics.spice"
+          bus_run = subprocess.run(["ngspice", "-b", str(bus_deck)], capture_output=True, text=True)
+          bus_log = bus_run.stdout + "\\n" + bus_run.stderr
+          assert bus_run.returncode == 0, bus_log
+          bus_outputs = re.findall(r"v\\(out_\\d+\\)\\s*=\\s*([-+0-9.eE]+)", bus_log, flags=re.IGNORECASE)
+          assert len(bus_outputs) == 4, bus_log
+          assert all(np.isfinite(float(value)) for value in bus_outputs)
           print("Copper prototype ideal ngspice validation passed.")
+          print("Distributed bus-aware ngspice validation passed:", len(bus_outputs), "outputs")
           print("Finite-gain front-end ngspice validation passed:", len(frontend_simulation["output_voltages"]), "outputs")
           print("Resistor centerlines and endpoint pads passed:", routes["trace_count"], "traces /", routes["pad_count"], "pads")
           print("Layer-separated bus routing passed:", buses["net_count"], "nets /", buses["endpoint_via_count"], "vias /", buses["segment_count"], "segments")
