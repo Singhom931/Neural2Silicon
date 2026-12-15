@@ -85,6 +85,7 @@ def test_bus_aware_spice_connects_matrix_pads_to_physical_bus_network():
     assert "R_N_3_3 N_PAD_R3_C3_N_IN N_PAD_R3_C3_N_OUT" in deck
     assert "V_IN_0 " in deck and "V_SUM_P_0 " in deck
     assert "RBUS_" in deck and "RVIA_" in deck
+    assert sum(line.startswith("B_OUT_") for line in deck.splitlines()) == 4
     assert "in_0" not in deck
     assert "sum_p_0" not in deck
     assert "\n" in deck
