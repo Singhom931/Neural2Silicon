@@ -214,3 +214,106 @@ def generate_vendor_opamp_tia_characterization_deck(
             "PCB parasitics, real load and layout-dependent stability are not included in this standalone testbench.",
         ],
     }
+
+
+def summarize_vendor_tia_ac_response(
+    frequency_hz: np.ndarray,
+    output_magnitude_v: np.ndarray,
+    *,
+    input_current_a: float,
+) -> dict[str, Any]:
+    """Summarize a vendor-model TIA AC sweep without claiming loop stability.
+
+    The input is the magnitude of the TIA output voltage for a known AC
+    current injected at the summing node. The returned bandwidth is the first
+    -3 dB crossing relative to the low-frequency transimpedance estimate.
+    This is a closed-loop transfer measurement, not loop gain or phase margin.
+    """
+    frequency = np.asarray(frequency_hz, dtype=np.float64).reshape(-1)
+    magnitude = np.asarray(output_magnitude_v, dtype=np.float64).reshape(-1)
+    if frequency.size < 3 or magnitude.size != frequency.size:
+        raise ValueError("AC response requires at least three matching frequency and magnitude samples.")
+    if not np.all(np.isfinite(frequency)) or not np.all(np.isfinite(magnitude)):
+        raise ValueError("AC response samples must be finite.")
+    if np.any(frequency <= 0) or np.any(np.diff(frequency) <= 0):
+        raise ValueError("AC frequencies must be positive and strictly increasing.")
+    if np.any(magnitude < 0):
+        raise ValueError("AC output magnitudes cannot be negative.")
+    if not math.isfinite(float(input_current_a)) or input_current_a <= 0:
+        raise ValueError("input_current_a must be finite and positive.")
+
+    low_frequency_voltage = float(np.median(magnitude[: min(3, magnitude.size)]))
+    if low_frequency_voltage <= 0:
+        raise ValueError("Low-frequency AC output magnitude must be positive.")
+    low_frequency_gain = low_frequency_voltage / float(input_current_a)
+    threshold = low_frequency_voltage / math.sqrt(2.0)
+    crossings = np.flatnonzero(magnitude <= threshold)
+    bandwidth = None
+    if crossings.size:
+        index = int(crossings[0])
+        if index == 0:
+            bandwidth = float(frequency[0])
+        else:
+            # Interpolate the -3 dB crossing in log-frequency/log-magnitude
+            # space, appropriate for a logarithmic AC sweep.
+            x0, x1 = math.log10(frequency[index - 1]), math.log10(frequency[index])
+            y0, y1 = math.log10(max(magnitude[index - 1], np.finfo(float).tiny)), math.log10(max(magnitude[index], np.finfo(float).tiny))
+            target = math.log10(threshold)
+            fraction = 0.0 if y1 == y0 else (target - y0) / (y1 - y0)
+            bandwidth = float(10 ** (x0 + fraction * (x1 - x0)))
+    peak_gain = float(np.max(magnitude) / input_current_a)
+    return {
+        "schema": "n2s.vendor-tia-ac-summary/v1",
+        "low_frequency_transimpedance_ohm": low_frequency_gain,
+        "minus_3db_bandwidth_hz": bandwidth,
+        "peak_transimpedance_ohm": peak_gain,
+        "peaking_db": float(20.0 * math.log10(peak_gain / low_frequency_gain)),
+        "sample_count": int(frequency.size),
+        "measurement_scope": "closed-loop TIA transfer response; not loop gain, phase margin or stability proof",
+    }
+
+
+def summarize_vendor_tia_transient_response(
+    time_s: np.ndarray,
+    output_voltage_v: np.ndarray,
+    *,
+    settling_tolerance_fraction: float = 0.02,
+) -> dict[str, Any]:
+    """Summarize a TIA step response with final value, overshoot and settling.
+
+    Settling time is the first sample after which every remaining sample is
+    inside the requested band around the median of the final 10% of samples.
+    """
+    time = np.asarray(time_s, dtype=np.float64).reshape(-1)
+    voltage = np.asarray(output_voltage_v, dtype=np.float64).reshape(-1)
+    if time.size < 3 or voltage.size != time.size:
+        raise ValueError("Transient response requires at least three matching time and voltage samples.")
+    if not np.all(np.isfinite(time)) or not np.all(np.isfinite(voltage)):
+        raise ValueError("Transient response samples must be finite.")
+    if time[0] < 0 or np.any(np.diff(time) <= 0):
+        raise ValueError("Transient times must be non-negative and strictly increasing.")
+    if not math.isfinite(float(settling_tolerance_fraction)) or not 0 < settling_tolerance_fraction < 1:
+        raise ValueError("settling_tolerance_fraction must be finite and between zero and one.")
+
+    tail_count = max(3, int(math.ceil(voltage.size * 0.1)))
+    final_value = float(np.median(voltage[-tail_count:]))
+    scale = abs(final_value)
+    if scale <= np.finfo(float).eps:
+        raise ValueError("Transient final value must be non-zero to calculate relative settling and overshoot.")
+    band = settling_tolerance_fraction * scale
+    inside = np.abs(voltage - final_value) <= band
+    settled_from_here = np.logical_and.accumulate(inside[::-1])[::-1]
+    settling_indices = np.flatnonzero(settled_from_here)
+    settling_time = float(time[int(settling_indices[0])]) if settling_indices.size else None
+    peak_magnitude = float(np.max(np.abs(voltage)))
+    overshoot = max(0.0, (peak_magnitude - scale) / scale * 100.0)
+    return {
+        "schema": "n2s.vendor-tia-transient-summary/v1",
+        "final_output_voltage_v": final_value,
+        "peak_absolute_output_voltage_v": peak_magnitude,
+        "overshoot_percent": float(overshoot),
+        "settling_tolerance_fraction": float(settling_tolerance_fraction),
+        "settling_time_s": settling_time,
+        "sample_count": int(time.size),
+        "measurement_scope": "closed-loop step response; does not establish loop gain or phase margin",
+    }
