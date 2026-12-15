@@ -157,6 +157,33 @@ def build_bus_routes(
             if x < half + clearance_mm - 1e-8 or y < half + clearance_mm - 1e-8 or x > board_width - half - clearance_mm + 1e-8 or y > board_height - half - clearance_mm + 1e-8:
                 bounds_ok = False
 
+    via_board_edge_ok = True
+    min_via_board_edge_clearance = float("inf")
+    drill_board_edge_ok = True
+    min_drill_board_edge_clearance = float("inf")
+    for via in vias:
+        x, y = map(float, via["center_mm"])
+        via_radius = float(via["diameter_mm"]) / 2.0
+        drill_radius = float(via["drill_mm"]) / 2.0
+        copper_edge_gap = min(
+            x - via_radius,
+            y - via_radius,
+            board_width - x - via_radius,
+            board_height - y - via_radius,
+        )
+        drill_edge_gap = min(
+            x - drill_radius,
+            y - drill_radius,
+            board_width - x - drill_radius,
+            board_height - y - drill_radius,
+        )
+        min_via_board_edge_clearance = min(min_via_board_edge_clearance, copper_edge_gap)
+        min_drill_board_edge_clearance = min(min_drill_board_edge_clearance, drill_edge_gap)
+        if copper_edge_gap < clearance_mm - 1e-8:
+            via_board_edge_ok = False
+        if drill_edge_gap < drill_clearance_mm - 1e-8:
+            drill_board_edge_ok = False
+
     same_layer_clearance_ok = True
     min_track_clearance = float("inf")
     for index, first in enumerate(segments):
@@ -236,6 +263,10 @@ def build_bus_routes(
             if edge_gap < drill_clearance_mm - 1e-8:
                 drill_pair_clearance_ok = False
 
+    if min_via_board_edge_clearance == float("inf"):
+        min_via_board_edge_clearance = None
+    if min_drill_board_edge_clearance == float("inf"):
+        min_drill_board_edge_clearance = None
     if min_drill_drill_clearance == float("inf"):
         min_drill_drill_clearance = None
     if min_via_via_clearance == float("inf"):
@@ -267,6 +298,10 @@ def build_bus_routes(
         "segments": segments,
         "validation": {
             "all_bus_segments_inside_board_clearance": bounds_ok,
+            "all_bus_vias_inside_board_copper_edge_clearance": via_board_edge_ok,
+            "all_bus_drills_inside_board_edge_clearance": drill_board_edge_ok,
+            "minimum_bus_via_copper_edge_to_board_mm": min_via_board_edge_clearance,
+            "minimum_bus_drill_edge_to_board_mm": min_drill_board_edge_clearance,
             "different_nets_clear_on_same_copper_layer": same_layer_clearance_ok,
             "through_via_clearance_to_other_net_tracks": via_clearance_ok,
             "different_net_vias_have_minimum_clearance": via_pair_clearance_ok,
@@ -283,7 +318,7 @@ def build_bus_routes(
         "limitations": [
             "All endpoint vias are modeled as through-hole vias; annular rings and drill clearances are simplified.",
             "Bus routes are orthogonal centerlines, not offset copper polygons.",
-            "Via clearance checks cover other-net bus centerlines and via copper edges; drill-to-drill spacing is checked separately, but full copper pours, solder mask and fabrication tolerances remain outside this router.",
+            "Via copper and drill edge distances to the board outline are checked geometrically; full copper pours, solder mask and fabrication tolerances remain outside this router.",
             "No KiCad board, DRC, Gerber or drill files are generated.",
         ],
     }
