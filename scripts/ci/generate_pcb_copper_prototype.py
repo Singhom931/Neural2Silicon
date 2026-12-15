@@ -1,6 +1,8 @@
 from pathlib import Path
 import subprocess
 
+Path("artifacts/pcb-copper").mkdir(parents=True, exist_ok=True)
+
 import numpy as np
 weights = np.array([
     [1.0, -0.5, 0.25, 0.0],
