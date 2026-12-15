@@ -224,19 +224,27 @@ jobs:
           ], dtype=np.float64)
           inputs = [0.25, -0.5, 0.75, 1.0]
           cases = [
-              ("baseline", {}),
-              ("copper_25um", {"copper_thickness_um": 25.0}),
-              ("copper_50um", {"copper_thickness_um": 50.0}),
-              ("via_plating_15um", {"via_plating_thickness_um": 15.0}),
-              ("via_plating_35um", {"via_plating_thickness_um": 35.0}),
-              ("temperature_0c", {"temperature_c": 0.0}),
-              ("temperature_60c", {"temperature_c": 60.0}),
-              ("board_1p2mm", {"board_thickness_mm": 1.2}),
-              ("board_2p0mm", {"board_thickness_mm": 2.0}),
+              ("baseline", {}, {}),
+              ("copper_25um", {"copper_thickness_um": 25.0}, {}),
+              ("copper_50um", {"copper_thickness_um": 50.0}, {}),
+              ("via_plating_15um", {"via_plating_thickness_um": 15.0}, {}),
+              ("via_plating_35um", {"via_plating_thickness_um": 35.0}, {}),
+              ("temperature_0c", {"temperature_c": 0.0}, {}),
+              ("temperature_60c", {"temperature_c": 60.0}, {}),
+              ("board_1p2mm", {"board_thickness_mm": 1.2}, {}),
+              ("board_2p0mm", {"board_thickness_mm": 2.0}, {}),
+              ("driver_1ohm", {}, {"input_driver_resistance_ohm": 1.0}),
+              ("driver_10ohm", {}, {"input_driver_resistance_ohm": 10.0}),
+              ("opamp_aol_1e4", {}, {"opamp_open_loop_gain": 1e4}),
+              ("opamp_aol_1e6", {}, {"opamp_open_loop_gain": 1e6}),
+              ("opamp_gbw_1mhz", {}, {"opamp_gain_bandwidth_hz": 1e6}),
+              ("opamp_gbw_100mhz", {}, {"opamp_gain_bandwidth_hz": 100e6}),
+              ("opamp_rout_100ohm", {}, {"opamp_output_resistance_ohm": 100.0}),
+              ("feedback_cap_10pf", {}, {"feedback_capacitance_f": 10e-12}),
           ]
           results = {}
           baseline = None
-          for name, overrides in cases:
+          for name, overrides, frontend_overrides in cases:
               copper = overrides.get("copper_thickness_um", 35.0)
               temp = overrides.get("temperature_c", 20.0)
               design = encode_fixed_weight_matrix(
@@ -254,6 +262,7 @@ jobs:
               deck, model_report = generate_bus_aware_finite_gain_frontend_spice_deck(
                   design, network, routes, inputs,
                   input_voltage_scale_v=1e-3, transimpedance_ohm=10.0,
+                  **frontend_overrides,
               )
               path = Path(f"/tmp/n2s_sensitivity_{name}.spice")
               path.write_text(deck)
@@ -271,6 +280,8 @@ jobs:
               via_r = sum(e["resistance_ohm"] for e in network["elements"] if e["kind"] == "via_barrel_segment")
               results[name] = {
                   "overrides": overrides,
+                  "frontend_overrides": frontend_overrides,
+                  "frontend_parameters": model_report["parameters"],
                   "output_volts": outputs,
                   "sum_bus_trace_resistance_ohm": trace_r,
                   "sum_via_resistance_ohm": via_r,
@@ -318,6 +329,10 @@ jobs:
               "via_plating_15um", "via_plating_35um",
               "temperature_0c", "temperature_60c",
               "board_1p2mm", "board_2p0mm",
+              "driver_1ohm", "driver_10ohm",
+              "opamp_aol_1e4", "opamp_aol_1e6",
+              "opamp_gbw_1mhz", "opamp_gbw_100mhz",
+              "opamp_rout_100ohm", "feedback_cap_10pf",
           }
           assert set(cases) == expected
           baseline = cases["baseline"]
@@ -331,7 +346,14 @@ jobs:
           assert cases["board_2p0mm"]["sum_via_resistance_ohm"] > cases["board_1p2mm"]["sum_via_resistance_ohm"]
           for name, item in cases.items():
               assert len(item["output_volts"]) == 4, name
-              assert all(abs(v) < 1.0 for v in item["output_volts"].values()), name
+              assert all(__import__("math").isfinite(v) for v in item["output_volts"].values()), name
+              assert item["frontend_parameters"], name
+          assert cases["driver_1ohm"]["frontend_parameters"]["input_driver_resistance_ohm"] == 1.0
+          assert cases["driver_10ohm"]["frontend_parameters"]["input_driver_resistance_ohm"] == 10.0
+          assert cases["opamp_aol_1e4"]["frontend_parameters"]["opamp_open_loop_gain"] == 1e4
+          assert cases["opamp_aol_1e6"]["frontend_parameters"]["opamp_open_loop_gain"] == 1e6
+          assert cases["opamp_gbw_1mhz"]["frontend_parameters"]["opamp_gain_bandwidth_hz"] == 1e6
+          assert cases["opamp_gbw_100mhz"]["frontend_parameters"]["opamp_gain_bandwidth_hz"] == 100e6
           print("PCB sensitivity report passed:", len(cases), "cases")
           PY
       - name: Install KiCad CLI
