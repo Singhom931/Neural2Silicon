@@ -80,7 +80,14 @@ def test_kicad_writer_emits_board_and_report(tmp_path):
 
     board_path = tmp_path / "crossbar.kicad_pcb"
     report_path = tmp_path / "kicad_board_report.json"
+    footprint_path = tmp_path / "N2S.pretty" / "Endpoint_TH.kicad_mod"
+    footprint_table_path = tmp_path / "fp-lib-table"
+    project_path = tmp_path / "crossbar.kicad_pro"
     assert board_path.exists()
     assert report_path.exists()
+    assert footprint_path.exists()
+    assert footprint_table_path.exists()
+    assert project_path.exists()
+    assert report["footprint_library"] == "N2S.pretty/Endpoint_TH.kicad_mod"
     assert report["board_file"] == "crossbar.kicad_pcb"
     assert report["board_file_bytes"] == board_path.stat().st_size
