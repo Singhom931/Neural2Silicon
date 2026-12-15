@@ -62,8 +62,8 @@ def generate_sky130_five_transistor_ota(
         raise ValueError("All transistor dimensions must be positive.")
     if load_capacitance_f < 0:
         raise ValueError("load_capacitance_f must be non-negative.")
-    if input_common_mode + input_differential / 2 > 1.95:
-        raise ValueError("Positive input exceeds the SKY130 1.8 V MOS model range.")
+    if input_common_mode + input_differential / 2 > vdd:
+        raise ValueError("Positive input exceeds the configured supply rail.")
     if input_common_mode - input_differential / 2 < 0:
         raise ValueError("Negative input falls below ground.")
 
