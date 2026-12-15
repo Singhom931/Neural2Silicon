@@ -119,10 +119,11 @@ def build_bus_routes(
     for row in range(rows):
         for polarity, layer in (("positive", "In1.Cu"), ("negative", "In2.Cu")):
             net = f"SUM_{'P' if polarity == 'positive' else 'N'}_{row}"
-            # Keep the negative-output trunk clear of positive-polarity through-vias.
-            # The 1.2 mm offset provides >=0.2 mm edge clearance for the current
-            # 0.60 mm via / 0.30 mm track / 0.20 mm clearance geometry.
-            trunk_y = row * cell_height + cell_height / 2.0 + (1.2 if polarity == "negative" else 0.0)
+            # Separate the differential output trunks from opposite-polarity
+            # through-vias. A symmetric +/-1.2 mm offset provides routing room
+            # around the 0.60 mm vias while preserving the 0.20 mm edge clearance.
+            trunk_offset = -1.2 if polarity == "positive" else 1.2
+            trunk_y = row * cell_height + cell_height / 2.0 + trunk_offset
             endpoints = sorted(groups[net], key=lambda item: (item["pad"]["center_mm"][0], item["pad"]["center_mm"][1]))
             xs = []
             for endpoint in endpoints:
