@@ -366,7 +366,7 @@ def write_kicad_pcb(
         library_footprint, encoding="utf-8"
     )
     library_uri = "$" + "{KIPRJMOD}/N2S.pretty"
-    footprint_table = "\\n".join((
+    footprint_table = "\n".join((
         "(fp_lib_table",
         '  (lib (name "N2S") (type "KiCad")',
         f'    (uri "{library_uri}")',
@@ -378,9 +378,9 @@ def write_kicad_pcb(
     )
     project_file = destination.with_suffix(".kicad_pro")
     if not project_file.exists():
-        project_file.write_text("{}\\n", encoding="utf-8")
+        project_file.write_text("{}\n", encoding="utf-8")
     report["footprint_library"] = "N2S.pretty/Endpoint_TH.kicad_mod"
     report["footprint_library_table"] = "fp-lib-table"
     report_path = destination.with_name("kicad_board_report.json")
-    report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
