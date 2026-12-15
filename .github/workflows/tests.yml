@@ -129,10 +129,9 @@ jobs:
             artifacts/pcb-copper/generated/crossbar.kicad_pcb
           kicad-cli pcb export drill \
             --output artifacts/pcb-copper/generated/drill \
-            --format excellon --drill-origin absolute --generate-map --map-format gerber \
+            --format excellon --drill-origin absolute --generate-map \
             artifacts/pcb-copper/generated/crossbar.kicad_pcb
           python - <<'PY'
-          import re
           from pathlib import Path
           root = Path("artifacts/pcb-copper/generated")
           gerbers = sorted(p for p in (root / "gerbers").iterdir() if p.is_file())
@@ -143,7 +142,7 @@ jobs:
               1
               for path in drills
               for line in path.read_text(errors="replace").splitlines()
-              if re.match(r"^X[+-]?\\d+Y[+-]?\\d+", line.strip())
+              if line.strip().startswith("X") and "Y" in line.strip()
           )
           assert drill_hits == 64, {"files": [p.name for p in drills], "hits": drill_hits}
           print("Gerber files:", [p.name for p in gerbers])
