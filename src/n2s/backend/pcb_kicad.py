@@ -623,7 +623,7 @@ def write_kicad_pcb(
         first_via = via_by_pad[first["pad_id"]]
         second_via = via_by_pad[second["pad_id"]]
         footprint_name = f"CopperResistor_NetTie_{index:03d}"
-        footprint_library_text = f\"\"\"(footprint "{footprint_name}"
+        footprint_library_text = f"""(footprint "{footprint_name}"
   (version 20240108)
   (generator "n2s")
   (layer "F.Cu")
