@@ -503,7 +503,7 @@ jobs:
           assert cases["via_plating_35um"]["sum_via_resistance_ohm"] < baseline["sum_via_resistance_ohm"]
           assert cases["temperature_0c"]["sum_bus_and_via_resistance_ohm"] < baseline["sum_bus_and_via_resistance_ohm"]
           assert cases["temperature_60c"]["sum_bus_and_via_resistance_ohm"] > baseline["sum_bus_and_via_resistance_ohm"]
-          assert cases["board_2p0mm"]["sum_via_resistance_ohm"] > cases["board_1p2mm"]["sum_via_resistance_ohm"]
+          assert cases["board_2p0mm"]["sum_via_resistance_ohm"] > cases["board_1p2mm"]["sum_via_resistance_ohm"], (cases["board_1p2mm"]["sum_via_resistance_ohm"], cases["board_2p0mm"]["sum_via_resistance_ohm"], cases["board_1p2mm"]["stackup_assumption"], cases["board_2p0mm"]["stackup_assumption"])
           for name, item in cases.items():
               assert len(item["output_volts"]) == 4, name
               assert all(__import__("math").isfinite(v) for v in item["output_volts"].values()), name
