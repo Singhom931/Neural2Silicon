@@ -114,3 +114,23 @@ report = sweep_analog_operating_points(
     feedback_capacitance_f=1e-12,
 )
 ```
+
+## Simulation diagnostics added after the initial requirements study
+
+The prototype CI now performs an end-to-end small-signal AC characterization of the generic finite-gain TIA model when `ac_input_voltage_scale_v` is supplied to `generate_nonideal_frontend_spice_deck()`.
+
+- The AC source magnitude is applied to each input source while retaining its DC operating-point value.
+- The generated deck runs an ngspice logarithmic sweep from 1 Hz to 100 MHz at 100 points per decade.
+- One `tia_ac_response_<row>.csv` file is written for each differential output, with frequency, magnitude and dB response vectors.
+- AC characterization is optional; omitting the AC input scale leaves the DC-only deck behavior unchanged.
+- The report explicitly scopes this as the end-to-end response for the supplied input vector. It is **not** an opened-loop/return-ratio measurement and cannot establish loop gain, phase margin or closed-loop stability.
+
+The automated CI run for commit `efb963e` passed 381 Python tests, the 22-case copper/stackup/bus/front-end sensitivity sweep, both KiCad DRC checks (zero violations and zero unconnected items), Gerber and Excellon export, and the Yosys demo synthesis stage.
+
+### Bus resistance and output sensitivity reporting
+
+The sensitivity report now includes per-net resistance breakdowns for all 12 logical bus nets (`VIN_0..3`, `SUM_P_0..3`, and `SUM_N_0..3`). Each net reports trace, via and combined resistance. The report also records the output node with the largest absolute voltage change for each sensitivity case, alongside the per-output deltas.
+
+The bus-resistance scale cases (0.1×, 0.5×, 1× baseline, 2× and 5×) are diagnostic perturbations of the extracted lumped resistance network. Their output changes are measured against the baseline case, not against an ideal circuit. A single maximum-over-outputs metric can hide differing per-output behavior; use the per-output deltas when interpreting trends.
+
+These CI results establish repeatable software-level generation and simulation, not physical board performance. The prototype still lacks vendor-specific amplifier validation, field-solver extraction, measured parasitics, noise and stability qualification, thermal/current-density validation, fabrication-house stackup confirmation, and physical measurements. Gerber export and a clean KiCad DRC are not fabrication signoff.
