@@ -314,3 +314,196 @@ def generate_bus_aware_spice_deck(
         "simulation_performed": False,
     }
     return "\n".join(lines), report
+
+
+
+def generate_bus_aware_finite_gain_frontend_spice_deck(
+    design: dict[str, Any],
+    bus_network: dict[str, Any],
+    route_report: dict[str, Any],
+    input_vector: list[float] | tuple[float, ...],
+    *,
+    input_voltage_scale_v: float = 1e-3,
+    input_driver_resistance_ohm: float = 0.01,
+    transimpedance_ohm: float = 10.0,
+    opamp_open_loop_gain: float = 1e5,
+    opamp_gain_bandwidth_hz: float = 10e6,
+    opamp_output_resistance_ohm: float = 20.0,
+    output_load_resistance_ohm: float = 10e3,
+    feedback_capacitance_f: float = 1e-12,
+) -> tuple[str, dict[str, Any]]:
+    """Combine distributed PCB copper, finite input drivers and finite-gain TIAs.
+
+    The output bus trunk drives one finite-gain one-pole TIA per polarity.
+    This is a generic behavioural op-amp model, not a vendor macromodel or
+    stability signoff. Bus and via resistances use the supplied geometry model.
+    """
+    import numpy as np
+
+    vector = np.asarray(input_vector, dtype=np.float64).reshape(-1)
+    rows, columns = map(int, design["matrix_shape"])
+    if vector.size != columns or not np.all(np.isfinite(vector)):
+        raise ValueError("input_vector must contain one finite value per matrix column.")
+    numeric = {
+        "input_voltage_scale_v": input_voltage_scale_v,
+        "input_driver_resistance_ohm": input_driver_resistance_ohm,
+        "transimpedance_ohm": transimpedance_ohm,
+        "opamp_open_loop_gain": opamp_open_loop_gain,
+        "opamp_gain_bandwidth_hz": opamp_gain_bandwidth_hz,
+        "opamp_output_resistance_ohm": opamp_output_resistance_ohm,
+        "output_load_resistance_ohm": output_load_resistance_ohm,
+        "feedback_capacitance_f": feedback_capacitance_f,
+    }
+    for name, value in numeric.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    for name in (
+        "input_voltage_scale_v", "transimpedance_ohm",
+        "opamp_open_loop_gain", "opamp_gain_bandwidth_hz",
+        "output_load_resistance_ohm",
+    ):
+        if numeric[name] <= 0:
+            raise ValueError(f"{name} must be positive.")
+    for name in ("input_driver_resistance_ohm", "opamp_output_resistance_ohm", "feedback_capacitance_f"):
+        if numeric[name] < 0:
+            raise ValueError(f"{name} cannot be negative.")
+    if opamp_open_loop_gain <= 1:
+        raise ValueError("opamp_open_loop_gain must exceed unity.")
+    if bus_network.get("schema") != "n2s.pcb-copper-bus-resistance-network/v1":
+        raise ValueError("Unsupported bus resistance network schema.")
+
+    trunk_node: dict[str, str] = {}
+    for element in bus_network["elements"]:
+        if element.get("role") == "trunk":
+            trunk_node.setdefault(element["net"], element["node_a"])
+    expected_nets = {
+        *(f"VIN_{col}" for col in range(columns)),
+        *(f"SUM_{pol}_{row}" for row in range(rows) for pol in ("P", "N")),
+    }
+    if set(trunk_node) != expected_nets:
+        raise ValueError("Bus network does not contain exactly the expected input and output trunks.")
+
+    expected_pads = {
+        pad["pad_id"]
+        for route in route_report["routes"]
+        for pad in route["terminals"]
+    }
+    modeled_pad_list = [
+        element["node_a"].removeprefix("PAD:")
+        for element in bus_network["elements"]
+        if element["kind"] == "via_barrel_segment" and element["node_a"].startswith("PAD:")
+    ]
+    if len(modeled_pad_list) != len(set(modeled_pad_list)) or expected_pads != set(modeled_pad_list):
+        raise ValueError("Bus via network does not connect every matrix endpoint pad exactly once.")
+
+    def node(name: str) -> str:
+        return _spice_safe_node(name)
+
+    fp = opamp_gain_bandwidth_hz / opamp_open_loop_gain
+    dominant_resistance = 1e6
+    dominant_capacitance = 1.0 / (2.0 * math.pi * fp * dominant_resistance)
+    gm = opamp_open_loop_gain / dominant_resistance
+    lines = [
+        "* N2S distributed PCB copper plus finite-gain analog front-end.",
+        "* Generic one-pole behavioural op-amp; not a vendor model or stability signoff.",
+        "* Stackup, via plating and bus resistances are first-order geometry assumptions.",
+        ".option numdgt=12",
+        f".temp {float(bus_network['stackup_assumption']['temperature_c']):.12g}",
+        "",
+    ]
+    for col, value in enumerate(vector):
+        trunk = node(trunk_node[f"VIN_{col}"])
+        source = f"src_{col}"
+        lines.append(f"V_IN_{col} {source} 0 DC {input_voltage_scale_v * float(value):.12g}")
+        if input_driver_resistance_ohm:
+            lines.append(f"R_DRV_{col} {source} {trunk} {input_driver_resistance_ohm:.12g}")
+        else:
+            lines.append(f"V_LINK_{col} {source} {trunk} DC 0")
+
+    for element in bus_network["elements"]:
+        lines.append(
+            f"{element['reference']} {node(element['node_a'])} {node(element['node_b'])} "
+            f"{float(element['resistance_ohm']):.12g}"
+        )
+
+    cells = {
+        (int(cell["output_index"]), int(cell["input_index"])): cell
+        for cell in design["cells"]
+    }
+    if set(cells) != {(row, col) for row in range(rows) for col in range(columns)}:
+        raise ValueError("Missing or duplicate matrix cells.")
+    for row in range(rows):
+        for col in range(columns):
+            cell = cells[(row, col)]
+            for polarity, prefix in (("positive", "P"), ("negative", "N")):
+                route_id = f"R{row}_C{col}_{prefix}"
+                resistance = float(cell[polarity]["actual_resistance_ohm"])
+                if not math.isfinite(resistance) or resistance <= 0:
+                    raise ValueError(f"Invalid matrix resistance for {route_id}.")
+                lines.append(
+                    f"R_{prefix}_{row}_{col} {node('PAD:' + route_id + '_IN')} "
+                    f"{node('PAD:' + route_id + '_OUT')} {resistance:.12g}"
+                )
+
+    for row in range(rows):
+        for prefix in ("P", "N"):
+            summing_node = node(trunk_node[f"SUM_{prefix}_{row}"])
+            internal = f"amp_int_{prefix.lower()}_{row}"
+            buffer = f"amp_buf_{prefix.lower()}_{row}"
+            output = f"out_{prefix.lower()}_{row}"
+            lines.extend([
+                f"G_AMP_{prefix}_{row} {internal} 0 {summing_node} 0 {gm:.12g}",
+                f"R_DOM_{prefix}_{row} {internal} 0 {dominant_resistance:.12g}",
+                f"C_DOM_{prefix}_{row} {internal} 0 {dominant_capacitance:.12g}",
+                f"E_BUF_{prefix}_{row} {buffer} 0 {internal} 0 1",
+                f"R_OUT_{prefix}_{row} {buffer} {output} {opamp_output_resistance_ohm:.12g}",
+                f"R_FB_{prefix}_{row} {output} {summing_node} {transimpedance_ohm:.12g}",
+                f"R_LOAD_{prefix}_{row} {output} 0 {output_load_resistance_ohm:.12g}",
+            ])
+            if feedback_capacitance_f:
+                lines.append(
+                    f"C_FB_{prefix}_{row} {output} {summing_node} {feedback_capacitance_f:.12g}"
+                )
+        lines.extend([
+            f"B_DIFF_{row} out_diff_{row} 0 V = {{V(out_n_{row}) - V(out_p_{row})}}",
+            f"R_DIFF_LOAD_{row} out_diff_{row} 0 {output_load_resistance_ohm:.12g}",
+        ])
+
+    lines.extend(["", ".control", "set noaskquit", "op"])
+    for row in range(rows):
+        lines.append(f"print v(out_diff_{row})")
+    lines.extend(["quit", ".endc", ".end", ""])
+    report = {
+        "schema": "n2s.pcb-bus-finite-gain-frontend/v1",
+        "matrix_resistor_count": 2 * rows * columns,
+        "bus_trace_resistor_count": bus_network["bus_trace_element_count"],
+        "via_barrel_resistor_count": bus_network["via_element_count"],
+        "bus_network_resistor_count": bus_network["element_count"],
+        "input_driver_resistor_count": columns if input_driver_resistance_ohm else 0,
+        "tia_channel_count": 2 * rows,
+        "output_nodes": [f"out_diff_{row}" for row in range(rows)],
+        "parameters": {
+            **{name: float(value) for name, value in numeric.items()},
+            "dominant_pole_hz": fp,
+            "dominant_node_resistance_ohm": dominant_resistance,
+            "dominant_node_capacitance_f": dominant_capacitance,
+            "opamp_transconductance_siemens": gm,
+        },
+        "included_effects": [
+            "distributed geometry-derived bus branch and trunk resistance",
+            "partial through-via barrel resistance",
+            "geometry-derived differential matrix resistors",
+            "finite input-driver resistance",
+            "finite open-loop gain and one-pole gain-bandwidth op-amp abstraction",
+            "op-amp output resistance, feedback capacitance and output loading",
+        ],
+        "omitted_effects": [
+            "vendor-specific op-amp behaviour, verified phase margin and stability",
+            "slew rate, supply rails, common-mode range, offset, bias current and noise",
+            "frequency-dependent skin, proximity and dielectric effects",
+            "field-solver extraction, manufacturing variation and measured board data",
+        ],
+        "stackup_assumption": bus_network["stackup_assumption"],
+        "simulation_performed": False,
+    }
+    return "\n".join(lines), report
