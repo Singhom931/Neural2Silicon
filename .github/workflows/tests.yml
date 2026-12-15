@@ -63,6 +63,19 @@ jobs:
           assert kicad["plated_through_hole_endpoint_count"] == 64
           assert kicad["track_segment_count"] == 2970
           assert kicad["net_count"] == 1
+          electrical_kicad = json.loads((root / "electrical" / "kicad_board_report.json").read_text())
+          electrical_board = root / "electrical" / "crossbar_electrical.kicad_pcb"
+          assert electrical_board.is_file() and electrical_board.stat().st_size > 1000
+          assert electrical_kicad["schema"] == "n2s.kicad-copper-board/v2"
+          assert electrical_kicad["net_count"] == 12
+          assert electrical_kicad["footprint_count"] == 32
+          assert electrical_kicad["resistor_net_tie_count"] == 32
+          assert electrical_kicad["plated_through_hole_endpoint_count"] == 64
+          assert electrical_kicad["track_segment_count"] == 76
+          assert electrical_kicad["bus_track_segment_count"] == 76
+          assert electrical_kicad["resistor_track_segment_count"] == 0
+          assert electrical_kicad["validation"]["all_tracks_assigned_to_logical_nets"]
+          assert geometry["electrical_kicad_board_reference"]["net_count"] == 12
           assert kicad["stackup"]["copper_thickness_um"] == geometry["copper_thickness_um"]
           assert abs(sum(kicad["stackup"]["dielectric_layers_mm"]) + 4 * geometry["copper_thickness_um"] / 1000 - kicad["board_thickness_mm"]) < 1e-9
           assert kicad["validation"]["all_route_and_bus_geometry_checks_passed"]
@@ -134,6 +147,20 @@ jobs:
           assert not report["violations"], report["violations"]
           print("KiCad version:", report["kicad_version"])
           print("KiCad DRC passed: 0 violations / 0 unconnected items.")
+          PY
+      - name: Run KiCad DRC on logical-net net-tie board
+        run: |
+          mkdir -p artifacts/pcb-copper/generated/electrical
+          kicad-cli pcb drc --format json \
+            --output artifacts/pcb-copper/generated/electrical/kicad_drc.json \
+            artifacts/pcb-copper/generated/electrical/crossbar_electrical.kicad_pcb
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/pcb-copper/generated/electrical/kicad_drc.json").read_text())
+          assert not report["unconnected_items"], report["unconnected_items"]
+          assert not report["violations"], report["violations"]
+          print("Logical-net KiCad DRC passed: 0 violations / 0 unconnected items.")
           PY
       - name: Export KiCad Gerber and drill files
         run: |

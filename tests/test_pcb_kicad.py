@@ -96,6 +96,8 @@ def test_electrical_net_tie_board_preserves_logical_nets_and_embeds_resistors():
     assert '(net 12 "SUM_N_3")' in board or any(f'(net {i} "SUM_N_3")' in board for i in range(1, 13))
     assert '(net 1 "COPPER_MATRIX")' not in board
     assert report["validation"]["all_tracks_assigned_to_logical_nets"]
+    assert all(f'(net {i} "' in board for i in range(1, 13))
+    assert '(segment ' in board and '(net 1)' in board
     assert "finite distributed resistance remains defined by SPICE" in report["connectivity_model"]
     _assert_balanced_sexpressions(board)
 

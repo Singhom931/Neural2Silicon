@@ -294,7 +294,7 @@ def _resistor_net_tie_footprint(
         )
     if not copper_lines:
         raise ValueError(f"Resistor route {route['route_id']} has no copper segments.")
-    return "\\n".join((
+    return "\n".join((
         f'(footprint "N2S:CopperResistor_NetTie" (layer "F.Cu") '
         f'(at {_fmt(start[0])} {_fmt(start[1])} 0) (uuid "{footprint_uuid}")',
         f'  (property "Reference" "{reference}" (at 0 -1.2 0) (layer "F.SilkS") {_effects()})',
@@ -367,7 +367,7 @@ def build_kicad_pcb(
     net_names = [item["net"] for item in bus_report["nets"]]
     if len(net_names) != len(set(net_names)) or not net_names:
         raise ValueError("Bus report must contain unique logical net names.")
-    net_codes = {name: index + 1 for index, name in enumerate(net_names)}
+    net_codes = ({name: index + 1 for index, name in enumerate(net_names)}\n                 if electrical_net_ties else {name: 1 for name in net_names})
     footprints = []
     if electrical_net_ties:
         for index, route in enumerate(route_report["routes"], start=1):
@@ -511,7 +511,7 @@ def build_kicad_pcb(
         '(layers ' + " ".join(layers) + ')',
         setup,
         f'(net 0 "")',
-        *[f'(net {code} "{name}")' for name, code in net_codes.items()],
+        *([f'(net {code} "{name}")' for name, code in net_codes.items()]\n          if electrical_net_ties else [f'(net 1 "{_NET_NAME}")']),
         *footprints,
         *edge_lines,
         *tracks,
