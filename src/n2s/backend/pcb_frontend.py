@@ -306,11 +306,14 @@ def summarize_vendor_tia_transient_response(
     settling_indices = np.flatnonzero(settled_from_here)
     settling_time = float(time[int(settling_indices[0])]) if settling_indices.size else None
     peak_magnitude = float(np.max(np.abs(voltage)))
-    overshoot = max(0.0, (peak_magnitude - scale) / scale * 100.0)
+    response_direction = 1.0 if final_value > 0 else -1.0
+    peak_directional = float(np.max(response_direction * voltage))
+    overshoot = max(0.0, (peak_directional - scale) / scale * 100.0)
     return {
         "schema": "n2s.vendor-tia-transient-summary/v1",
         "final_output_voltage_v": final_value,
         "peak_absolute_output_voltage_v": peak_magnitude,
+        "peak_in_final_polarity_v": peak_directional,
         "overshoot_percent": float(overshoot),
         "settling_tolerance_fraction": float(settling_tolerance_fraction),
         "settling_time_s": settling_time,
