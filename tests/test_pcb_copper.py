@@ -240,3 +240,74 @@ def test_ngspice_simulation_matches_quantized_matrix_reference(tmp_path):
         reference["expected_output_volts_from_quantized_geometry"]
     )
     np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-8)
+
+
+def test_vendor_opamp_tia_characterization_deck_has_explicit_pin_and_supply_contract(tmp_path):
+    from n2s.backend.pcb_frontend import generate_vendor_opamp_tia_characterization_deck
+
+    model = tmp_path / "vendor_opamp.lib"
+    model.write_text(
+        ".subckt TEST_OPAMP inp inn vplus vminus out\\n"
+        "EGAIN nint 0 inp inn 100000\\n"
+        "RDOM nint 0 1Meg\\n"
+        "CDOM nint 0 15.9p\\n"
+        "EBUF nbuf 0 nint 0 1\\n"
+        "ROUT nbuf out 20\\n"
+        ".ends TEST_OPAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_tia_characterization_deck(
+        str(model), "TEST_OPAMP",
+        supply_positive_v=2.5,
+        supply_negative_v=-2.5,
+        feedback_resistance_ohm=10_000,
+        feedback_capacitance_f=10e-12,
+    )
+    assert f'.include "{model.resolve().as_posix()}"' in deck
+    assert "XU1 0 sum vcc vee out TEST_OPAMP" in deck
+    assert "VCC vcc 0 DC 2.5" in deck and "VEE vee 0 DC -2.5" in deck
+    assert "RF out sum 10000" in deck and "CF out sum 1e-11" in deck
+    assert "ac dec 100 1 100Meg" in deck
+    assert "tran 1e-08 5e-05" in deck
+    assert report["schema"] == "n2s.vendor-opamp-tia-characterization/v1"
+    assert report["analyses"] == ["operating_point", "ac_1hz_to_100mhz", "transient_pulse"]
+
+
+def test_vendor_opamp_tia_characterization_rejects_invalid_pin_contract(tmp_path):
+    from n2s.backend.pcb_frontend import generate_vendor_opamp_tia_characterization_deck
+
+    model = tmp_path / "vendor_opamp.lib"
+    model.write_text(".end\\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="five unique pin labels"):
+        generate_vendor_opamp_tia_characterization_deck(
+            str(model), "TEST_OPAMP", instance_pin_order=("inp", "inn")
+        )
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_vendor_opamp_tia_characterization_runs_ac_and_transient(tmp_path):
+    from n2s.backend.pcb_frontend import generate_vendor_opamp_tia_characterization_deck
+    from n2s.backend.spice import run_ngspice
+
+    model = tmp_path / "test_opamp.lib"
+    model.write_text(
+        ".subckt TEST_OPAMP inp inn vplus vminus out\\n"
+        "EGAIN nint 0 inp inn 100000\\n"
+        "RDOM nint 0 1Meg\\n"
+        "CDOM nint 0 15.9p\\n"
+        "EBUF nbuf 0 nint 0 1\\n"
+        "ROUT nbuf out 20\\n"
+        ".ends TEST_OPAMP\\n",
+        encoding="utf-8",
+    )
+    deck, _ = generate_vendor_opamp_tia_characterization_deck(
+        str(model), "TEST_OPAMP"
+    )
+    deck_path = tmp_path / "vendor_tia.spice"
+    deck_path.write_text(deck, encoding="utf-8")
+    result = run_ngspice(deck_path, tmp_path / "run")
+    assert result["exit_code"] == 0
+    assert result["simulation_performed"]
+    assert result["all_output_voltages_parsed"]
+    assert (tmp_path / "run" / "tia_ac_response.csv").is_file()
+    assert (tmp_path / "run" / "tia_transient_response.csv").is_file()
