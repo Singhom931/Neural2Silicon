@@ -256,10 +256,10 @@ def test_integrated_bus_driver_and_finite_gain_tia_converge_to_matrix_reference(
         capture_output=True,
         text=True,
     )
-    log = run.stdout + "\\n" + run.stderr
+    log = run.stdout + "\n" + run.stderr
     assert run.returncode == 0, log
     matches = re.findall(
-        r"v\\(out_diff_(\\d+)\\)\\s*=\\s*([-+0-9.eE]+)",
+        r"v\(out_diff_(\d+)\)\s*=\s*([-+0-9.eE]+)",
         log,
         flags=re.IGNORECASE,
     )
