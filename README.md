@@ -208,8 +208,8 @@ accepted as a successful analog mapping.
 
 ### Experimental SKY130 transistor-level OTA
 
-A first five-device OTA characterization deck is available independently of
-the neural-network crossbar generator:
+An experimental six-MOS OTA with a PDK resistor-fed current-mirror bias is
+available independently of the neural-network crossbar generator:
 
     n2s sky130-ota-spice --pdk-root ~/.volare --corner tt --simulate --output output/sky130-ota
 
@@ -242,7 +242,7 @@ and AC/transient data files when simulation succeeds.
 - [ ] Max-fanout and max-slew closure, complete timing/signoff review and GDSII inspection
 - [x] Initial ideal differential-conductance mapping and SPICE deck generation
 - [x] Initial SKY130 P+ poly resistor crossbar deck generation (TIA/ReLU remain ideal)
-- [x] Experimental five-MOS SKY130 OTA deck generation (tail-gate bias and closed-loop TIA still ideal/incomplete)
+- [x] Experimental six-MOS SKY130 OTA deck generation with PDK resistor-fed current-mirror bias (closed-loop TIA still outstanding)
 - [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
 - [x] SKY130 P+ poly resistor crossbar ngspice simulation against the floating-point IR
 - [ ] Transistor-level TIA/ReLU, extracted parasitics, variability and corner characterization
