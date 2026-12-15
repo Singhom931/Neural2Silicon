@@ -464,6 +464,18 @@ def _inspect_openlane(
     return 0 if report["run_directory_found"] else 1
 
 
+def _pcb_model_compile(model_path: str, output_dir: str) -> int:
+    """Compile each affine Linear layer into a copper PCB prototype."""
+    from n2s.backend.pcb_model import compile_linear_layers_to_pcb
+    from n2s.export import load_json
+
+    graph = load_json(model_path)
+    report = compile_linear_layers_to_pcb(graph, output_dir)
+    print(json.dumps(report, indent=2))
+    print(f"\nCopper PCB layer artifacts written to: {Path(output_dir).resolve()}")
+    return 0
+
+
 def _pcb_copper_prototype(
     weights_path: str,
     input_path: str | None,
@@ -661,6 +673,12 @@ def main() -> None:
     analog_parser.add_argument("--output", default="output/analog", help="output directory for SPICE files")
     analog_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
     analog_parser.add_argument("--device-calibration", default=None, help="device_calibration.json produced by calibrate-analog-device")
+    pcb_model_parser = subparsers.add_parser(
+        "pcb-model",
+        help="compile each affine Linear layer in an N2S IR model into copper PCB prototypes",
+    )
+    pcb_model_parser.add_argument("model", help="path to N2S model.json")
+    pcb_model_parser.add_argument("--output", default="output/pcb-model")
     pcb_parser = subparsers.add_parser(
         "pcb-copper-prototype",
         help="encode a fixed weight matrix into differential PCB copper trace geometry",
@@ -677,6 +695,8 @@ def main() -> None:
     pcb_parser.add_argument("--simulate", action="store_true",
                             help="run the generated matrix deck with ngspice and validate outputs")
     args = parser.parse_args()
+    if args.command == "pcb-model":
+        raise SystemExit(_pcb_model_compile(args.model, args.output))
     if args.command == "pcb-copper-prototype":
         raise SystemExit(
             _pcb_copper_prototype(
