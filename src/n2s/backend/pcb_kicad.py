@@ -641,7 +641,7 @@ def write_kicad_pcb(
     (size {_fmt(second_via["diameter_mm"])} {_fmt(second_via["diameter_mm"])})
     (drill {_fmt(second_via["drill_mm"])}) (layers "*.Cu" "*.Mask"))
 )
-\"\"\"
+"""
         (library_dir / f"{footprint_name}.kicad_mod").write_text(
             footprint_library_text, encoding="utf-8"
         )
