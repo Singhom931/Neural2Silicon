@@ -55,7 +55,7 @@ def build_bus_routes(
     route_report: dict[str, Any],
     *,
     bus_track_width_mm: float = 0.30,
-    via_diameter_mm: float = 0.60,
+    via_diameter_mm: float = 1.00,
     via_drill_mm: float = 0.30,
     clearance_mm: float = 0.20,
 ) -> dict[str, Any]:
@@ -120,9 +120,9 @@ def build_bus_routes(
         for polarity, layer in (("positive", "In1.Cu"), ("negative", "In2.Cu")):
             net = f"SUM_{'P' if polarity == 'positive' else 'N'}_{row}"
             # Separate the differential output trunks from opposite-polarity
-            # through-vias. A symmetric +/-1.2 mm offset provides routing room
+            # through-vias. A symmetric +/-1.4 mm offset provides routing room
             # around the 0.60 mm vias while preserving the 0.20 mm edge clearance.
-            trunk_offset = -1.2 if polarity == "positive" else 1.2
+            trunk_offset = -1.4 if polarity == "positive" else 1.4
             trunk_y = row * cell_height + cell_height / 2.0 + trunk_offset
             endpoints = sorted(groups[net], key=lambda item: (item["pad"]["center_mm"][0], item["pad"]["center_mm"][1]))
             xs = []
