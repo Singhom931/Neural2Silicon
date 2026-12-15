@@ -63,6 +63,10 @@ def test_kicad_export_contains_four_layer_board_and_all_copper_geometry():
     assert report["resistor_track_segment_count"] > 0
     assert report["bus_track_segment_count"] == 76
     assert report["validation"]["all_route_and_bus_geometry_checks_passed"]
+    assert report["validation"]["inter_route_resistor_track_clearance_passed"]
+    assert report["validation"]["resistor_track_to_foreign_endpoint_pad_clearance_passed"]
+    assert report["resistor_copper_clearances"]["minimum_inter_route_resistor_track_edge_clearance_mm"] >= 0.15
+    assert report["resistor_copper_clearances"]["minimum_resistor_track_to_foreign_pad_edge_clearance_mm"] >= 0.20
     assert report["validation"]["board_outline_is_closed"]
     _assert_balanced_sexpressions(board)
 
