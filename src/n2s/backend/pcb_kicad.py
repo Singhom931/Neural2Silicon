@@ -405,8 +405,14 @@ def build_kicad_pcb(
     )
     if not all(route_validation.get(key) for key in required_route_checks):
         raise ValueError("Resistor route geometry has failed validation.")
-    if not all(bus_validation.get(key) for key in required_bus_checks):
-        raise ValueError("Bus route geometry has failed validation.")
+    failed_bus_checks = [
+        key for key in required_bus_checks if not bus_validation.get(key)
+    ]
+    if failed_bus_checks:
+        raise ValueError(
+            "Bus route geometry has failed validation: "
+            + ", ".join(failed_bus_checks)
+        )
 
     board_width, board_height = map(float, route_report["board_size_mm"])
     if not all(math.isclose(float(a), float(b), abs_tol=1e-7) for a, b in zip(
