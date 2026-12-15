@@ -190,6 +190,15 @@ def build_bus_routes(
                 })
             nets.append({"net": net, "layer": layer, "endpoint_count": len(endpoints), "trunk_axis": "horizontal", "trunk_coordinate_mm": trunk_y})
 
+    # Degenerate branches occur when an endpoint lies directly on its trunk;
+    # a trunk can also collapse to a point when all endpoints share one axis
+    # coordinate. These add no copper connectivity and are not legal KiCad
+    # track segments, so omit them from the exported geometry.
+    segments = [
+        segment for segment in segments
+        if math.dist(segment["start_mm"], segment["end_mm"]) > 1e-9
+    ]
+
     bounds_ok = True
     for segment in segments:
         for x, y in (segment["start_mm"], segment["end_mm"]):
