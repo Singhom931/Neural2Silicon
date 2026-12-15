@@ -60,6 +60,8 @@ jobs:
           assert kicad["plated_through_hole_endpoint_count"] == 64
           assert kicad["track_segment_count"] == 2970
           assert kicad["net_count"] == 1
+          assert kicad["stackup"]["copper_thickness_um"] == geometry["copper_thickness_um"]
+          assert abs(sum(kicad["stackup"]["dielectric_layers_mm"]) + 4 * geometry["copper_thickness_um"] / 1000 - kicad["board_thickness_mm"]) < 1e-9
           assert kicad["validation"]["all_route_and_bus_geometry_checks_passed"]
           assert kicad["validation"]["inter_route_resistor_track_clearance_passed"]
           assert kicad["validation"]["resistor_track_to_foreign_endpoint_pad_clearance_passed"]
