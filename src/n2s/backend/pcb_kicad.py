@@ -102,7 +102,7 @@ def _endpoint_footprint(
         f'(net 1 "{_NET_NAME}") (uuid "{pad_uuid}"))'
     )
     return "\n".join((
-        f'(footprint (layer "F.Cu") '
+        f'(footprint "N2S:Endpoint_TH" (layer "F.Cu") '
         f'(at {_fmt(x)} {_fmt(y)} 0) (uuid "{footprint_uuid}")',
         f'  (path "/{path_uuid}")',
         f'  {reference_text}',
@@ -346,6 +346,39 @@ def write_kicad_pcb(
     destination.write_text(board_text, encoding="utf-8")
     report["board_file"] = destination.name
     report["board_file_bytes"] = destination.stat().st_size
+    library_dir = destination.parent / "N2S.pretty"
+    library_dir.mkdir(parents=True, exist_ok=True)
+    library_footprint = """(footprint "Endpoint_TH"
+  (version 20240108)
+  (generator "n2s")
+  (layer "F.Cu")
+  (descr "Plated through-hole endpoint pad for the N2S copper matrix")
+  (attr through_hole)
+  (fp_text reference "REF**" (at 0 -1.2 0) (layer "F.SilkS")
+    (effects (font (size 0.6 0.6) (thickness 0.1)) hide))
+  (fp_text value "Copper endpoint" (at 0 1.2 0) (layer "F.Fab")
+    (effects (font (size 0.6 0.6) (thickness 0.1)) hide))
+  (pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.3)
+    (layers "*.Cu" "*.Mask"))
+)
+"""
+    (library_dir / "Endpoint_TH.kicad_mod").write_text(
+        library_footprint, encoding="utf-8"
+    )
+    footprint_table = """(fp_lib_table
+  (lib (name "N2S") (type "KiCad")
+    (uri "\\${KIPRJMOD}/N2S.pretty")
+    (options "") (descr "Neural2Silicon generated endpoint footprints"))
+)
+"""
+    (destination.parent / "fp-lib-table").write_text(
+        footprint_table, encoding="utf-8"
+    )
+    project_file = destination.with_suffix(".kicad_pro")
+    if not project_file.exists():
+        project_file.write_text("{}\\n", encoding="utf-8")
+    report["footprint_library"] = "N2S.pretty/Endpoint_TH.kicad_mod"
+    report["footprint_library_table"] = "fp-lib-table"
     report_path = destination.with_name("kicad_board_report.json")
-    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
     return report
