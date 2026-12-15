@@ -69,7 +69,15 @@ def test_bus_network_rejects_branch_on_different_layer(bus_report):
 def test_bus_network_rejects_branch_with_wrong_orientation(bus_report):
     malformed = {**bus_report, "segments": [dict(item) for item in bus_report["segments"]]}
     branch = next(item for item in malformed["segments"] if item["role"] == "branch")
-    branch["start_mm"] = [branch["start_mm"][0] + 0.5, branch["start_mm"][1] + 0.5]
+    trunk = next(item for item in malformed["segments"] if item["role"] == "trunk")
+    tx1, ty1 = trunk["start_mm"]
+    tx2, ty2 = trunk["end_mm"]
+    trunk_vertical = abs(tx1 - tx2) <= 1e-9
+    bx, by = branch["start_mm"]
+    if trunk_vertical:
+        branch["end_mm"] = [bx, by + 0.5]
+    else:
+        branch["end_mm"] = [bx + 0.5, by]
     with pytest.raises(ValueError, match="perpendicularly"):
         build_bus_resistance_network(malformed)
 
