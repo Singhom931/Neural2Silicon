@@ -182,6 +182,34 @@ def build_bus_routes(
             if edge_gap < clearance_mm - 1e-8:
                 via_clearance_ok = False
 
+    via_pair_clearance_ok = True
+    min_via_via_clearance = float("inf")
+    closest_via_pair = None
+    for index, first in enumerate(vias):
+        ax, ay = map(float, first["center_mm"])
+        for second in vias[index + 1:]:
+            if first["net"] == second["net"]:
+                continue
+            bx, by = map(float, second["center_mm"])
+            center_distance = math.hypot(bx - ax, by - ay)
+            edge_gap = center_distance - (
+                float(first["diameter_mm"]) + float(second["diameter_mm"])
+            ) / 2.0
+            if edge_gap < min_via_via_clearance:
+                min_via_via_clearance = edge_gap
+                closest_via_pair = {
+                    "via_a": first["via_id"],
+                    "via_b": second["via_id"],
+                    "net_a": first["net"],
+                    "net_b": second["net"],
+                    "center_distance_mm": center_distance,
+                    "edge_clearance_mm": edge_gap,
+                }
+            if edge_gap < clearance_mm - 1e-8:
+                via_pair_clearance_ok = False
+
+    if min_via_via_clearance == float("inf"):
+        min_via_via_clearance = None
     if min_track_clearance == float("inf"):
         min_track_clearance = None
     if min_via_track_clearance == float("inf"):
@@ -210,15 +238,18 @@ def build_bus_routes(
             "all_bus_segments_inside_board_clearance": bounds_ok,
             "different_nets_clear_on_same_copper_layer": same_layer_clearance_ok,
             "through_via_clearance_to_other_net_tracks": via_clearance_ok,
+            "different_net_vias_have_minimum_clearance": via_pair_clearance_ok,
             "minimum_same_layer_track_edge_clearance_mm": min_track_clearance,
             "minimum_via_to_other_net_track_edge_clearance_mm": min_via_track_clearance,
+            "minimum_different_net_via_edge_clearance_mm": min_via_via_clearance,
+            "closest_different_net_via_pair": closest_via_pair,
         },
         "connectivity_status": "logical_bus_centerlines_connect_each_endpoint_to_its_net_trunk",
         "manufacturing_status": "routing_centerlines_and_through_vias_only_not_kicad_drc",
         "limitations": [
             "All endpoint vias are modeled as through-hole vias; annular rings and drill clearances are simplified.",
             "Bus routes are orthogonal centerlines, not offset copper polygons.",
-            "Via keepout checks cover bus centerlines against vias of other nets, but not full copper pours, solder mask, drill-to-drill rules or fabrication tolerances.",
+            "Via clearance checks cover other-net bus centerlines and other-net via copper edges, but not full copper pours, solder mask, drill-to-drill rules or fabrication tolerances.",
             "No KiCad board, DRC, Gerber or drill files are generated.",
         ],
     }
