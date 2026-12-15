@@ -306,6 +306,15 @@ jobs:
               assert all(math.isfinite(value) for value in outputs.values())
               trace_r = sum(e["resistance_ohm"] for e in network["elements"] if e["kind"] == "bus_trace")
               via_r = sum(e["resistance_ohm"] for e in network["elements"] if e["kind"] == "via_barrel_segment")
+              per_net = {}
+              for element in network["elements"]:
+                  net = element["net"]
+                  bucket = per_net.setdefault(net, {"trace_resistance_ohm": 0.0, "via_resistance_ohm": 0.0})
+                  if element["kind"] == "bus_trace":
+                      bucket["trace_resistance_ohm"] += element["resistance_ohm"]
+                  elif element["kind"] == "via_barrel_segment":
+                      bucket["via_resistance_ohm"] += element["resistance_ohm"]
+                  bucket["total_resistance_ohm"] = bucket["trace_resistance_ohm"] + bucket["via_resistance_ohm"]
               results[name] = {
                   "overrides": overrides,
                   "frontend_overrides": frontend_overrides,
@@ -315,6 +324,7 @@ jobs:
                   "sum_bus_trace_resistance_ohm": trace_r,
                   "sum_via_resistance_ohm": via_r,
                   "sum_bus_and_via_resistance_ohm": trace_r + via_r,
+                  "per_net_bus_resistance_ohm": per_net,
                   "stackup_assumption": network["stackup_assumption"],
                   "frontend_model_schema": model_report["schema"],
               }
@@ -327,6 +337,10 @@ jobs:
               }
               item["max_abs_output_delta_vs_baseline_volts"] = max(
                   abs(value) for value in item["output_delta_vs_baseline_volts"].values()
+              )
+              item["largest_delta_output"] = max(
+                  item["output_delta_vs_baseline_volts"],
+                  key=lambda key: abs(item["output_delta_vs_baseline_volts"][key]),
               )
           report = {
               "schema": "n2s.pcb-copper-sensitivity/v1",
@@ -343,7 +357,10 @@ jobs:
           out.write_text(json.dumps(report, indent=2) + "\n")
           print("PCB sensitivity sweep completed:", len(results), "cases")
           for name, item in results.items():
-              print(name, "max |output delta| (V):", item["max_abs_output_delta_vs_baseline_volts"])
+              print(name, "max |output delta| (V):", item["max_abs_output_delta_vs_baseline_volts"],
+                    "at", item["largest_delta_output"])
+              if name.startswith("bus_"):
+                  print("  output deltas (V):", item["output_delta_vs_baseline_volts"])
           PY
       - name: Validate PCB sensitivity report
         run: |
@@ -367,6 +384,16 @@ jobs:
           assert set(cases) == expected
           baseline = cases["baseline"]
           assert all(abs(v) < 1e-12 for v in baseline["output_delta_vs_baseline_volts"].values())
+          assert set(baseline["per_net_bus_resistance_ohm"]) == {
+              "VIN_0", "VIN_1", "VIN_2", "VIN_3",
+              "SUM_P_0", "SUM_P_1", "SUM_P_2", "SUM_P_3",
+              "SUM_N_0", "SUM_N_1", "SUM_N_2", "SUM_N_3",
+          }
+          assert abs(sum(v["trace_resistance_ohm"] for v in baseline["per_net_bus_resistance_ohm"].values())
+                     - baseline["sum_bus_trace_resistance_ohm"]) < 1e-9
+          assert abs(sum(v["via_resistance_ohm"] for v in baseline["per_net_bus_resistance_ohm"].values())
+                     - baseline["sum_via_resistance_ohm"]) < 1e-9
+          assert baseline["largest_delta_output"] in baseline["output_delta_vs_baseline_volts"]
           assert cases["copper_25um"]["sum_bus_trace_resistance_ohm"] > baseline["sum_bus_trace_resistance_ohm"]
           assert cases["copper_50um"]["sum_bus_trace_resistance_ohm"] < baseline["sum_bus_trace_resistance_ohm"]
           assert cases["via_plating_15um"]["sum_via_resistance_ohm"] > baseline["sum_via_resistance_ohm"]
