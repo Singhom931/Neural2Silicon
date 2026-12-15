@@ -223,14 +223,25 @@ Example:
     n2s pcb-copper-prototype weights.npy --input input.npy \
       --copper-thickness-um 35 --output output/pcb-copper --simulate
 
-This is an analytical prototype, not a fabrication-ready PCB. Copper
-thickness is a layer-level stackup choice, not a per-trace variable. The
-serpentine capacity estimate is not a routed layout; the SVG is not PCB
-artwork. The generated SPICE deck uses ideal input sources, virtual-ground
-clamps and behavioral TIAs. Gerber generation, via and pad routing, DRC,
-field extraction, amplifier design, and physical measurements remain future
-work. The default low-ohm conductance range must be validated against the
-actual current, input-voltage and thermal limits of the analog front end.
+The current prototype goes beyond the initial geometry estimate: it generates
+serpentine resistor centerlines, endpoint pads, four-layer input/differential
+output bus routes, a distributed bus/via resistance network, two KiCad board
+representations, KiCad DRC reports, Gerber layers and Excellon drill files.
+CI also runs ideal-matrix, distributed-bus and generic finite-gain TIA
+ngspice checks plus stackup/resistance sensitivity sweeps. These are
+repeatable software/CAD validations, not fabrication signoff.
+
+Important modelling boundary: the logical-net KiCad board uses net-tie
+footprints to document intentional logical shorts. Those footprints are not
+finite-resistance devices; the distributed SPICE network is the electrical
+source of truth. The current generic TIA is a behavioural single-pole model,
+not a vendor-qualified amplifier. The current source and virtual-ground
+interfaces are still ideal in the bus-aware model. No vendor op-amp, driver,
+ADC, supply, protection network or complete analog front end has been
+selected. No extracted field-solver parasitics or physical measurements are
+available. The generated Gerber/drill files are experimental outputs and
+must not be sent for fabrication until electrical qualification, stackup
+confirmation, current/thermal review and board-house DFM are complete.
 
 ## Roadmap
 
@@ -254,8 +265,14 @@ actual current, input-voltage and thermal limits of the analog front end.
 - [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
 - [x] SKY130 P+ poly resistor crossbar ngspice simulation against the floating-point IR
 - [x] Initial bulk-copper geometry model for fixed differential PCB weight matrices
-- [ ] Route copper traces, vias and pads; generate Gerber/drill files and run PCB DRC
-- [ ] Validate copper-matrix electrical behavior with extracted parasitics and a physical PCB
+- [x] Route resistor traces, endpoint pads and four-layer input/differential-output buses
+- [x] Generate distributed bus/via resistance network and ngspice validation
+- [x] Generate KiCad board variants, run KiCad DRC and export Gerber/drill artifacts in CI
+- [ ] Qualify the analog front end with a selected vendor op-amp and realistic input drivers
+- [ ] Add loop-stability, noise, transient, supply/load and thermal qualification
+- [ ] Complete graph-to-PCB mapping for activations and inter-layer interfaces
+- [ ] Extract layout parasitics, confirm stackup and obtain board-house DFM approval
+- [ ] Fabricate and bench-measure a prototype against SPICE and software references
 - [ ] Transistor-level TIA/ReLU, extracted parasitics, variability and corner characterization
 
 ## Continuous integration
