@@ -395,7 +395,7 @@ def _sky130_ota_spice(
     corner: str,
     vdd: float,
     input_common_mode: float,
-    tail_bias_voltage: float,
+    bias_resistance_ohm: float,
     input_differential: float,
     transistor_length_um: float,
     input_width_um: float,
@@ -404,17 +404,17 @@ def _sky130_ota_spice(
     load_capacitance_f: float,
     simulate: bool,
 ) -> int:
-    from n2s.backend.sky130_ota import generate_sky130_five_transistor_ota
+    from n2s.backend.sky130_ota import generate_sky130_ota
     from n2s.backend.spice import run_ngspice
 
     destination = Path(output_dir)
     destination.mkdir(parents=True, exist_ok=True)
-    deck, report = generate_sky130_five_transistor_ota(
+    deck, report = generate_sky130_ota(
         pdk_root=pdk_root,
         corner=corner,
         vdd=vdd,
         input_common_mode=input_common_mode,
-        tail_bias_voltage=tail_bias_voltage,
+        bias_resistance_ohm=bias_resistance_ohm,
         input_differential=input_differential,
         transistor_length_um=transistor_length_um,
         input_width_um=input_width_um,
@@ -584,7 +584,7 @@ def main() -> None:
     sky130_ota_parser.add_argument("--corner", default="tt", choices=["tt", "ss", "ff", "sf", "fs"])
     sky130_ota_parser.add_argument("--vdd", type=float, default=1.8)
     sky130_ota_parser.add_argument("--input-common-mode", type=float, default=0.9)
-    sky130_ota_parser.add_argument("--tail-bias-voltage", type=float, default=0.7)
+    sky130_ota_parser.add_argument("--bias-resistance-ohm", type=float, default=100_000.0)
     sky130_ota_parser.add_argument("--input-differential", type=float, default=1e-3)
     sky130_ota_parser.add_argument("--transistor-length-um", type=float, default=0.5)
     sky130_ota_parser.add_argument("--input-width-um", type=float, default=2.0)
@@ -647,7 +647,7 @@ def main() -> None:
         raise SystemExit(
             _sky130_ota_spice(
                 args.pdk_root, args.output, args.corner, args.vdd,
-                args.input_common_mode, args.tail_bias_voltage,
+                args.input_common_mode, args.bias_resistance_ohm,
                 args.input_differential, args.transistor_length_um,
                 args.input_width_um, args.load_width_um, args.tail_width_um,
                 args.load_capacitance_f, args.simulate,
