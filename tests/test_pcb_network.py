@@ -110,3 +110,23 @@ def test_bus_aware_spice_rejects_missing_endpoint_via(bus_report):
     ]
     with pytest.raises(ValueError, match="every matrix endpoint pad"):
         generate_bus_aware_spice_deck(design, network, routes, [0.0] * 4)
+
+
+
+def test_bus_aware_spice_rejects_duplicate_endpoint_via(bus_report):
+    from n2s.backend.pcb_network import generate_bus_aware_spice_deck
+
+    weights = np.array([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64)
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    network = build_bus_resistance_network(bus_report)
+    via = next(item for item in network["elements"] if item["kind"] == "via_barrel_segment")
+    network["elements"].append(dict(via))
+
+    with pytest.raises(ValueError, match="every matrix endpoint pad exactly once"):
+        generate_bus_aware_spice_deck(design, network, routes, [0.0] * 4)
