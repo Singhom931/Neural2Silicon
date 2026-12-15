@@ -63,3 +63,5 @@ def test_compile_linear_layer_without_bias_does_not_add_constant_channel(tmp_pat
     assert layer["bias_parameter"] is None
     assert layer["physical_matrix_shape_out_in_plus_bias"] == [2, 3]
     assert layer["bias_encoding"] == "no bias column"
+    assert report["all_graph_operators_mapped"] is True
+    assert report["complete_hardware_model"] is False
