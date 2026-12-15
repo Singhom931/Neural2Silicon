@@ -10,6 +10,7 @@ from torch import nn
 from n2s.backend.verilog import (
     _constant_product_expression,
     _constant_q31_product_expression,
+    _requantize_q31_assignments,
     _csd_terms,
     export_verilog,
     generate_verilog,
@@ -175,11 +176,34 @@ def test_q31_multiplier_expression_is_exact_constant_csd(multiplier):
     assert "accumulator" in expression
 
 
-def test_verilog_specializes_q31_multipliers_before_requantization():
+def test_verilog_specializes_q31_multipliers_and_rounding_before_requantization():
     fixed = make_fixed_model()
     source = generate_verilog(fixed, "n2s_q31_demo")
-    assert "n2s_requantize_q31_product" in source
     assert "_q31_product" in source
+    assert "_requant_rounded" in source
+    assert "n2s_requantize_q31_product" not in source
+    assert "shift_amount" not in source
     assert "* $signed({32'd0, multiplier})" not in source
-    assert "input logic signed [63:0] product" in source
+
+
+@pytest.mark.parametrize(
+    ("exponent", "expected_shift"),
+    [(63, -32), (32, -1), (31, 0), (30, 1), (1, 30), (-7, 38), (-8, 39), (-32, 63)],
+)
+def test_q31_requantization_uses_compile_time_shift_and_ties_to_even(
+    exponent, expected_shift
+):
+    lines = _requantize_q31_assignments("q31_product", exponent, "result", "test")
+    source = "\\n".join(lines)
+    assert f">> {expected_shift}" in source if expected_shift > 0 else True
+    if expected_shift > 1:
+        assert f"[{expected_shift - 1}]" in source
+        assert f"[{expected_shift - 2}:0]" in source
+        assert "test_quotient[0]" in source
+    elif expected_shift == 1:
+        assert "test_magnitude[0] & test_quotient[0]" in source
+    else:
+        left_shift = -expected_shift
+        assert f"<< {left_shift}" in source
+        assert "test_overflow" in source
 
