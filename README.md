@@ -206,6 +206,39 @@ uses a 2% relative tolerance and 10 µV absolute tolerance against the
 floating-point IR; a mismatch is a failed simulation check, not silently
 accepted as a successful analog mapping.
 
+### Experimental SKY130 transistor-level OTA
+
+An experimental six-MOS OTA with a PDK resistor-fed current-mirror bias is
+available independently of the neural-network crossbar generator:
+
+    n2s sky130-ota-spice --pdk-root ~/.volare --corner tt --simulate --output output/sky130-ota
+
+This creates a six-MOS differential-pair OTA using the SKY130 1.8 V NMOS and
+PMOS subcircuits, plus a PDK P+ poly resistor and diode-connected NMOS current
+mirror for tail bias. The current mirror is a simple 1:1 reference, not a
+precision bias generator. This is an experimental single-stage OTA, not yet a
+closed-loop transimpedance amplifier. Gain, bandwidth, phase margin, noise,
+mismatch and operating-point suitability must be measured with the installed
+PDK before this topology or its default sizing can be treated as a usable
+analog frontend. The command writes the SPICE deck, JSON report, ngspice log
+and AC/transient data files when simulation succeeds.
+
+### Experimental SKY130 closed-loop TIA
+
+A first closed-loop transimpedance-amplifier deck is available:
+
+    n2s sky130-tia-spice --pdk-root ~/.volare --corner tt --simulate --output output/sky130-tia
+
+The deck connects a PDK-backed six-MOS differential OTA to a current-driven
+inverting summing node with parallel feedback resistance and compensation
+capacitance. It includes DC operating-point, AC transimpedance and transient
+analyses. The default feedback corner is only an initial RC estimate; it is
+not a measured bandwidth or stability result. The OTA's simple 1:1 tail-current
+mirror and all device sizing remain experimental. The synthetic ngspice smoke
+test checks deck syntax/control flow only. Real SKY130 PDK simulation and
+closed-loop stability/phase-margin characterization are still required before
+the TIA can be treated as a usable analog frontend.
+
 ## Roadmap
 
 - [x] Repository and project skeleton
@@ -225,9 +258,11 @@ accepted as a successful analog mapping.
 - [ ] Max-fanout and max-slew closure, complete timing/signoff review and GDSII inspection
 - [x] Initial ideal differential-conductance mapping and SPICE deck generation
 - [x] Initial SKY130 P+ poly resistor crossbar deck generation (TIA/ReLU remain ideal)
+- [x] Experimental six-MOS SKY130 OTA deck generation with PDK resistor-fed current-mirror bias
+- [x] Experimental closed-loop SKY130 TIA deck generation with Rf/Cf feedback (real-PDK stability validation outstanding)
 - [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
 - [x] SKY130 P+ poly resistor crossbar ngspice simulation against the floating-point IR
-- [ ] Transistor-level TIA/ReLU, extracted parasitics, variability and corner characterization
+- [ ] Real-PDK TIA gain/bandwidth/phase-margin validation, transistor-level ReLU, extracted parasitics, variability and corner characterization
 
 ## Continuous integration
 
