@@ -806,7 +806,7 @@ def write_pcb_copper_prototype(
         bus_aware_deck, encoding="utf-8"
     )
     (destination / "bus_aware_simulation_report.json").write_text(
-        json.dumps(bus_aware_report, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(bus_aware_report, indent=2) + "\n", encoding="utf-8"
     )
     topology = build_copper_electrical_topology(design)
     (destination / "electrical_topology.json").write_text(
