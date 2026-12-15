@@ -74,7 +74,11 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert config["pdk::sky130A"]["scl::sky130_fd_sc_hd"]["CLOCK_PERIOD"] == 100.0
     assert (design_dir / "src" / "n2s_core.sv").exists()
     assert (design_dir / "src" / "n2s_sky130_top.sv").exists()
-    assert (design_dir / "README.md").exists()
+    generated_readme = (design_dir / "README.md").read_text(encoding="utf-8")
+    assert "1.50 ns max transition" in generated_readme
+    assert "0.75 ns max transition" not in generated_readme
+    assert report["timing_assumptions"]["max_transition_ns"] == 1.5
+    assert report["timing_assumptions"]["max_fanout"] == 6
     assert report["physical_design_run"] is False
     assert report["interface_latency_cycles"] == 1
 

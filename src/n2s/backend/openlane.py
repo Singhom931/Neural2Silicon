@@ -207,6 +207,8 @@ def prepare_sky130_design(
         encoding="utf-8",
     )
 
+    max_transition_ns = 1.5
+    max_fanout = 6
     sdc_text = generate_sky130_sdc(
         input_features,
         output_features,
@@ -214,6 +216,8 @@ def prepare_sky130_design(
         clock_period_ns=clock_period_ns,
         io_delay_ns=io_delay_ns,
         output_load_pf=output_load_pf,
+        max_transition_ns=max_transition_ns,
+        max_fanout=max_fanout,
     )
     sdc_destination.write_text(sdc_text, encoding="utf-8")
 
@@ -244,8 +248,8 @@ def prepare_sky130_design(
         # Keep clock-tree metal off the lowest signal layer where practical.
         "RT_CLOCK_MIN_LAYER": "met2",
         "pdk::sky130A": {
-            "MAX_FANOUT_CONSTRAINT": 6,
-            "MAX_TRANSITION_CONSTRAINT": 1.5,
+            "MAX_FANOUT_CONSTRAINT": max_fanout,
+            "MAX_TRANSITION_CONSTRAINT": max_transition_ns,
             "FP_CORE_UTIL": core_utilization,
             "PL_TARGET_DENSITY_PCT": min(core_utilization + 10, 60),
             "scl::sky130_fd_sc_hd": {
@@ -282,8 +286,8 @@ Clock period constraint: {float(clock_period_ns)} ns (initial conservative targe
 The generated PNR and signoff SDC files are both `constraints.sdc`. They
 constrain a {float(clock_period_ns):.4f} ns clock, {float(io_delay_ns):.4f} ns
 input/output delays, {float(output_load_pf):.6f} pF output loads, 0.15 ns clock
-transition, 0.25 ns clock uncertainty, 0.75 ns max transition, 0.2 pF max
-capacitance and fanout 6. The active-low asynchronous reset is a false path.
+transition, 0.25 ns clock uncertainty, {max_transition_ns:.2f} ns max transition, 0.2 pF max
+capacitance and fanout {max_fanout}. The active-low asynchronous reset is a false path.
 The I/O budgets are explicit reference assumptions, not measured board-level
 timing values; replace them with the actual system interface constraints.
 
@@ -328,9 +332,9 @@ antenna and final-view reports.
             "output_load_pf": float(output_load_pf),
             "clock_transition_ns": 0.15,
             "clock_uncertainty_ns": 0.25,
-            "max_transition_ns": 1.5,
+            "max_transition_ns": max_transition_ns,
             "max_capacitance_pf": 0.2,
-            "max_fanout": 6,
+            "max_fanout": max_fanout,
             "reset_timing": "false_path_from_async_active_low_rst_n",
         },
         "physical_optimization": {
