@@ -185,4 +185,3 @@ def build_bus_resistance_network(
             "Does not yet connect the resistor-matrix elements and TIA nodes into an end-to-end SPICE deck.",
         ],
     }
-}
