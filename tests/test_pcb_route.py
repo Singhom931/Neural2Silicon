@@ -55,6 +55,35 @@ def test_route_builder_emits_two_real_centerlines_per_weight():
         assert all(0.0 <= x <= 100.0 and 0.0 <= y <= 100.0 for x, y in points)
 
 
+
+
+
+@pytest.mark.parametrize(
+    "weights",
+    [
+        np.array([[1.0, -0.5, 0.25], [-0.25, 0.75, -1.0]], dtype=np.float64),
+        np.array([[1.0, -0.5], [0.25, -0.25], [0.75, -1.0]], dtype=np.float64),
+    ],
+)
+def test_rectangular_matrix_routes_and_buses_scale_with_matrix_dimensions(weights):
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    buses = build_bus_routes(routes)
+
+    rows, columns = weights.shape
+    assert routes["matrix_shape"] == [rows, columns]
+    assert routes["trace_count"] == 2 * rows * columns
+    assert routes["pad_count"] == 4 * rows * columns
+    assert routes["validation"]["all_centerlines_within_assigned_lanes"]
+    assert routes["validation"]["lengths_match_requested_quantized_lengths"]
+    assert buses["net_count"] == columns + 2 * rows
+    assert buses["endpoint_via_count"] == 4 * rows * columns
+    assert buses["validation"]["all_bus_segments_inside_board_clearance"]
+    assert buses["validation"]["all_bus_vias_inside_board_copper_edge_clearance"]
+    assert buses["validation"]["different_nets_clear_on_same_copper_layer"]
+    assert buses["validation"]["through_via_clearance_to_other_net_tracks"]
+
+
 def test_route_builder_rejects_missing_or_infeasible_geometry():
     design = encode_fixed_weight_matrix(np.eye(2, dtype=np.float64))
     design["cells"][0]["positive"]["fabricated_length_mm"] = 1e6
