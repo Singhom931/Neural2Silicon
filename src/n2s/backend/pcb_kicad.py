@@ -511,8 +511,10 @@ def build_kicad_pcb(
         '(layers ' + " ".join(layers) + ')',
         setup,
         f'(net 0 "")',
-        *([f'(net {code} "{name}")' for name, code in net_codes.items()]\n          if electrical_net_ties else [f'(net 1 "{_NET_NAME}")']),
-        *footprints,
+        *(
+            [f'(net {code} "{name}")' for name, code in net_codes.items()]
+            if electrical_net_ties else [f'(net 1 "{_NET_NAME}")']
+        ),
         *edge_lines,
         *tracks,
         ')',
