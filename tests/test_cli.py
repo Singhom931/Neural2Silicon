@@ -360,7 +360,7 @@ def test_pcb_copper_cli_simulates_distributed_bus_and_integrated_frontend(tmp_pa
             "simulation_performed": True,
             "all_output_voltages_parsed": True,
             "output_nodes": nodes,
-            "output_voltages": dict.fromkeys(nodes, 0.0),
+            "output_voltages": dict(zip(nodes, reference)),
         }
 
     monkeypatch.setattr("n2s.backend.pcb_copper.write_pcb_copper_prototype", fake_write)
