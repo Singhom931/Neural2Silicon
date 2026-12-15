@@ -303,3 +303,85 @@ def test_sky130_analog_spice_parser_accepts_output_directory(tmp_path, monkeypat
     )
     assert observed["args"][3] == str(tmp_path / "analog-output")
     assert observed["args"][-1] is True
+
+
+
+def test_pcb_copper_cli_simulates_distributed_bus_and_integrated_frontend(tmp_path, monkeypatch):
+    from pathlib import Path
+    from n2s.cli import _pcb_copper_prototype
+
+    output = tmp_path / "pcb-copper"
+    reference = [0.012, -0.008]
+
+    def fake_write(weights, input_vector, output_dir, **options):
+        destination = Path(output_dir)
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in (
+            "matrix.spice", "frontend.spice",
+            "matrix_with_bus_parasitics.spice",
+            "matrix_with_bus_and_frontend.spice",
+        ):
+            (destination / name).write_text(".end\\n", encoding="utf-8")
+        (destination / "bus_aware_simulation_report.json").write_text(
+            json.dumps({"schema": "n2s.pcb-bus-aware-spice/v1"}), encoding="utf-8"
+        )
+        (destination / "bus_frontend_report.json").write_text(
+            json.dumps({
+                "schema": "n2s.pcb-bus-finite-gain-frontend/v1",
+                "output_nodes": ["out_diff_0", "out_diff_1"],
+            }), encoding="utf-8"
+        )
+        return {
+            "schema": "n2s.pcb-copper-prototype/v1",
+            "matrix_shape": [2, 2],
+            "physical_trace_count": 8,
+            "max_abs_weight_error": 0.0,
+            "rmse_weight_error": 0.0,
+            "electrical_reference": {
+                "expected_output_volts_from_quantized_geometry": reference,
+            },
+            "frontend_reference": {
+                "ideal_quantized_geometry_reference_output_v": reference,
+            },
+        }
+
+    calls = []
+
+    def fake_run(deck_path, output_dir):
+        name = Path(deck_path).name
+        calls.append(name)
+        nodes = (
+            ["out_0", "out_1"]
+            if name in ("matrix.spice", "matrix_with_bus_parasitics.spice")
+            else ["out_diff_0", "out_diff_1"]
+        )
+        return {
+            "schema": "n2s.ngspice-run-report/v1",
+            "simulation_performed": True,
+            "all_output_voltages_parsed": True,
+            "output_nodes": nodes,
+            "output_voltages": dict.fromkeys(nodes, 0.0),
+        }
+
+    monkeypatch.setattr("n2s.backend.pcb_copper.write_pcb_copper_prototype", fake_write)
+    monkeypatch.setattr("n2s.backend.spice.run_ngspice", fake_run)
+
+    weights_path = tmp_path / "weights.npy"
+    input_path = tmp_path / "input.npy"
+    np.save(weights_path, np.eye(2, dtype=np.float64))
+    np.save(input_path, np.asarray([0.5, -0.5], dtype=np.float64))
+
+    assert _pcb_copper_prototype(
+        str(weights_path), str(input_path), str(output),
+        35.0, 25.0, 25.0, 0.15, 1.5, True,
+    ) == 0
+
+    assert calls == [
+        "matrix.spice", "frontend.spice",
+        "matrix_with_bus_parasitics.spice",
+        "matrix_with_bus_and_frontend.spice",
+    ]
+    for case in ("distributed_copper_simulation", "distributed_copper_with_frontend_simulation"):
+        result = json.loads((output / case / "simulation_report.json").read_text())
+        assert result["simulation_performed"] is True
+        assert result["qualification_status"].startswith("Exploratory")
