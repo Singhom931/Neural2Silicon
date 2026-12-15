@@ -55,6 +55,125 @@ def _track_segment(
     )
 
 
+def _point_segment_distance(point, start, end) -> float:
+    px, py = map(float, point)
+    ax, ay = map(float, start)
+    bx, by = map(float, end)
+    dx, dy = bx - ax, by - ay
+    length_squared = dx * dx + dy * dy
+    if length_squared <= 1e-18:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_squared))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def _segments_intersect(a, b, c, d) -> bool:
+    def orient(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    def on_segment(p, q, r):
+        return (
+            min(p[0], r[0]) - 1e-9 <= q[0] <= max(p[0], r[0]) + 1e-9
+            and min(p[1], r[1]) - 1e-9 <= q[1] <= max(p[1], r[1]) + 1e-9
+        )
+
+    o1, o2 = orient(a, b, c), orient(a, b, d)
+    o3, o4 = orient(c, d, a), orient(c, d, b)
+    if ((o1 > 1e-9 and o2 < -1e-9) or (o1 < -1e-9 and o2 > 1e-9)) and (
+        (o3 > 1e-9 and o4 < -1e-9) or (o3 < -1e-9 and o4 > 1e-9)
+    ):
+        return True
+    return (
+        (abs(o1) <= 1e-9 and on_segment(a, c, b))
+        or (abs(o2) <= 1e-9 and on_segment(a, d, b))
+        or (abs(o3) <= 1e-9 and on_segment(c, a, d))
+        or (abs(o4) <= 1e-9 and on_segment(c, b, d))
+    )
+
+
+def _segment_distance(a, b, c, d) -> float:
+    if _segments_intersect(a, b, c, d):
+        return 0.0
+    return min(
+        _point_segment_distance(a, c, d),
+        _point_segment_distance(b, c, d),
+        _point_segment_distance(c, a, b),
+        _point_segment_distance(d, a, b),
+    )
+
+
+def _validate_resistor_copper_clearances(
+    routes: list[dict[str, Any]],
+    *,
+    track_clearance_mm: float = 0.15,
+    pad_clearance_mm: float = 0.20,
+) -> dict[str, Any]:
+    segments = []
+    pads = []
+    for route in routes:
+        route_id = route["route_id"]
+        width = float(route["trace_width_mm"])
+        own_pad_ids = {pad["pad_id"] for pad in route["terminals"]}
+        pads.extend((route_id, pad) for pad in route["terminals"])
+        for start, end in zip(route["points_mm"], route["points_mm"][1:]):
+            if math.dist(start, end) > 1e-9:
+                segments.append((route_id, width, start, end, own_pad_ids))
+
+    min_track_gap = math.inf
+    closest_track_pair = None
+    for index, first in enumerate(segments):
+        route_a, width_a, a, b, _ = first
+        for second in segments[index + 1:]:
+            route_b, width_b, c, d, _ = second
+            if route_a == route_b:
+                continue
+            edge_gap = _segment_distance(a, b, c, d) - (width_a + width_b) / 2.0
+            if edge_gap < min_track_gap:
+                min_track_gap = edge_gap
+                closest_track_pair = {
+                    "route_a": route_a, "route_b": route_b,
+                    "start_a_mm": list(a), "end_a_mm": list(b),
+                    "start_b_mm": list(c), "end_b_mm": list(d),
+                }
+
+    min_pad_gap = math.inf
+    closest_pad_pair = None
+    for route_id, width, start, end, own_pad_ids in segments:
+        for pad_route_id, pad in pads:
+            if pad_route_id == route_id or pad["pad_id"] in own_pad_ids:
+                continue
+            edge_gap = (
+                _point_segment_distance(pad["center_mm"], start, end)
+                - float(pad["diameter_mm"]) / 2.0 - width / 2.0
+            )
+            if edge_gap < min_pad_gap:
+                min_pad_gap = edge_gap
+                closest_pad_pair = {
+                    "route": route_id, "foreign_pad": pad["pad_id"],
+                    "start_mm": list(start), "end_mm": list(end),
+                    "pad_center_mm": list(pad["center_mm"]),
+                }
+
+    if min_track_gap < track_clearance_mm - 1e-8:
+        raise ValueError(
+            f"Resistor tracks violate inter-route clearance: {min_track_gap:.6f} mm; "
+            f"pair={closest_track_pair!r}"
+        )
+    if min_pad_gap < pad_clearance_mm - 1e-8:
+        raise ValueError(
+            f"Resistor tracks violate foreign endpoint-pad clearance: {min_pad_gap:.6f} mm; "
+            f"pair={closest_pad_pair!r}"
+        )
+    return {
+        "minimum_inter_route_resistor_track_edge_clearance_mm": min_track_gap,
+        "minimum_resistor_track_to_foreign_pad_edge_clearance_mm": min_pad_gap,
+        "closest_inter_route_track_pair": closest_track_pair,
+        "closest_track_to_foreign_pad_pair": closest_pad_pair,
+        "required_inter_route_track_clearance_mm": track_clearance_mm,
+        "required_track_to_foreign_pad_clearance_mm": pad_clearance_mm,
+    }
+
+
 def _endpoint_footprint(
     pad: dict[str, Any],
     via: dict[str, Any],
@@ -152,6 +271,9 @@ def build_kicad_pcb(
     )):
         raise ValueError("Resistor and bus route reports disagree on board size.")
 
+    resistor_clearance = _validate_resistor_copper_clearances(
+        route_report["routes"], track_clearance_mm=0.15, pad_clearance_mm=0.20
+    )
     via_by_pad = {via["pad_id"]: via for via in bus_report["vias"]}
     endpoint_pads = [
         pad for route in route_report["routes"] for pad in route["terminals"]
@@ -230,8 +352,8 @@ def build_kicad_pcb(
     ]
     setup = """(setup
     (last_trace_width 0.3)
-    (trace_clearance 0.2)
-    (zone_clearance 0.2)
+    (trace_clearance 0.15)
+    (zone_clearance 0.15)
     (trace_min 0.15)
     (segment_width 0.2)
     (edge_width 0.05)
@@ -314,8 +436,11 @@ def build_kicad_pcb(
             "single_continuous_copper_network; KiCad connectivity does not encode "
             "distributed trace resistance; use the paired SPICE model for electrical behavior"
         ),
+        "resistor_copper_clearances": resistor_clearance,
         "validation": {
             "all_route_and_bus_geometry_checks_passed": True,
+            "inter_route_resistor_track_clearance_passed": True,
+            "resistor_track_to_foreign_endpoint_pad_clearance_passed": True,
             "all_endpoint_pads_have_matching_plated_through_hole_geometry": True,
             "all_tracks_assigned_to_copper_matrix_net": True,
             "board_outline_is_closed": True,
