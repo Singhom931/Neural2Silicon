@@ -38,6 +38,28 @@ Copper has very low resistivity. The initial low-ohm encoding range is chosen to
 
 The next engineering milestone is to add an electrically explicit analog front end: input drivers, transimpedance amplifiers, output stages, supply rails, connectors and protection. Replace the generic one-pole op-amp model with vendor macromodels, then run AC, transient, noise, stability, current and thermal analyses. Only after circuit-level validation and board-house DFM should a physical prototype be ordered.
 
+## Vendor op-amp characterization harness
+
+The backend now includes `generate_vendor_opamp_tia_characterization_deck()` in `n2s.backend.pcb_frontend`. It wraps an explicitly supplied five-pin op-amp SPICE subcircuit in a single-channel TIA testbench and emits operating-point, AC (1 Hz to 100 MHz) and pulse-transient analyses. The pin order is explicit and configurable; the default is non-inverting input, inverting input, positive supply, negative supply, output. The caller must verify this order and the allowed supply rails against the exact vendor model documentation. The harness does not select or endorse an op-amp, and its default ±5 V supply is only a testbench default, not a board specification.
+
+Example:
+
+```python
+from n2s.backend.pcb_frontend import generate_vendor_opamp_tia_characterization_deck
+
+deck, report = generate_vendor_opamp_tia_characterization_deck(
+    "vendor_model.lib",
+    "VENDOR_OPAMP_SUBCKT",
+    instance_pin_order=("inp", "inn", "vplus", "vminus", "out"),
+    supply_positive_v=2.5,
+    supply_negative_v=-2.5,
+    feedback_resistance_ohm=10_000,
+    feedback_capacitance_f=10e-12,
+)
+```
+
+Write `deck` to a `.cir` file and run it with ngspice. The testbench writes `tia_ac_response.csv` and `tia_transient_response.csv`. These simulations characterize the supplied macromodel only; they do not include PCB parasitics, real source networks, common-mode variation, noise analysis or a verified phase-margin sweep. Those checks must be added for the selected amplifier and actual board.
+
 The electrical budget is still an ideal DC estimate: it assumes ideal input voltage sources and virtual-ground output nodes. It is useful for rejecting obviously excessive current and power, but it is not an amplifier stability, thermal, signal-integrity or transient analysis.
 
 ## Run
