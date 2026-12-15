@@ -517,6 +517,99 @@ def geometry_preview_svg(design: dict[str, Any]) -> str:
     return "\n".join(parts)
 
 
+def build_copper_electrical_topology(design: dict[str, Any]) -> dict[str, Any]:
+    """Describe the resistor-separated logical network encoded by copper paths.
+
+    KiCad currently exports the physical copper geometry as one net. This
+    report preserves the intended circuit abstraction: every serpentine is
+    a finite-resistance element between one input column and one differential
+    output row. It is the machine-readable bridge between geometry and SPICE.
+    """
+    rows, columns = map(int, design["matrix_shape"])
+    if rows <= 0 or columns <= 0:
+        raise ValueError("The copper matrix must have positive dimensions.")
+
+    expected = {(row, col) for row in range(rows) for col in range(columns)}
+    cells: dict[tuple[int, int], dict[str, Any]] = {}
+    for cell in design["cells"]:
+        key = (int(cell["output_index"]), int(cell["input_index"]))
+        if key not in expected or key in cells:
+            raise ValueError(f"Invalid or duplicate copper matrix cell: {key!r}")
+        cells[key] = cell
+    if set(cells) != expected:
+        raise ValueError("Copper matrix cells do not cover the complete matrix.")
+
+    elements: list[dict[str, Any]] = []
+    for row in range(rows):
+        for col in range(columns):
+            cell = cells[(row, col)]
+            for polarity, prefix, output_prefix in (
+                ("positive", "P", "SUM_P"),
+                ("negative", "N", "SUM_N"),
+            ):
+                trace = cell[polarity]
+                resistance = float(trace["actual_resistance_ohm"])
+                width = float(trace["width_mm"])
+                length = float(trace["fabricated_length_mm"])
+                if not all(math.isfinite(v) and v > 0 for v in (resistance, width, length)):
+                    raise ValueError(f"Invalid {polarity} copper element at row {row}, column {col}.")
+                elements.append({
+                    "reference": f"R_{prefix}_{row}_{col}",
+                    "route_id": f"R{row}_C{col}_{prefix}",
+                    "polarity": polarity,
+                    "output_index": row,
+                    "input_index": col,
+                    "terminal_a": f"VIN_{col}",
+                    "terminal_b": f"{output_prefix}_{row}",
+                    "resistance_ohm": resistance,
+                    "trace": {
+                        "width_mm": width,
+                        "centerline_length_mm": length,
+                        "copper_thickness_um": float(design["copper_thickness_um"]),
+                        "temperature_c": float(trace["temperature_c"]),
+                    },
+                })
+
+    input_nodes = [
+        {"name": f"VIN_{col}", "kind": "input_column", "index": col}
+        for col in range(columns)
+    ]
+    output_nodes = [
+        {"name": f"SUM_{polarity}_{row}", "kind": "differential_output_row",
+         "polarity": polarity, "index": row}
+        for row in range(rows) for polarity in ("P", "N")
+    ]
+    references = [element["reference"] for element in elements]
+    if len(references) != len(set(references)) or len(elements) != 2 * rows * columns:
+        raise ValueError("Copper electrical topology contains duplicate or missing resistors.")
+
+    return {
+        "schema": "n2s.pcb-copper-electrical-topology/v1",
+        "matrix_shape": [rows, columns],
+        "logical_node_count": len(input_nodes) + len(output_nodes),
+        "resistor_element_count": len(elements),
+        "input_node_count": len(input_nodes),
+        "differential_output_node_count": len(output_nodes),
+        "nodes": input_nodes + output_nodes,
+        "elements": elements,
+        "validation": {
+            "all_matrix_cells_have_positive_and_negative_elements": True,
+            "all_resistor_references_are_unique": True,
+            "all_elements_connect_an_input_to_the_matching_output_row": True,
+        },
+        "kicad_board_relationship": {
+            "board_net_count": 1,
+            "board_net_name": "COPPER_MATRIX",
+            "equivalent_to_this_resistor_separated_netlist": False,
+            "note": (
+                "The KiCad file currently represents the copper geometry as one "
+                "connected net; this topology report and matrix.spice preserve "
+                "the finite-resistance circuit abstraction."
+            ),
+        },
+    }
+
+
 def write_pcb_copper_prototype(
     weights: np.ndarray,
     input_vector: np.ndarray | None,
@@ -541,6 +634,10 @@ def write_pcb_copper_prototype(
     buses = build_bus_routes(routes)
     (destination / "bus_routes.json").write_text(
         json.dumps(buses, indent=2) + "\n", encoding="utf-8"
+    )
+    topology = build_copper_electrical_topology(design)
+    (destination / "electrical_topology.json").write_text(
+        json.dumps(topology, indent=2) + "\n", encoding="utf-8"
     )
     kicad_board = write_kicad_pcb(
         routes, buses, destination / "crossbar.kicad_pcb",
@@ -569,6 +666,12 @@ def write_pcb_copper_prototype(
         "connectivity_status": buses["connectivity_status"],
         "manufacturing_status": buses["manufacturing_status"],
         "validation": buses["validation"],
+    }
+    design["electrical_topology_reference"] = {
+        "schema": topology["schema"],
+        "logical_node_count": topology["logical_node_count"],
+        "resistor_element_count": topology["resistor_element_count"],
+        "kicad_netlist_equivalent": topology["kicad_board_relationship"]["equivalent_to_this_resistor_separated_netlist"],
     }
     design["electrical_reference"] = electrical
     (destination / "geometry_report.json").write_text(

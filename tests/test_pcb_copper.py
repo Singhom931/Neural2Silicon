@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from n2s.backend.pcb_copper import (
+    build_copper_electrical_topology,
     calculate_electrical_budget,
     copper_trace_resistance_ohm,
     encode_fixed_weight_matrix,
@@ -112,6 +113,34 @@ def test_matrix_spice_rejects_wrong_input_shape():
         generate_matrix_spice_deck(design, np.zeros(3))
 
 
+def test_copper_electrical_topology_preserves_resistor_separated_crossbar():
+    design = encode_fixed_weight_matrix(WEIGHTS)
+    topology = build_copper_electrical_topology(design)
+
+    assert topology["schema"] == "n2s.pcb-copper-electrical-topology/v1"
+    assert topology["matrix_shape"] == [4, 4]
+    assert topology["logical_node_count"] == 12
+    assert topology["resistor_element_count"] == 32
+    assert topology["input_node_count"] == 4
+    assert topology["differential_output_node_count"] == 8
+    assert topology["validation"]["all_matrix_cells_have_positive_and_negative_elements"]
+    assert topology["validation"]["all_resistor_references_are_unique"]
+    assert not topology["kicad_board_relationship"]["equivalent_to_this_resistor_separated_netlist"]
+
+    elements = {element["reference"]: element for element in topology["elements"]}
+    assert len(elements) == 32
+    for row in range(4):
+        for col in range(4):
+            positive = elements[f"R_P_{row}_{col}"]
+            negative = elements[f"R_N_{row}_{col}"]
+            assert positive["terminal_a"] == negative["terminal_a"] == f"VIN_{col}"
+            assert positive["terminal_b"] == f"SUM_P_{row}"
+            assert negative["terminal_b"] == f"SUM_N_{row}"
+            cell = next(c for c in design["cells"] if c["output_index"] == row and c["input_index"] == col)
+            assert positive["resistance_ohm"] == pytest.approx(cell["positive"]["actual_resistance_ohm"])
+            assert negative["resistance_ohm"] == pytest.approx(cell["negative"]["actual_resistance_ohm"])
+
+
 def test_write_prototype_creates_reproducible_artifacts(tmp_path):
     weights = np.eye(4, dtype=np.float64)
     report = write_pcb_copper_prototype(
@@ -124,8 +153,13 @@ def test_write_prototype_creates_reproducible_artifacts(tmp_path):
     assert (output / "resistor_routes.json").is_file()
     assert (output / "resistor_routes.svg").is_file()
     assert (output / "bus_routes.json").is_file()
+    assert (output / "electrical_topology.json").is_file()
     loaded = json.loads((output / "geometry_report.json").read_text())
     buses = json.loads((output / "bus_routes.json").read_text())
+    topology = json.loads((output / "electrical_topology.json").read_text())
+    assert topology["resistor_element_count"] == 32
+    assert topology["logical_node_count"] == 12
+    assert loaded["electrical_topology_reference"]["resistor_element_count"] == 32
     assert buses["net_count"] == 12
     assert buses["endpoint_via_count"] == 64
     assert loaded["physical_bus_reference"]["net_count"] == 12

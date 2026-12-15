@@ -52,6 +52,7 @@ jobs:
           simulation = json.loads((root / "ngspice_report.json").read_text())
           routes = json.loads((root / "resistor_routes.json").read_text())
           buses = json.loads((root / "bus_routes.json").read_text())
+          topology = json.loads((root / "electrical_topology.json").read_text())
           kicad = json.loads((root / "kicad_board_report.json").read_text())
           board_file = root / "crossbar.kicad_pcb"
           assert board_file.is_file() and board_file.stat().st_size > 1000
@@ -81,6 +82,10 @@ jobs:
           assert routes["validation"]["max_abs_centerline_length_error_mm"] <= 1e-7
           assert routes["validation"]["all_terminal_pads_inside_board_edge_clearance"]
           assert routes["validation"]["all_terminal_pads_have_minimum_0_20mm_clearance"]
+          assert topology["schema"] == "n2s.pcb-copper-electrical-topology/v1"
+          assert topology["logical_node_count"] == 12
+          assert topology["resistor_element_count"] == 32
+          assert not topology["kicad_board_relationship"]["equivalent_to_this_resistor_separated_netlist"]
           assert buses["net_count"] == 12
           assert buses["endpoint_via_count"] == 64
           assert buses["segment_count"] == 76
