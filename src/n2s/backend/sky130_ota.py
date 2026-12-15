@@ -19,7 +19,7 @@ def generate_sky130_five_transistor_ota(
     corner: str = "tt",
     vdd: float = 1.8,
     input_common_mode: float = 0.9,
-    tail_current: float = 10e-6,
+    tail_bias_voltage: float = 0.7,
     input_differential: float = 1e-3,
     transistor_length_um: float = 0.5,
     input_width_um: float = 2.0,
@@ -38,7 +38,7 @@ def generate_sky130_five_transistor_ota(
     values = {
         "vdd": vdd,
         "input_common_mode": input_common_mode,
-        "tail_current": tail_current,
+        "tail_bias_voltage": tail_bias_voltage,
         "input_differential": input_differential,
         "transistor_length_um": transistor_length_um,
         "input_width_um": input_width_um,
@@ -57,8 +57,8 @@ def generate_sky130_five_transistor_ota(
         raise ValueError("input_common_mode must be between ground and vdd.")
     if not 0 < input_differential < 0.1:
         raise ValueError("input_differential must be in (0, 0.1) V.")
-    if tail_current <= 0 or tail_current > 1e-3:
-        raise ValueError("tail_current must be in (0, 1 mA].")
+    if not 0 < tail_bias_voltage < vdd:
+        raise ValueError("tail_bias_voltage must be between ground and vdd.")
     if min(transistor_length_um, input_width_um, load_width_um, tail_width_um) <= 0:
         raise ValueError("All transistor dimensions must be positive.")
     if load_capacitance_f < 0:
@@ -84,17 +84,18 @@ def generate_sky130_five_transistor_ota(
         ".option numdgt=12",
         ".temp 27",
         f"VDD vdd 0 DC {_number(vdd)}",
-        f"VINP inp 0 DC {_number(vinp)} AC 0.5",
-        f"VINM inm 0 DC {_number(vinm)} AC 0",
-        f"I_TAIL tail 0 DC {_number(tail_current)}",
+        f"VINP inp 0 DC {_number(vinp)} AC 0.5 SIN({_number(vinp)} 0.5m 100k)",
+        f"VINM inm 0 DC {_number(vinm)} AC 0 SIN({_number(vinm)} -0.5m 100k)",
+        f"VBIAS vbias 0 DC {_number(tail_bias_voltage)}",
         "",
         "* PMOS 1: diode-connected reference branch; PMOS 2: mirror output.",
         f"M_PLOAD_REF nref nref vdd vdd sky130_fd_pr__pfet_01v8 L={length} W={wload}",
         f"M_PLOAD_OUT out nref vdd vdd sky130_fd_pr__pfet_01v8 L={length} W={wload}",
-        "* NMOS differential input pair.",
+        "* NMOS differential input pair and transistor-level tail sink.",
         f"M_NINP nref inp tail 0 sky130_fd_pr__nfet_01v8 L={length} W={win}",
         f"M_NINM out inm tail 0 sky130_fd_pr__nfet_01v8 L={length} W={win}",
-        "* Tail node is biased by the explicit ideal current source above.",
+        f"M_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8 L={length} W={wtail}",
+        "* Tail transistor gate is driven by an ideal DC bias reference.",
         f"C_LOAD out 0 {_number(load_capacitance_f)}",
         "",
         ".control",
@@ -120,11 +121,11 @@ def generate_sky130_five_transistor_ota(
             "sky130_fd_pr__nfet_01v8",
             "sky130_fd_pr__pfet_01v8",
         ],
-        "transistor_count": 4,
+        "transistor_count": 5,
         "topology": "NMOS differential pair with PMOS current-mirror active load",
         "biasing": {
-            "tail_current_a": float(tail_current),
-            "implementation": "ideal_current_source",
+            "tail_bias_voltage_v": float(tail_bias_voltage),
+            "implementation": "ideal_voltage_reference_to_tail_mosfet_gate",
         },
         "supply_v": float(vdd),
         "input_common_mode_v": float(input_common_mode),
@@ -133,7 +134,7 @@ def generate_sky130_five_transistor_ota(
         "analyses": ["operating_point", "ac", "transient"],
         "simulation_performed": False,
         "limitations": [
-            "ideal tail-current bias; no transistor-level bias generator",
+            "tail MOSFET is transistor-level but its gate bias is an ideal voltage reference; no bias generator",
             "single-stage OTA; closed-loop TIA integration and compensation remain outstanding",
             "no measured gain, bandwidth, phase margin, noise, mismatch or silicon validation",
             "device sizing is an initial characterization point, not a qualified design",
