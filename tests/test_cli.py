@@ -340,3 +340,62 @@ def test_sky130_ota_spice_parser_routes_arguments(tmp_path, monkeypatch):
     assert observed["args"][1] == str(tmp_path / "ota-output")
     assert observed["args"][2] == "ss"
     assert observed["args"][-1] is True
+
+
+def test_sky130_tia_spice_cli_generates_and_simulates_deck(tmp_path, monkeypatch):
+    from n2s.cli import _sky130_tia_spice
+
+    _make_fake_sky130_pdk(tmp_path)
+    output = tmp_path / "sky130-tia"
+    observed = {}
+
+    def fake_run_ngspice(deck_path, output_dir):
+        observed["deck"] = deck_path
+        observed["output_dir"] = output_dir
+        return {
+            "schema": "n2s.ngspice-run-report/v1",
+            "simulation_performed": True,
+            "output_nodes": ["out", "inm", "nref", "tail"],
+            "output_voltages": {"out": 0.9, "inm": 0.9, "nref": 0.8, "tail": 0.2},
+            "all_output_voltages_parsed": True,
+        }
+
+    monkeypatch.setattr("n2s.backend.spice.run_ngspice", fake_run_ngspice)
+    assert _sky130_tia_spice(
+        str(tmp_path), str(output), "tt", 1.8, 0.9,
+        100_000.0, 100_000.0, 100e-15, 100e-9, 10e3, True,
+    ) == 0
+    assert (output / "sky130_tia.cir").is_file()
+    report = json.loads((output / "sky130_tia_report.json").read_text())
+    assert report["backend"] == "sky130_closed_loop_tia"
+    assert report["simulation_performed"] is True
+    assert report["simulation"]["simulation_performed"] is True
+    assert observed["deck"] == output / "sky130_tia.cir"
+
+
+def test_sky130_tia_spice_parser_routes_feedback_arguments(tmp_path, monkeypatch):
+    observed = {}
+
+    def fake_command(*args):
+        observed["args"] = args
+        return 0
+
+    monkeypatch.setattr("n2s.cli._sky130_tia_spice", fake_command)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "n2s", "sky130-tia-spice", "--pdk-root", str(tmp_path / "pdk"),
+            "--corner", "ss", "--feedback-resistance-ohm", "220000",
+            "--feedback-capacitance-f", "2e-13", "--simulate",
+            "--output", str(tmp_path / "tia-output"),
+        ],
+    )
+    with pytest.raises(SystemExit) as raised:
+        main()
+    assert raised.value.code == 0
+    assert observed["args"][0] == str(tmp_path / "pdk")
+    assert observed["args"][1] == str(tmp_path / "tia-output")
+    assert observed["args"][2] == "ss"
+    assert observed["args"][6] == 220_000.0
+    assert observed["args"][7] == pytest.approx(2e-13)
+    assert observed["args"][-1] is True
