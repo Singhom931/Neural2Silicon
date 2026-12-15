@@ -369,3 +369,28 @@ def test_analog_operating_point_sweep_rejects_invalid_ranges():
         sweep_analog_operating_points(design, input_voltage_scales_v=(0.0,))
     with pytest.raises(ValueError, match="feedback resistances"):
         sweep_analog_operating_points(design, feedback_resistances_ohm=(-1.0,))
+
+def test_copper_trace_resistance_tracks_linear_temperature_coefficient():
+    resistance_20c = copper_trace_resistance_ohm(100.0, 0.2, 35.0, temperature_c=20.0)
+    resistance_60c = copper_trace_resistance_ohm(100.0, 0.2, 35.0, temperature_c=60.0)
+    assert resistance_60c == pytest.approx(
+        resistance_20c * (1.0 + 0.00393 * 40.0)
+    )
+
+
+def test_geometry_solver_preserves_target_resistance_at_configured_temperature():
+    geometry = solve_copper_trace_geometry(0.5, temperature_c=60.0)
+    measured = copper_trace_resistance_ohm(
+        geometry["fabricated_length_mm"],
+        geometry["width_mm"],
+        geometry["copper_thickness_um"],
+        temperature_c=60.0,
+    )
+    assert geometry["temperature_c"] == 60.0
+    assert geometry["actual_resistance_ohm"] == pytest.approx(measured)
+    assert measured >= geometry["target_resistance_ohm"]
+
+
+def test_copper_temperature_model_rejects_nonphysical_linear_extrapolation():
+    with pytest.raises(ValueError, match="outside the supported linear copper model"):
+        copper_trace_resistance_ohm(10.0, 0.2, 35.0, temperature_c=-300.0)
