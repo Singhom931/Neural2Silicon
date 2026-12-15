@@ -9,6 +9,7 @@ from torch import nn
 
 from n2s.backend.verilog import (
     _constant_product_expression,
+    _constant_q31_product_expression,
     _csd_terms,
     export_verilog,
     generate_verilog,
@@ -159,3 +160,26 @@ def test_constant_product_expression_handles_zero_and_signed_weights():
     assert "<<<" not in _constant_product_expression("sample", 1)
     assert "-" in _constant_product_expression("sample", -127)
     assert "*" not in _constant_product_expression("sample", 127)
+
+@pytest.mark.parametrize(
+    "multiplier",
+    [1, 0x40000000, 0x7FFFFFFF, 0x53646A53, 0x668226DD, 0x1234567],
+)
+def test_q31_multiplier_expression_is_exact_constant_csd(multiplier):
+    terms = _csd_terms(multiplier)
+    assert sum(digit * (1 << shift) for digit, shift in terms) == multiplier
+    assert all(digit in (-1, 1) for digit, _shift in terms)
+    expression = _constant_q31_product_expression("accumulator", multiplier)
+    assert "*" not in expression
+    assert "accumulator[31]" in expression
+    assert "accumulator" in expression
+
+
+def test_verilog_specializes_q31_multipliers_before_requantization():
+    fixed = make_fixed_model()
+    source = generate_verilog(fixed, "n2s_q31_demo")
+    assert "n2s_requantize_q31_product" in source
+    assert "_q31_product" in source
+    assert "* $signed({32'd0, multiplier})" not in source
+    assert "input logic signed [63:0] product" in source
+
