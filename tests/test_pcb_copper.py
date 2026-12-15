@@ -165,6 +165,45 @@ def test_nonideal_frontend_rejects_invalid_opamp_parameters():
         generate_nonideal_frontend_spice_deck(design, np.ones(2), opamp_open_loop_gain=1.0)
 
 
+def test_nonideal_frontend_optional_ac_mode_is_explicit_and_validated():
+    design = encode_fixed_weight_matrix(np.eye(2))
+    deck, report = generate_nonideal_frontend_spice_deck(
+        design, np.array([1.0, 0.0]), ac_input_voltage_scale_v=1e-3
+    )
+    assert "V_IN_0 src_0 0 DC 0.001 AC 0.001" in deck
+    assert "ac dec 100 1 100Meg" in deck
+    assert "wrdata tia_ac_response_0.csv frequency tia_mag_0 tia_db_0" in deck
+    assert report["ac_characterization"]["enabled"]
+    assert report["ac_characterization"]["output_files"] == [
+        "tia_ac_response_0.csv", "tia_ac_response_1.csv"
+    ]
+    with pytest.raises(ValueError, match="finite and positive"):
+        generate_nonideal_frontend_spice_deck(
+            design, np.ones(2), ac_input_voltage_scale_v=0.0
+        )
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_ngspice_nonideal_frontend_ac_characterization_writes_frequency_responses(tmp_path):
+    from n2s.backend.spice import run_ngspice
+
+    design = encode_fixed_weight_matrix(np.array([[1.0, -0.5], [0.25, -1.0]]))
+    deck, report = generate_nonideal_frontend_spice_deck(
+        design, np.array([1.0, 0.0]), ac_input_voltage_scale_v=1e-3
+    )
+    path = tmp_path / "frontend_ac.spice"
+    path.write_text(deck, encoding="utf-8")
+    result = run_ngspice(path, tmp_path / "ac_run")
+    assert result["exit_code"] == 0, result
+    assert result["all_output_voltages_parsed"]
+    for filename in report["ac_characterization"]["output_files"]:
+        response = tmp_path / "ac_run" / filename
+        assert response.is_file() and response.stat().st_size > 0
+        rows = np.loadtxt(response)
+        assert rows.ndim == 2 and rows.shape[0] > 100
+        assert np.all(np.isfinite(rows))
+
+
 @pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
 def test_ngspice_nonideal_frontend_has_finite_outputs(tmp_path):
     from n2s.backend.spice import run_ngspice
