@@ -131,15 +131,16 @@ jobs:
               assert output_pad["net"] == f"SUM_{'P' if route['polarity'] == 'positive' else 'N'}_{route['output_index']}"
               assert input_pad["center_mm"] == route["start_mm"]
               assert output_pad["center_mm"] == route["end_mm"]
+          import math
           import re
           import subprocess
           bus_deck = root / "matrix_with_bus_parasitics.spice"
           bus_run = subprocess.run(["ngspice", "-b", str(bus_deck)], capture_output=True, text=True)
-          bus_log = bus_run.stdout + "\\n" + bus_run.stderr
+          bus_log = bus_run.stdout + "\n" + bus_run.stderr
           assert bus_run.returncode == 0, bus_log
-          bus_outputs = re.findall(r"v\\(out_\\d+\\)\\s*=\\s*([-+0-9.eE]+)", bus_log, flags=re.IGNORECASE)
+          bus_outputs = re.findall(r"v\(out_\d+\)\s*=\s*([-+0-9.eE]+)", bus_log, flags=re.IGNORECASE)
           assert len(bus_outputs) == 4, bus_log
-          assert all(np.isfinite(float(value)) for value in bus_outputs)
+          assert all(math.isfinite(float(value)) for value in bus_outputs)
           print("Copper prototype ideal ngspice validation passed.")
           print("Distributed bus-aware ngspice validation passed:", len(bus_outputs), "outputs")
           print("Finite-gain front-end ngspice validation passed:", len(frontend_simulation["output_voltages"]), "outputs")
