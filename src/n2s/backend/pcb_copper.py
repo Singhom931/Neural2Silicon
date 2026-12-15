@@ -791,7 +791,9 @@ def write_pcb_copper_prototype(
     routes = write_resistor_route_artifacts(design, destination)
     buses = build_bus_routes(routes)
     bus_network = build_bus_resistance_network(
-        buses, copper_thickness_um=float(design["copper_thickness_um"])
+        buses,
+        copper_thickness_um=float(design["copper_thickness_um"]),
+        temperature_c=float(design["temperature_c"]),
     )
     (destination / "bus_resistance_network.json").write_text(
         json.dumps(bus_network, indent=2) + "\n", encoding="utf-8"
