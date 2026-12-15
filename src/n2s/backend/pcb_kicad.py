@@ -282,17 +282,7 @@ def _resistor_net_tie_footprint(
             f'(layers "*.Cu" "*.Mask") (net {net_codes[terminal["net"]]} "{terminal["net"]}") '
             f'(uuid "{_uid()}"))'
         )
-    copper_lines = []
-    for a, b in zip(points, points[1:]):
-        if math.dist(a, b) <= 1e-9:
-            continue
-        copper_lines.append(
-            f'(fp_line (start {_fmt(float(a[0])-start[0])} {_fmt(float(a[1])-start[1])}) '
-            f'(end {_fmt(float(b[0])-start[0])} {_fmt(float(b[1])-start[1])}) '
-            f'(stroke (width {_fmt(width)}) (type default)) (layer "F.Cu") '
-            f'(uuid "{_uid()}"))'
-        )
-    if not copper_lines:
+    if not any(math.dist(a, b) > 1e-9 for a, b in zip(points, points[1:])):
         raise ValueError(f"Resistor route {route['route_id']} has no copper segments.")
     return "\n".join((
         f'(footprint "N2S:CopperResistor_NetTie" (layer "F.Cu") '
@@ -301,7 +291,7 @@ def _resistor_net_tie_footprint(
         f'  (property "Value" "Copper resistor net tie" (at 0 1.2 0) (layer "F.Fab") {_effects()})',
         '  (attr through_hole board_only exclude_from_bom exclude_from_pos_files)',
         '  (net_tie_pad_groups "1,2")',
-        *copper_lines, *pads, ')',
+        *pads, ')',
     ))
 
 
@@ -386,16 +376,18 @@ def build_kicad_pcb(
 
     tracks = []
     resistor_segment_count = 0
-    if not electrical_net_ties:
-        for route in route_report["routes"]:
-            points = route["points_mm"]
-            for start, end in zip(points, points[1:]):
-                if math.dist(start, end) <= 1e-9:
-                    continue
-                tracks.append(_track_segment(
-                    start, end, float(route["trace_width_mm"]), "F.Cu"
-                ))
-                resistor_segment_count += 1
+    for route in route_report["routes"]:
+        points = route["points_mm"]
+        resistor_net = route["terminals"][0]["net"] if electrical_net_ties else _NET_NAME
+        resistor_net_code = net_codes[resistor_net] if electrical_net_ties else 1
+        for start, end in zip(points, points[1:]):
+            if math.dist(start, end) <= 1e-9:
+                continue
+            tracks.append(_track_segment(
+                start, end, float(route["trace_width_mm"]), "F.Cu",
+                resistor_net_code,
+            ))
+            resistor_segment_count += 1
 
     for segment in bus_report["segments"]:
         net = segment["net"]
@@ -621,6 +613,22 @@ def write_kicad_pcb(
     (library_dir / "Endpoint_TH.kicad_mod").write_text(
         library_footprint, encoding="utf-8"
     )
+    net_tie_library_footprint = """(footprint "CopperResistor_NetTie"
+  (version 20240108)
+  (generator "n2s")
+  (layer "F.Cu")
+  (descr "Two-terminal copper resistor path; SPICE defines finite resistance")
+  (attr through_hole)
+  (net_tie_pad_groups "1,2")
+  (pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.3)
+    (layers "*.Cu" "*.Mask"))
+  (pad "2" thru_hole circle (at 10 0) (size 1 1) (drill 0.3)
+    (layers "*.Cu" "*.Mask"))
+)
+"""
+    (library_dir / "CopperResistor_NetTie.kicad_mod").write_text(
+        net_tie_library_footprint, encoding="utf-8"
+    )
     library_uri = "$" + "{KIPRJMOD}/N2S.pretty"
     footprint_table = "\n".join((
         "(fp_lib_table",
@@ -636,6 +644,7 @@ def write_kicad_pcb(
     if not project_file.exists():
         project_file.write_text("{}\n", encoding="utf-8")
     report["footprint_library"] = "N2S.pretty/Endpoint_TH.kicad_mod"
+    report["net_tie_footprint_library"] = "N2S.pretty/CopperResistor_NetTie.kicad_mod"
     report["footprint_library_table"] = "fp-lib-table"
     report_path = destination.with_name("kicad_board_report.json")
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
