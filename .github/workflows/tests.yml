@@ -154,15 +154,15 @@ jobs:
                   line = " ".join(fields)
               idealized_bus_lines.append(line)
           idealized_deck = root / "matrix_with_near_ideal_bus.spice"
-          idealized_deck.write_text("\\n".join(idealized_bus_lines) + "\\n")
+          idealized_deck.write_text("\n".join(idealized_bus_lines) + "\n")
           idealized_run = subprocess.run(["ngspice", "-b", str(idealized_deck)], capture_output=True, text=True)
-          idealized_log = idealized_run.stdout + "\\n" + idealized_run.stderr
+          idealized_log = idealized_run.stdout + "\n" + idealized_run.stderr
           assert idealized_run.returncode == 0, idealized_log
-          idealized_matches = re.findall(r"v\\((out_\\d+)\\)\\s*=\\s*([-+0-9.eE]+)", idealized_log, flags=re.IGNORECASE)
+          idealized_matches = re.findall(r"v\((out_\d+)\)\s*=\s*([-+0-9.eE]+)", idealized_log, flags=re.IGNORECASE)
           idealized_outputs = {node: float(value) for node, value in idealized_matches}
           assert set(idealized_outputs) == {f"out_{row}" for row in range(4)}, idealized_log
           idealized_error = max(abs(idealized_outputs[f"out_{row}"] - simulation["output_voltages"][f"out_{row}"]) for row in range(4))
-          assert idealized_error < 1e-7, f"Near-ideal bus did not converge to ideal matrix result: {idealized_error} V\\n{idealized_log}"
+          assert idealized_error < 1e-7, f"Near-ideal bus did not converge to ideal matrix result: {idealized_error} V\n{idealized_log}"
           print("Near-ideal bus convergence max error (V):", idealized_error)
           ideal_outputs = simulation["output_voltages"]
           bus_differences = {
