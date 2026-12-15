@@ -20,14 +20,14 @@ def test_sky130_ota_deck_uses_foundry_mos_primitives_and_three_analyses(tmp_path
     deck, report = generate_sky130_five_transistor_ota(pdk_root=tmp_path)
 
     assert f'.lib "{library.resolve()}" tt' in deck
-    assert deck.count("sky130_fd_pr__nfet_01v8") == 2
+    assert deck.count("sky130_fd_pr__nfet_01v8") == 3
     assert deck.count("sky130_fd_pr__pfet_01v8") == 2
-    assert "I_TAIL tail 0 DC 1e-05" in deck
+    assert "M_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8" in deck
     assert "ac dec 20 1 100Meg" in deck
     assert "tran 1n 10u" in deck
     assert report["backend"] == "sky130_5t_ota"
     assert report["simulation_performed"] is False
-    assert report["biasing"]["implementation"] == "ideal_current_source"
+    assert report["biasing"]["implementation"] == "ideal_voltage_reference_to_tail_mosfet_gate"
 
 
 def test_sky130_ota_rejects_invalid_corner_and_supply(tmp_path):
@@ -42,5 +42,5 @@ def test_sky130_ota_rejects_invalid_geometry_and_bias(tmp_path):
     _fake_pdk(tmp_path)
     with pytest.raises(ValueError, match="dimensions"):
         generate_sky130_five_transistor_ota(pdk_root=tmp_path, input_width_um=0)
-    with pytest.raises(ValueError, match="tail_current"):
-        generate_sky130_five_transistor_ota(pdk_root=tmp_path, tail_current=0)
+    with pytest.raises(ValueError, match="tail_bias_voltage"):
+        generate_sky130_five_transistor_ota(pdk_root=tmp_path, tail_bias_voltage=0)
