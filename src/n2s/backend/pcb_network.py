@@ -75,9 +75,23 @@ def build_bus_resistance_network(
         trunk = trunks[0]
         tx1, ty1 = map(float, trunk["start_mm"])
         tx2, ty2 = map(float, trunk["end_mm"])
+        trunk_vertical = abs(tx1 - tx2) <= 1e-9
+        if trunk_vertical == (abs(ty1 - ty2) <= 1e-9):
+            raise ValueError(f"Trunk for {net} must be a nonzero axis-aligned segment.")
         junctions = []
         for branch in branches:
-            point = tuple(map(float, branch["end_mm"]))
+            if branch["layer"] != trunk["layer"]:
+                raise ValueError(f"Branch {branch['segment_id']} is not on its trunk layer.")
+            bx1, by1 = map(float, branch["start_mm"])
+            bx2, by2 = map(float, branch["end_mm"])
+            branch_vertical = abs(bx1 - bx2) <= 1e-9
+            if branch_vertical == (abs(by1 - by2) <= 1e-9):
+                raise ValueError(f"Branch {branch['segment_id']} must be a nonzero axis-aligned segment.")
+            if branch_vertical == trunk_vertical:
+                raise ValueError(f"Branch {branch['segment_id']} must meet its trunk perpendicularly.")
+            point = (bx2, by2)
+            if abs(bx1 - tx1) <= 1e-9 and abs(by1 - ty1) <= 1e-9:
+                raise ValueError(f"Branch {branch['segment_id']} starts at the trunk; its endpoint must be the junction.")
             if abs(tx1 - tx2) <= 1e-9:
                 if abs(point[0] - tx1) > 1e-7 or not min(ty1, ty2) - 1e-7 <= point[1] <= max(ty1, ty2) + 1e-7:
                     raise ValueError(f"Branch {branch['segment_id']} does not meet its trunk.")
