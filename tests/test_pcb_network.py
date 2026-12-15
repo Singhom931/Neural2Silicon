@@ -167,3 +167,38 @@ def test_combined_bus_finite_gain_frontend_deck_connects_real_bus_nodes():
     assert "V_SUM_P_" not in deck and "V_SUM_N_" not in deck
     assert sum(line.startswith("B_DIFF_") for line in deck.splitlines()) == 4
     assert "\\n" not in deck
+
+
+@pytest.mark.parametrize(
+    ("field", "low", "high"),
+    [
+        ("copper_thickness_um", 25.0, 50.0),
+        ("via_plating_thickness_um", 15.0, 35.0),
+    ],
+)
+def test_bus_network_resistance_decreases_with_copper_cross_section(bus_report, field, low, high):
+    low_network = build_bus_resistance_network(bus_report, **{field: low})
+    high_network = build_bus_resistance_network(bus_report, **{field: high})
+    if field == "copper_thickness_um":
+        low_total = sum(e["resistance_ohm"] for e in low_network["elements"] if e["kind"] == "bus_trace")
+        high_total = sum(e["resistance_ohm"] for e in high_network["elements"] if e["kind"] == "bus_trace")
+    else:
+        low_total = sum(e["resistance_ohm"] for e in low_network["elements"] if e["kind"] == "via_barrel_segment")
+        high_total = sum(e["resistance_ohm"] for e in high_network["elements"] if e["kind"] == "via_barrel_segment")
+    assert high_total < low_total
+
+
+def test_bus_network_resistance_increases_with_temperature(bus_report):
+    cold = build_bus_resistance_network(bus_report, temperature_c=0.0)
+    hot = build_bus_resistance_network(bus_report, temperature_c=60.0)
+    cold_total = sum(e["resistance_ohm"] for e in cold["elements"])
+    hot_total = sum(e["resistance_ohm"] for e in hot["elements"])
+    assert hot_total > cold_total
+
+
+def test_bus_network_partial_via_length_tracks_board_thickness(bus_report):
+    thin = build_bus_resistance_network(bus_report, board_thickness_mm=1.2)
+    thick = build_bus_resistance_network(bus_report, board_thickness_mm=2.0)
+    thin_length = sum(e["barrel_length_mm"] for e in thin["elements"] if e["kind"] == "via_barrel_segment")
+    thick_length = sum(e["barrel_length_mm"] for e in thick["elements"] if e["kind"] == "via_barrel_segment")
+    assert thick_length > thin_length
