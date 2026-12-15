@@ -276,7 +276,7 @@ jobs:
                   "sum_via_resistance_ohm": via_r,
                   "sum_bus_and_via_resistance_ohm": trace_r + via_r,
                   "stackup_assumption": network["stackup_assumption"],
-                  "frontend_model": model_report["model"],
+                  "frontend_model_schema": model_report["schema"],
               }
               if name == "baseline":
                   baseline = outputs
