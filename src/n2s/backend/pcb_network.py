@@ -185,3 +185,131 @@ def build_bus_resistance_network(
             "Does not yet connect the resistor-matrix elements and TIA nodes into an end-to-end SPICE deck.",
         ],
     }
+
+
+def _spice_safe_node(node: str) -> str:
+    import re
+    safe = re.sub(r"[^A-Za-z0-9_]", "_", node)
+    return "N_" + safe
+
+
+def generate_bus_aware_spice_deck(
+    design: dict[str, Any],
+    bus_network: dict[str, Any],
+    route_report: dict[str, Any],
+    input_vector: list[float] | tuple[float, ...],
+    *,
+    input_voltage_scale_v: float = 1e-3,
+    transimpedance_ohm: float = 10.0,
+) -> tuple[str, dict[str, Any]]:
+    """Generate a SPICE deck with matrix traces, routed bus copper and vias.
+
+    Ideal voltage sources and output virtual-ground clamps connect at the
+    physical bus trunks. Each matrix resistor connects to its two F.Cu endpoint
+    pads, which are linked to the corresponding bus by the modeled via and
+    branch resistors.
+    """
+    import numpy as np
+
+    vector = np.asarray(input_vector, dtype=np.float64).reshape(-1)
+    rows, columns = map(int, design["matrix_shape"])
+    if vector.size != columns or not np.all(np.isfinite(vector)):
+        raise ValueError("input_vector must contain one finite value per matrix column.")
+    if not math.isfinite(input_voltage_scale_v) or input_voltage_scale_v <= 0:
+        raise ValueError("input_voltage_scale_v must be finite and positive.")
+    if not math.isfinite(transimpedance_ohm) or transimpedance_ohm <= 0:
+        raise ValueError("transimpedance_ohm must be finite and positive.")
+    if bus_network.get("schema") != "n2s.pcb-copper-bus-resistance-network/v1":
+        raise ValueError("Unsupported bus resistance network schema.")
+
+    trunk_node: dict[str, str] = {}
+    for element in bus_network["elements"]:
+        if element.get("role") == "trunk":
+            trunk_node.setdefault(element["net"], element["node_a"])
+    expected_nets = {
+        *(f"VIN_{col}" for col in range(columns)),
+        *(f"SUM_{pol}_{row}" for row in range(rows) for pol in ("P", "N")),
+    }
+    if set(trunk_node) != expected_nets:
+        raise ValueError("Bus network does not contain exactly the expected input and output trunks.")
+
+    expected_pads = {
+        pad["pad_id"]
+        for route in route_report["routes"]
+        for pad in route["terminals"]
+    }
+    modeled_pads = {
+        element["node_a"].removeprefix("PAD:")
+        for element in bus_network["elements"]
+        if element["kind"] == "via_barrel_segment" and element["node_a"].startswith("PAD:")
+    }
+    if expected_pads != modeled_pads:
+        raise ValueError("Bus via network does not connect every matrix endpoint pad exactly once.")
+
+    def node(name: str) -> str:
+        return _spice_safe_node(name)
+
+    lines = [
+        "* Neural2Silicon distributed PCB copper network.",
+        "* Matrix traces, bus branches/trunks and partial through-via barrels are finite resistors.",
+        "* Sources and output virtual-ground clamps remain ideal; stackup/plating are provisional.",
+        ".option numdgt=12",
+        ".temp 20",
+        "",
+    ]
+    for col, value in enumerate(vector):
+        lines.append(
+            f"V_IN_{col} {node(trunk_node[f'VIN_{col}'])} 0 DC "
+            f"{input_voltage_scale_v * float(value):.12g}"
+        )
+    for row in range(rows):
+        for polarity, prefix in (("P", "SUM_P"), ("N", "SUM_N")):
+            lines.append(
+                f"V_{prefix}_{row} {node(trunk_node[f'SUM_{polarity}_{row}'])} 0 DC 0"
+            )
+    lines.append("")
+    for element in bus_network["elements"]:
+        lines.append(
+            f"{element['reference']} {node(element['node_a'])} {node(element['node_b'])} "
+            f"{float(element['resistance_ohm']):.12g}"
+        )
+
+    cell_by_index = {
+        (int(cell["output_index"]), int(cell["input_index"])): cell
+        for cell in design["cells"]
+    }
+    for row in range(rows):
+        for col in range(columns):
+            cell = cell_by_index[(row, col)]
+            for polarity, prefix in (("positive", "P"), ("negative", "N")):
+                route_id = f"R{row}_C{col}_{prefix}"
+                resistance = float(cell[polarity]["actual_resistance_ohm"])
+                if not math.isfinite(resistance) or resistance <= 0:
+                    raise ValueError(f"Invalid matrix resistance for {route_id}.")
+                lines.append(
+                    f"R_{prefix}_{row}_{col} {node('PAD:' + route_id + '_IN')} "
+                    f"{node('PAD:' + route_id + '_OUT')} {resistance:.12g}"
+                )
+            lines.append(
+                f"B_OUT_{row} out_{row} 0 V = {{{transimpedance_ohm:.12g} * "
+                f"(I(V_SUM_P_{row}) - I(V_SUM_N_{row}))}}"
+            )
+    lines.extend(["", ".control", "set noaskquit", "op"])
+    for row in range(rows):
+        lines.append(f"print v(out_{row})")
+    lines.extend(["quit", ".endc", ".end", ""])
+    report = {
+        "schema": "n2s.pcb-bus-aware-spice/v1",
+        "matrix_resistor_count": 2 * rows * columns,
+        "bus_trace_resistor_count": bus_network["bus_trace_element_count"],
+        "via_barrel_resistor_count": bus_network["via_element_count"],
+        "total_resistor_count": 2 * rows * columns + bus_network["element_count"],
+        "input_source_count": columns,
+        "output_virtual_ground_clamp_count": 2 * rows,
+        "input_and_output_sources_connected_at_bus_trunks": True,
+        "all_matrix_endpoint_pads_connected_through_vias": True,
+        "ideal_frontend_assumption": "ideal voltage sources and virtual-ground clamps",
+        "stackup_assumption": bus_network["stackup_assumption"],
+        "simulation_performed": False,
+    }
+    return "\\n".join(lines), report
