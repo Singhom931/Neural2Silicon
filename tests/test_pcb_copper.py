@@ -247,13 +247,13 @@ def test_vendor_opamp_tia_characterization_deck_has_explicit_pin_and_supply_cont
 
     model = tmp_path / "vendor_opamp.lib"
     model.write_text(
-        ".subckt TEST_OPAMP inp inn vplus vminus out\\n"
-        "EGAIN nint 0 inp inn 100000\\n"
-        "RDOM nint 0 1Meg\\n"
-        "CDOM nint 0 15.9p\\n"
-        "EBUF nbuf 0 nint 0 1\\n"
-        "ROUT nbuf out 20\\n"
-        ".ends TEST_OPAMP\\n",
+        ".subckt TEST_OPAMP inp inn vplus vminus out\n"
+        "EGAIN nint 0 inp inn 100000\n"
+        "RDOM nint 0 1Meg\n"
+        "CDOM nint 0 15.9p\n"
+        "EBUF nbuf 0 nint 0 1\n"
+        "ROUT nbuf out 20\n"
+        ".ends TEST_OPAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_tia_characterization_deck(
@@ -277,7 +277,7 @@ def test_vendor_opamp_tia_characterization_rejects_invalid_pin_contract(tmp_path
     from n2s.backend.pcb_frontend import generate_vendor_opamp_tia_characterization_deck
 
     model = tmp_path / "vendor_opamp.lib"
-    model.write_text(".end\\n", encoding="utf-8")
+    model.write_text(".end\n", encoding="utf-8")
     with pytest.raises(ValueError, match="five unique pin labels"):
         generate_vendor_opamp_tia_characterization_deck(
             str(model), "TEST_OPAMP", instance_pin_order=("inp", "inn")
@@ -291,13 +291,13 @@ def test_vendor_opamp_tia_characterization_runs_ac_and_transient(tmp_path):
 
     model = tmp_path / "test_opamp.lib"
     model.write_text(
-        ".subckt TEST_OPAMP inp inn vplus vminus out\\n"
-        "EGAIN nint 0 inp inn 100000\\n"
-        "RDOM nint 0 1Meg\\n"
-        "CDOM nint 0 15.9p\\n"
-        "EBUF nbuf 0 nint 0 1\\n"
-        "ROUT nbuf out 20\\n"
-        ".ends TEST_OPAMP\\n",
+        ".subckt TEST_OPAMP inp inn vplus vminus out\n"
+        "EGAIN nint 0 inp inn 100000\n"
+        "RDOM nint 0 1Meg\n"
+        "CDOM nint 0 15.9p\n"
+        "EBUF nbuf 0 nint 0 1\n"
+        "ROUT nbuf out 20\n"
+        ".ends TEST_OPAMP\n",
         encoding="utf-8",
     )
     deck, _ = generate_vendor_opamp_tia_characterization_deck(
