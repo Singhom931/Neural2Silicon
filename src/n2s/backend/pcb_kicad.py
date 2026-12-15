@@ -409,9 +409,19 @@ def build_kicad_pcb(
         key for key in required_bus_checks if not bus_validation.get(key)
     ]
     if failed_bus_checks:
+        via_track_diagnostic = bus_validation.get(
+            "closest_via_to_other_net_track_pair"
+        )
+        via_track_clearance = bus_validation.get(
+            "minimum_via_to_other_net_track_edge_clearance_mm"
+        )
         raise ValueError(
             "Bus route geometry has failed validation: "
             + ", ".join(failed_bus_checks)
+            + "; minimum_via_to_other_net_track_edge_clearance_mm="
+            + repr(via_track_clearance)
+            + "; closest_via_to_other_net_track_pair="
+            + repr(via_track_diagnostic)
         )
 
     board_width, board_height = map(float, route_report["board_size_mm"])
