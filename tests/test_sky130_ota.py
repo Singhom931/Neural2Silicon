@@ -36,6 +36,8 @@ def test_sky130_ota_rejects_invalid_corner_and_supply(tmp_path):
         generate_sky130_five_transistor_ota(pdk_root=tmp_path, corner="bad")
     with pytest.raises(ValueError, match="model range"):
         generate_sky130_five_transistor_ota(pdk_root=tmp_path, vdd=3.3)
+    with pytest.raises(ValueError, match="supply rail"):
+        generate_sky130_five_transistor_ota(pdk_root=tmp_path, input_common_mode=1.8)
 
 
 def test_sky130_ota_rejects_invalid_geometry_and_bias(tmp_path):
