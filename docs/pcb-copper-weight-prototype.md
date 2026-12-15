@@ -162,3 +162,8 @@ The command writes:
 - ngspice_report.json and ngspice.log — generated when --simulate is used.
 
 Use --copper-thickness-um to evaluate another uniform layer thickness.
+
+
+## Electrical requirements before component selection
+
+The project now has a dedicated [analog electrical requirements and qualification record](analog-electrical-requirements.md). Its fields are intentionally unfilled: system input/output ranges, bandwidth, noise, rails, power, loads, stackup and fabrication constraints must come from the intended application and fabricator, not from exploratory SPICE defaults. Complete and approve that record before selecting an op-amp, driver, ADC or power components. The release gates in that record supersede any assumption that a clean CI run or KiCad DRC makes the current board fabrication-ready.
