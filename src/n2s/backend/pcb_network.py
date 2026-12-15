@@ -290,10 +290,10 @@ def generate_bus_aware_spice_deck(
                     f"R_{prefix}_{row}_{col} {node('PAD:' + route_id + '_IN')} "
                     f"{node('PAD:' + route_id + '_OUT')} {resistance:.12g}"
                 )
-            lines.append(
-                f"B_OUT_{row} out_{row} 0 V = {{{transimpedance_ohm:.12g} * "
-                f"(I(V_SUM_P_{row}) - I(V_SUM_N_{row}))}}"
-            )
+        lines.append(
+            f"B_OUT_{row} out_{row} 0 V = {{{transimpedance_ohm:.12g} * "
+            f"(I(V_SUM_P_{row}) - I(V_SUM_N_{row}))}}"
+        )
     lines.extend(["", ".control", "set noaskquit", "op"])
     for row in range(rows):
         lines.append(f"print v(out_{row})")
