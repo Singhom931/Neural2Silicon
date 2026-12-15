@@ -138,11 +138,29 @@ jobs:
           bus_run = subprocess.run(["ngspice", "-b", str(bus_deck)], capture_output=True, text=True)
           bus_log = bus_run.stdout + "\n" + bus_run.stderr
           assert bus_run.returncode == 0, bus_log
-          bus_outputs = re.findall(r"v\(out_\d+\)\s*=\s*([-+0-9.eE]+)", bus_log, flags=re.IGNORECASE)
-          assert len(bus_outputs) == 4, bus_log
-          assert all(math.isfinite(float(value)) for value in bus_outputs)
+          bus_matches = re.findall(r"v\((out_\d+)\)\s*=\s*([-+0-9.eE]+)", bus_log, flags=re.IGNORECASE)
+          assert len(bus_matches) == 4, bus_log
+          bus_outputs = {node: float(value) for node, value in bus_matches}
+          assert set(bus_outputs) == {f"out_{row}" for row in range(4)}
+          assert all(math.isfinite(value) for value in bus_outputs.values())
+          ideal_outputs = simulation["output_voltages"]
+          bus_differences = {
+              node: bus_outputs[node] - ideal_outputs[node]
+              for node in sorted(bus_outputs)
+          }
+          bus_comparison = {
+              "schema": "n2s.pcb-bus-aware-comparison/v1",
+              "ideal_output_volts": ideal_outputs,
+              "bus_aware_output_volts": bus_outputs,
+              "bus_minus_ideal_difference_volts": bus_differences,
+              "max_absolute_bus_difference_volts": max(abs(value) for value in bus_differences.values()),
+              "interpretation": "Diagnostic comparison only; distributed bus copper resistance is included, while source and virtual-ground interfaces remain ideal.",
+          }
+          (root / "bus_aware_comparison_report.json").write_text(json.dumps(bus_comparison, indent=2) + "\n")
           print("Copper prototype ideal ngspice validation passed.")
           print("Distributed bus-aware ngspice validation passed:", len(bus_outputs), "outputs")
+          print("Bus-aware outputs (V):", bus_outputs)
+          print("Max absolute bus-vs-ideal difference (V):", bus_comparison["max_absolute_bus_difference_volts"])
           print("Finite-gain front-end ngspice validation passed:", len(frontend_simulation["output_voltages"]), "outputs")
           print("Resistor centerlines and endpoint pads passed:", routes["trace_count"], "traces /", routes["pad_count"], "pads")
           print("Layer-separated bus routing passed:", buses["net_count"], "nets /", buses["endpoint_via_count"], "vias /", buses["segment_count"], "segments")
