@@ -12,7 +12,8 @@ The n2s.backend.pcb_copper module:
 - Estimates whether a serpentine trace fits in a configured matrix cell.
 - Quantizes trace length to a configurable fabrication grid and reports the resulting reconstructed-weight error.
 - Estimates per-input driver current, per-trace current, total copper dissipation and TIA output levels.
-- Emits a first-order ngspice deck using the geometry-derived resistances.\n- Emits a second ngspice deck with finite input-driver resistance, finite open-loop op-amp gain, a single dominant pole, output resistance, feedback capacitance and output loading; this generic model is not vendor-qualified.
+- Emits a first-order ngspice deck using the geometry-derived resistances.
+- Emits a second ngspice deck with finite input-driver resistance, finite open-loop op-amp gain, a single dominant pole, output resistance, feedback capacitance and output loading; this generic model is not vendor-qualified.
 - Can run ngspice and compare simulated output voltages with the quantized-geometry matrix reference.
 - Writes a JSON report and a schematic geometry summary SVG.
 - Generates deterministic 2-D Manhattan serpentine centerlines for each positive/negative resistor path and exports `resistor_routes.json` plus a scaled `resistor_routes.svg`.
@@ -150,7 +151,8 @@ The command writes:
 - geometry_preview.svg — schematic summary, not a fabrication layout.
 - resistor_routes.json — resistor centerline coordinates, endpoint pads, logical net labels and geometric validation.
 - resistor_routes.svg — scaled preview of isolated resistor centerlines; it does not render buses or pads.
-- bus_routes.json — layer-separated input/output bus centerlines, plated-through-hole endpoint interconnect records and geometric clearance checks.\n- electrical_topology.json — 32 finite-resistance copper elements connected between 12 logical input/output nodes; explicitly records that the current one-net KiCad geometry is not an equivalent circuit netlist.
+- bus_routes.json — layer-separated input/output bus centerlines, plated-through-hole endpoint interconnect records and geometric clearance checks.
+- electrical_topology.json — 32 finite-resistance copper elements connected between 12 logical input/output nodes; explicitly records that the current one-net KiCad geometry is not an equivalent circuit netlist.
 - crossbar.kicad_pcb — native four-layer, one-net geometry-only KiCad board.
 - electrical/crossbar_electrical.kicad_pcb — 12-logical-net board with 32 copper-path net-tie footprints and 32 filled copper polygons.
 - kicad_board_report.json — footprint, pad, track, connectivity-model and explicit copper-clearance summary.
