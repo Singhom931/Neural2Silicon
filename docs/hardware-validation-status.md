@@ -31,7 +31,7 @@ The artifact from successful CI run #433 (2026-12-15) records:
 
 The Q31 constant-multiplier specialization reduced the generic cell count by 3.90% while the complete CI suite and Icarus fixed-point RTL equivalence passed on CI #440. The generic cell breakdown is dominated by arithmetic/logic primitives. These counts are a technology-independent synthesis result, **not** a standard-cell area estimate, transistor count, timing result or estimate of a SKY130 die size. The sizeable count is a clear optimization target before committing to physical implementation.
 
-The test suite also simulates generated RTL with Icarus Verilog and compares packed outputs against the fixed-point software reference over multiple test vectors. This is a functional equivalence check for the supported combinational RTL subset, not timing closure or silicon validation.
+CI #440 completed **394 Python tests successfully** in 191.67 seconds. The test suite also simulates generated RTL with Icarus Verilog and compares packed outputs against the fixed-point software reference over multiple test vectors. This is a functional equivalence check for the supported combinational RTL subset, not timing closure or silicon validation.
 
 The OpenLane/SKY130 project directory is generated with a reference 100 ns clock constraint and explicit I/O assumptions. Generating the project is not the same as running OpenLane. The current CI Yosys step does not perform standard-cell mapping, floorplanning, placement, clock-tree synthesis, routing, DRC/LVS or GDSII signoff.
 
