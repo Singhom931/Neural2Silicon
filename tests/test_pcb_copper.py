@@ -217,12 +217,16 @@ def test_ngspice_nonideal_frontend_ac_characterization_writes_frequency_response
         assert response.is_file() and response.stat().st_size > 0
         rows = np.loadtxt(response)
         assert rows.ndim == 2 and rows.shape[0] > 100
-        assert rows.shape[1] >= 6
+        # ngspice wrdata emits the plot scale followed by real/imaginary
+        # columns for each requested AC vector. The frequency vector itself
+        # therefore occupies columns 1-2; magnitude and dB occupy 3-4/5-6.
+        assert rows.shape[1] >= 7
         assert np.all(np.isfinite(rows))
-        # ngspice wrdata emits a scale/value pair for each requested vector.
         frequency = rows[:, 0]
-        np.testing.assert_allclose(rows[:, 2], frequency, rtol=1e-10, atol=1e-12)
-        np.testing.assert_allclose(rows[:, 4], frequency, rtol=1e-10, atol=1e-12)
+        np.testing.assert_allclose(rows[:, 1], frequency, rtol=1e-10, atol=1e-12)
+        np.testing.assert_allclose(rows[:, 2], 0.0, rtol=0.0, atol=1e-12)
+        np.testing.assert_allclose(rows[:, 4], 0.0, rtol=0.0, atol=1e-12)
+        np.testing.assert_allclose(rows[:, 6], 0.0, rtol=0.0, atol=1e-12)
         assert np.all(np.diff(frequency) > 0)
         assert frequency[0] == pytest.approx(1.0, rel=1e-6)
         assert frequency[-1] == pytest.approx(100e6, rel=1e-6)
