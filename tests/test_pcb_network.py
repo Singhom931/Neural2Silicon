@@ -62,7 +62,7 @@ def test_bus_network_rejects_invalid_via_drill_geometry(bus_report, drill_mm):
         "vias": [dict(via) for via in bus_report["vias"]],
     }
     malformed["vias"][0]["drill_mm"] = drill_mm
-    with pytest.raises(ValueError, match="finished hole diameter"):
+    with pytest.raises(ValueError, match=r"finished[_ ]hole[_ ]diameter"):
         build_bus_resistance_network(malformed)
 
 
