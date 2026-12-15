@@ -102,7 +102,7 @@ def _endpoint_footprint(
         f'(net 1 "{_NET_NAME}") (uuid "{pad_uuid}"))'
     )
     return "\n".join((
-        f'(footprint "N2S:Endpoint_TH" (layer "F.Cu") '
+        f'(footprint (layer "F.Cu") '
         f'(at {_fmt(x)} {_fmt(y)} 0) (uuid "{footprint_uuid}")',
         f'  (path "/{path_uuid}")',
         f'  {reference_text}',
