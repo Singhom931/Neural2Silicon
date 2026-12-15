@@ -130,3 +130,40 @@ def test_bus_aware_spice_rejects_duplicate_endpoint_via(bus_report):
 
     with pytest.raises(ValueError, match="every matrix endpoint pad exactly once"):
         generate_bus_aware_spice_deck(design, network, routes, [0.0] * 4)
+
+
+def test_combined_bus_finite_gain_frontend_deck_connects_real_bus_nodes():
+    from n2s.backend.pcb_network import (
+        build_bus_resistance_network,
+        generate_bus_aware_finite_gain_frontend_spice_deck,
+    )
+
+    weights = np.array([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64)
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    buses = build_bus_routes(routes)
+    network = build_bus_resistance_network(buses)
+    deck, report = generate_bus_aware_finite_gain_frontend_spice_deck(
+        design, network, routes, [0.5, -0.25, 0.75, 1.0]
+    )
+
+    assert report["schema"] == "n2s.pcb-bus-finite-gain-frontend/v1"
+    assert report["matrix_resistor_count"] == 32
+    assert report["bus_trace_resistor_count"] == 113
+    assert report["via_barrel_resistor_count"] == 64
+    assert report["bus_network_resistor_count"] == 177
+    assert report["input_driver_resistor_count"] == 4
+    assert report["tia_channel_count"] == 8
+    assert report["output_nodes"] == [f"out_diff_{row}" for row in range(4)]
+    assert "R_DRV_0 src_0 " in deck
+    assert "G_AMP_P_0 " in deck and "G_AMP_N_3 " in deck
+    assert "R_FB_P_0 " in deck and "R_FB_N_3 " in deck
+    assert "B_DIFF_0 out_diff_0 0" in deck
+    assert "V_SUM_P_" not in deck and "V_SUM_N_" not in deck
+    assert sum(line.startswith("B_DIFF_") for line in deck.splitlines()) == 4
+    assert "\\n" not in deck
