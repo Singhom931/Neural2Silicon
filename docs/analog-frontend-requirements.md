@@ -74,3 +74,43 @@ The next design iteration should compare these choices quantitatively rather tha
 - Whether one TIA per positive/negative row is the intended architecture, or whether a different differential readout is acceptable.
 
 Until these are specified, the next safe engineering step is parametric circuit analysis across input scale, conductance scale, feedback resistance and amplifier macromodels—not choosing a part by name.
+
+
+## Parametric scaling study and provisional operating point
+
+The backend now exposes `sweep_analog_operating_points()` in `n2s.backend.pcb_copper`. It evaluates independent normalized input bounds against combinations of input voltage scale and TIA feedback resistance. The report includes worst-case input-driver, TIA-branch and trace currents, differential output-current/voltage bounds, total copper dissipation, feedback-resistor Johnson noise density and the passive `Rf × Cf` corner.
+
+For a speed-oriented next iteration, a useful *candidate to simulate* is to reduce the input scale by 10× and raise feedback resistance by 10×:
+
+| Metric | Existing exploration: 1 mV / 10 Ω | Candidate: 0.1 mV / 100 Ω |
+|---|---:|---:|
+| Maximum input-driver current | 17.33 mA | 1.733 mA |
+| Maximum TIA branch current | 10.17 mA | 1.017 mA |
+| Maximum individual trace current | 6.665 mA | 0.667 mA |
+| Maximum differential row current | 12.00 mA | 1.200 mA |
+| Differential output bound | 120 mV | 120 mV |
+| Total copper dissipation bound | 64.08 µW | 0.641 µW |
+| Feedback resistor Johnson noise density at 300 K | 0.407 nV/√Hz | 1.287 nV/√Hz |
+| Passive `Rf × 1 pF` corner | 15.9 GHz | 1.59 GHz |
+
+The candidate preserves the same ideal differential output bound while reducing matrix and TIA currents by 10× and copper dissipation by 100×. The trade-off is approximately 3.16× higher feedback-resistor voltage-noise density and a 10× lower passive Rf-Cf corner. These are first-order calculations, not simulated amplifier performance.
+
+The Rf-Cf corner is **not** the closed-loop TIA bandwidth. Actual bandwidth, settling time, overshoot and phase margin depend on the selected amplifier's open-loop response, noise gain, input and PCB capacitance, feedback network, output load and layout. A high-speed design must verify those effects with the real vendor macromodel and extracted parasitics. The 0.1 mV / 100 Ω point is therefore a comparison candidate, not a frozen requirement or component choice.
+
+Example:
+
+```python
+from n2s.backend.pcb_copper import (
+    encode_fixed_weight_matrix,
+    sweep_analog_operating_points,
+)
+
+design = encode_fixed_weight_matrix(weights)
+report = sweep_analog_operating_points(
+    design,
+    input_peak=1.0,
+    input_voltage_scales_v=(1e-3, 1e-4),
+    feedback_resistances_ohm=(10.0, 100.0),
+    feedback_capacitance_f=1e-12,
+)
+```
