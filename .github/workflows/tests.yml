@@ -27,6 +27,8 @@ jobs:
         run: python -m compileall -q src tests
       - name: Generate and simulate fixed-weight copper PCB prototype
         run: python scripts/ci/generate_pcb_copper_prototype.py
+      - name: Run documented PCB copper analog demo
+        run: python examples/pcb_copper_prototype/run_demo.py --output artifacts/pcb-copper/documented-demo
       - name: Generate and validate AC frontend characterization artifacts
         run: python scripts/ci/characterize_pcb_frontend.py
       - name: Run PCB copper and stackup sensitivity sweep
