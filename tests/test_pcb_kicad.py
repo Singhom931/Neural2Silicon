@@ -3,7 +3,7 @@ import pytest
 
 from n2s.backend.pcb_bus import build_bus_routes
 from n2s.backend.pcb_copper import encode_fixed_weight_matrix
-from n2s.backend.pcb_kicad import build_kicad_pcb, write_kicad_pcb
+from n2s.backend.pcb_kicad import _polyline_copper_polygon, build_kicad_pcb, write_kicad_pcb
 from n2s.backend.pcb_route import build_resistor_routes
 
 
@@ -44,6 +44,13 @@ def _assert_balanced_sexpressions(source):
             assert depth >= 0
     assert not quoted
     assert depth == 0
+
+
+
+def test_copper_polygon_ignores_consecutive_duplicate_route_points():
+    route = [[0.0, 0.0], [4.0, 0.0], [4.0, 1.0], [4.0, 1.0], [0.0, 1.0]]
+    normalized = [[0.0, 0.0], [4.0, 0.0], [4.0, 1.0], [0.0, 1.0]]
+    assert _polyline_copper_polygon(route, 0.5) == _polyline_copper_polygon(normalized, 0.5)
 
 
 def test_kicad_export_contains_four_layer_board_and_all_copper_geometry():
