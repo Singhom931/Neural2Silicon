@@ -60,6 +60,9 @@ def test_kicad_export_contains_four_layer_board_and_all_copper_geometry():
     assert report["plated_through_hole_endpoint_count"] == 64
     assert report["separate_via_primitive_count"] == 0
     assert report["net_count"] == 1
+    assert report["stackup"]["copper_thickness_um"] == 35.0
+    assert report["stackup"]["dielectric_layers_mm"] == [0.2, 1.06, 0.2]
+    assert '(layer "F.Cu" 0 (type "copper") (thickness 0.035))' in board
     assert report["resistor_track_segment_count"] > 0
     assert report["bus_track_segment_count"] == 76
     assert report["validation"]["all_route_and_bus_geometry_checks_passed"]
