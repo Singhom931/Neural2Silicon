@@ -254,7 +254,7 @@ def generate_bus_aware_spice_deck(
         "* Matrix traces, bus branches/trunks and partial through-via barrels are finite resistors.",
         "* Sources and output virtual-ground clamps remain ideal; stackup/plating are provisional.",
         ".option numdgt=12",
-        ".temp 20",
+        f".temp {float(bus_network['stackup_assumption']['temperature_c']):.12g}",
         "",
     ]
     for col, value in enumerate(vector):
