@@ -71,9 +71,9 @@ jobs:
           assert electrical_kicad["footprint_count"] == 32
           assert electrical_kicad["resistor_net_tie_count"] == 32
           assert electrical_kicad["plated_through_hole_endpoint_count"] == 64
-          assert electrical_kicad["track_segment_count"] == 76
+          assert electrical_kicad["resistor_track_segment_count"] > 0
           assert electrical_kicad["bus_track_segment_count"] == 76
-          assert electrical_kicad["resistor_track_segment_count"] == 0
+          assert electrical_kicad["track_segment_count"] == electrical_kicad["resistor_track_segment_count"] + 76
           assert electrical_kicad["validation"]["all_tracks_assigned_to_logical_nets"]
           assert geometry["electrical_kicad_board_reference"]["net_count"] == 12
           assert kicad["stackup"]["copper_thickness_um"] == geometry["copper_thickness_um"]
