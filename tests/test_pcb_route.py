@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from n2s.backend.pcb_copper import encode_fixed_weight_matrix
-from n2s.backend.pcb_route import build_resistor_routes\nfrom n2s.backend.pcb_bus import build_bus_routes
+from n2s.backend.pcb_route import build_resistor_routes
+from n2s.backend.pcb_bus import build_bus_routes
 
 
 def test_route_builder_emits_two_real_centerlines_per_weight():
