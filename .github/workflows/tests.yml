@@ -50,6 +50,8 @@ jobs:
           root = Path("artifacts/pcb-copper/generated")
           geometry = json.loads((root / "geometry_report.json").read_text())
           simulation = json.loads((root / "ngspice_report.json").read_text())
+          frontend = json.loads((root / "frontend_report.json").read_text())
+          frontend_simulation = json.loads((root / "frontend_simulation_report.json").read_text())
           routes = json.loads((root / "resistor_routes.json").read_text())
           buses = json.loads((root / "bus_routes.json").read_text())
           topology = json.loads((root / "electrical_topology.json").read_text())
@@ -73,6 +75,12 @@ jobs:
           assert geometry["electrical_reference"]["electrical_budget"]["max_abs_input_driver_current_a"] > 0
           assert simulation["simulation_performed"]
           assert simulation["numerical_validation"]["passed"]
+          assert frontend["schema"] == "n2s.pcb-copper-nonideal-frontend/v1"
+          assert frontend["model"] == "single_pole_finite_gain_voltage_controlled_opamp"
+          assert frontend_simulation["simulation_performed"]
+          assert frontend_simulation["all_output_voltages_parsed"]
+          assert len(frontend_simulation["output_voltages"]) == 4
+          assert all(abs(value) < 1.0 for value in frontend_simulation["output_voltages"].values())
           assert routes["schema"] == "n2s.pcb-copper-centerline-routes/v2"
           assert routes["trace_count"] == 32
           assert routes["pad_count"] == 64
@@ -98,7 +106,8 @@ jobs:
               assert output_pad["net"] == f"SUM_{'P' if route['polarity'] == 'positive' else 'N'}_{route['output_index']}"
               assert input_pad["center_mm"] == route["start_mm"]
               assert output_pad["center_mm"] == route["end_mm"]
-          print("Copper prototype ngspice validation passed.")
+          print("Copper prototype ideal ngspice validation passed.")
+          print("Finite-gain front-end ngspice validation passed:", len(frontend_simulation["output_voltages"]), "outputs")
           print("Resistor centerlines and endpoint pads passed:", routes["trace_count"], "traces /", routes["pad_count"], "pads")
           print("Layer-separated bus routing passed:", buses["net_count"], "nets /", buses["endpoint_via_count"], "vias /", buses["segment_count"], "segments")
           print("Native KiCad board generated:", kicad["footprint_count"], "plated endpoints /", kicad["track_segment_count"], "track segments")

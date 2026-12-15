@@ -12,6 +12,8 @@ import math
 from pathlib import Path
 from typing import Any
 
+from .pcb_frontend import generate_nonideal_frontend_spice_deck
+
 import numpy as np
 
 
@@ -626,6 +628,7 @@ def write_pcb_copper_prototype(
         else np.asarray(input_vector, dtype=np.float64)
     )
     deck, electrical = generate_matrix_spice_deck(design, vector)
+    frontend_deck, frontend_report = generate_nonideal_frontend_spice_deck(design, vector)
     from .pcb_route import write_resistor_route_artifacts
     from .pcb_bus import build_bus_routes
     from .pcb_kicad import write_kicad_pcb
@@ -673,11 +676,19 @@ def write_pcb_copper_prototype(
         "resistor_element_count": topology["resistor_element_count"],
         "kicad_netlist_equivalent": topology["kicad_board_relationship"]["equivalent_to_this_resistor_separated_netlist"],
     }
+    design["frontend_reference"] = {
+        "schema": frontend_report["schema"], "model": frontend_report["model"],
+        "parameters": frontend_report["parameters"], "included_effects": frontend_report["included_effects"],
+        "omitted_effects": frontend_report["omitted_effects"],
+        "ideal_quantized_geometry_reference_output_v": frontend_report["ideal_quantized_geometry_reference_output_v"],
+    }
     design["electrical_reference"] = electrical
     (destination / "geometry_report.json").write_text(
         json.dumps(design, indent=2) + "\n", encoding="utf-8"
     )
     (destination / "matrix.spice").write_text(deck, encoding="utf-8")
+    (destination / "frontend.spice").write_text(frontend_deck, encoding="utf-8")
+    (destination / "frontend_report.json").write_text(json.dumps(frontend_report, indent=2) + "\n", encoding="utf-8")
     (destination / "geometry_preview.svg").write_text(
         geometry_preview_svg(design), encoding="utf-8"
     )

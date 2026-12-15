@@ -12,7 +12,7 @@ The n2s.backend.pcb_copper module:
 - Estimates whether a serpentine trace fits in a configured matrix cell.
 - Quantizes trace length to a configurable fabrication grid and reports the resulting reconstructed-weight error.
 - Estimates per-input driver current, per-trace current, total copper dissipation and TIA output levels.
-- Emits a first-order ngspice deck using the geometry-derived resistances.
+- Emits a first-order ngspice deck using the geometry-derived resistances.\n- Emits a second ngspice deck with finite input-driver resistance, finite open-loop op-amp gain, a single dominant pole, output resistance, feedback capacitance and output loading; this generic model is not vendor-qualified.
 - Can run ngspice and compare simulated output voltages with the quantized-geometry matrix reference.
 - Writes a JSON report and a schematic geometry summary SVG.
 - Generates deterministic 2-D Manhattan serpentine centerlines for each positive/negative resistor path and exports `resistor_routes.json` plus a scaled `resistor_routes.svg`.
@@ -34,7 +34,7 @@ The resistor route export contains 2-D centerline polylines for each differentia
 
 The centerline router uses horizontal runs separated by trace-width-plus-clearance pitch, joined by vertical segments. It places positive and negative branches in separate side-by-side lanes. The generated JSON records every route's coordinates, layer, width, endpoints, centerline-length error, endpoint pad IDs, logical nets and pad centers. The bus centerline plan connects each logical endpoint to its row/column trunk on a separate layer and adds endpoint through-vias. The generated KiCad board and manufacturing outputs now exist and pass the current CI checks. However, the KiCad board deliberately uses one geometry-only net and therefore is not an electrically equivalent resistor-separated netlist; the new `electrical_topology.json` and `matrix.spice` preserve that circuit abstraction separately. A zero-violation DRC result does not validate the intended analog transfer function or prove fabrication readiness.
 
-Copper has very low resistivity. The initial low-ohm encoding range is chosen to keep required trace lengths within a small cell; it implies low input voltages and appreciable currents. The analog front end must be designed for the selected conductance, voltage, current, and TIA feedback resistance. The SPICE deck uses ideal input sources, virtual-ground clamps and behavioral TIAs; it is not a complete circuit simulation.
+Copper has very low resistivity. The initial low-ohm encoding range is chosen to keep required trace lengths within a small cell; it implies low input voltages and appreciable currents. The analog front end must be designed for the selected conductance, voltage, current, and TIA feedback resistance. The original `matrix.spice` deck uses ideal input sources, virtual-ground clamps and behavioral TIAs. The additional `frontend.spice` deck uses a generic finite-gain, single-pole op-amp macromodel and includes source/output resistance, feedback capacitance and output loading. It still omits rails, slew rate, noise, input bias/offset, nonlinear behavior, vendor-specific compensation and verified stability margins.
 
 The next engineering milestone is to turn the resistor-separated topology into an electrically explicit KiCad representation, then add the analog input drivers, transimpedance amplifiers, output stages and non-ideal device models. Only after circuit-level validation, current/thermal review and board-house DFM should a physical prototype be ordered.
 

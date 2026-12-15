@@ -4,6 +4,8 @@ import shutil
 import numpy as np
 import pytest
 
+from n2s.backend.pcb_frontend import generate_nonideal_frontend_spice_deck
+
 from n2s.backend.pcb_copper import (
     build_copper_electrical_topology,
     calculate_electrical_budget,
@@ -107,6 +109,36 @@ def test_matrix_spice_deck_and_electrical_reference():
     assert report["simulation_performed"] is False
 
 
+def test_nonideal_frontend_deck_models_finite_driver_and_opamp():
+    design = encode_fixed_weight_matrix(np.array([[1.0, -0.5], [0.25, -1.0]]))
+    deck, report = generate_nonideal_frontend_spice_deck(design, np.array([0.5, -0.25]))
+    assert "R_DRV_0" in deck and "G_AMP_P_0" in deck
+    assert "R_OUT_P_0" in deck and "R_FB_P_0" in deck and "C_DOM_P_0" in deck
+    assert "B_DIFF_0" in deck
+    assert report["model"] == "single_pole_finite_gain_voltage_controlled_opamp"
+    assert report["parameters"]["dominant_pole_hz"] == pytest.approx(100.0)
+
+
+def test_nonideal_frontend_rejects_invalid_opamp_parameters():
+    design = encode_fixed_weight_matrix(np.eye(2))
+    with pytest.raises(ValueError, match="exceed unity"):
+        generate_nonideal_frontend_spice_deck(design, np.ones(2), opamp_open_loop_gain=1.0)
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_ngspice_nonideal_frontend_has_finite_outputs(tmp_path):
+    from n2s.backend.spice import run_ngspice
+    design = encode_fixed_weight_matrix(np.array([[1.0, -0.5], [0.25, -1.0]]))
+    deck, _ = generate_nonideal_frontend_spice_deck(design, np.array([0.5, -0.25]))
+    path = tmp_path / "frontend.spice"
+    path.write_text(deck, encoding="utf-8")
+    result = run_ngspice(path, tmp_path / "simulation")
+    assert result["exit_code"] == 0 and result["all_output_voltages_parsed"]
+    values = np.asarray([result["output_voltages"][n] for n in result["output_nodes"]])
+    assert values.shape == (2,) and np.all(np.isfinite(values))
+    assert np.max(np.abs(values)) < 1.0
+
+
 def test_matrix_spice_rejects_wrong_input_shape():
     design = encode_fixed_weight_matrix(np.eye(4))
     with pytest.raises(ValueError, match="expected 4"):
@@ -149,6 +181,8 @@ def test_write_prototype_creates_reproducible_artifacts(tmp_path):
     output = tmp_path / "prototype"
     assert (output / "geometry_report.json").is_file()
     assert (output / "matrix.spice").is_file()
+    assert (output / "frontend.spice").is_file()
+    assert (output / "frontend_report.json").is_file()
     assert (output / "geometry_preview.svg").is_file()
     assert (output / "resistor_routes.json").is_file()
     assert (output / "resistor_routes.svg").is_file()
