@@ -112,6 +112,7 @@ def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
         f"closest foreign via/track pair = {closest_via_track!r}; "
         f"validation = {buses['validation']!r}"
     )
+    assert buses["validation"]["minimum_via_to_other_net_track_edge_clearance_mm"] >= 0.20 - 1e-8
 
     assert {net["layer"] for net in buses["nets"] if net["net"].startswith("VIN_")} == {"B.Cu"}
     assert {net["layer"] for net in buses["nets"] if net["net"].startswith("SUM_P_")} == {"In1.Cu"}
