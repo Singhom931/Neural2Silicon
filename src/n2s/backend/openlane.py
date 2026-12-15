@@ -197,7 +197,8 @@ def prepare_sky130_design(
     core_destination = src_dir / "n2s_core.sv"
     wrapper_destination = src_dir / "n2s_sky130_top.sv"
     config_destination = destination / "config.json"
-    sdc_destination = destination / "constraints.sdc"
+    pnr_sdc_destination = destination / "constraints.sdc"
+    signoff_sdc_destination = destination / "signoff_constraints.sdc"
 
     shutil.copy2(source, core_destination)
     wrapper_destination.write_text(
@@ -207,40 +208,58 @@ def prepare_sky130_design(
         encoding="utf-8",
     )
 
-    sdc_text = generate_sky130_sdc(
-        input_features,
-        output_features,
-        top_module=top,
-        clock_period_ns=clock_period_ns,
-        io_delay_ns=io_delay_ns,
-        output_load_pf=output_load_pf,
+    shared_sdc_args = {
+        "top_module": top,
+        "clock_period_ns": clock_period_ns,
+        "io_delay_ns": io_delay_ns,
+        "output_load_pf": output_load_pf,
+    }
+    # Keep PNR conservative to leave electrical headroom for repair-added loads.
+    pnr_sdc_text = generate_sky130_sdc(
+        input_features, output_features, **shared_sdc_args, max_fanout=4
     )
-    sdc_destination.write_text(sdc_text, encoding="utf-8")
+    # Use the actual SKY130 electrical limit for post-route signoff STA.
+    signoff_sdc_text = generate_sky130_sdc(
+        input_features, output_features, **shared_sdc_args, max_fanout=6
+    )
+    pnr_sdc_destination.write_text(pnr_sdc_text, encoding="utf-8")
+    signoff_sdc_destination.write_text(signoff_sdc_text, encoding="utf-8")
 
     config = {
         "DESIGN_NAME": top,
         "PNR_SDC_FILE": "dir::constraints.sdc",
-        "SIGNOFF_SDC_FILE": "dir::constraints.sdc",
+        "SIGNOFF_SDC_FILE": "dir::signoff_constraints.sdc",
         "VERILOG_FILES": [
             "dir::src/n2s_core.sv",
             "dir::src/n2s_sky130_top.sv",
         ],
         "CLOCK_PORT": "clk",
         "CLOCK_PERIOD": float(clock_period_ns),
-        # Revert the aggressive CTS settings that correlated with more fanout/slew failures.
-        "CTS_SINK_CLUSTERING_SIZE": 6,
-        "CTS_SINK_CLUSTERING_MAX_DIAMETER": 25,
+        # The latest CTS run still had four clock-tree branches above fanout 6.
+        # One-sink clusters alone did not change the resulting tree. Limit the
+        # CTS capacitance characterization range to encourage more buffering:
+        # SKY130 dfrtp clock pins are ~1.79 fF each; six loads are ~10.7 fF
+        # before wire capacitance. 8 fF is an intentionally conservative
+        # experiment, not a foundry max-cap rule or guaranteed fanout target.
+        "CTS_SINK_CLUSTERING_SIZE": 1,
+        "CTS_SINK_CLUSTERING_MAX_DIAMETER": 5,
+        "CTS_MAX_CAP": 0.004,
         # OpenLane Classic disables post-GRT repair by default. Enable it
         # with bounded wire-length and slew/capacitance repair margins.
         "RUN_POST_GRT_DESIGN_REPAIR": True,
         "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH": 250,
         "GRT_DESIGN_REPAIR_MAX_SLEW_PCT": 30,
         "GRT_DESIGN_REPAIR_MAX_CAP_PCT": 30,
-        # Combine heuristic early diode insertion with iterative post-route antenna repair.
-        "RUN_HEURISTIC_DIODE_INSERTION": True,
-        "HEURISTIC_ANTENNA_THRESHOLD": 90,
-        "GRT_ANTENNA_ITERS": 10,
-        "GRT_ANTENNA_MARGIN": 15,
+        # Prefer targeted global-route antenna repair over heuristic bulk insertion.
+        # The earlier heuristic-enabled run was associated with hundreds of fanout
+        # violations, so keep the bulk pass disabled and use a wider GRT repair margin.
+        "RUN_HEURISTIC_DIODE_INSERTION": False,
+        "GRT_ANTENNA_ITERS": 20,
+        "GRT_ANTENNA_MARGIN": 30,
+        # Do not raise the detailed-router minimum layer independently of
+        # global-route guides: this produced DRT-0155 when guides contained
+        # met1 segments that TritonRoute was then forbidden to use. Keep the
+        # PDK-compatible min layer and inspect final antenna reports instead.
         # Keep clock-tree metal off the lowest signal layer where practical.
         "RT_CLOCK_MIN_LAYER": "met2",
         "pdk::sky130A": {
@@ -279,11 +298,20 @@ Clock period constraint: {float(clock_period_ns)} ns (initial conservative targe
 
 ## Timing assumptions
 
-The generated PNR and signoff SDC files are both `constraints.sdc`. They
-constrain a {float(clock_period_ns):.4f} ns clock, {float(io_delay_ns):.4f} ns
-input/output delays, {float(output_load_pf):.6f} pF output loads, 0.15 ns clock
-transition, 0.25 ns clock uncertainty, 0.75 ns max transition, 0.2 pF max
-capacitance and fanout 6. The active-low asynchronous reset is a false path.
+The generated PNR and signoff SDC files are `constraints.sdc` and
+`signoff_constraints.sdc`, respectively. CTS uses one-sink clustering, a 5 um
+cluster diameter and an 0.004 pF characterization cap to encourage a deeper,
+lower-load clock tree. The cap is an experiment informed by SKY130 sequential
+clock-pin loads, not a guaranteed fanout constraint. Detailed routing starts
+at met2 to reduce long met1 signal segments. OpenLane 2.3.10 does not expose a
+post-detailed-route antenna-repair loop in its DetailedRouting step; the earlier
+`DRT_ANTENNA_*` keys were ignored. Final detailed-route antenna checks remain
+mandatory. Both SDCs constrain a {float(clock_period_ns):.4f} ns clock,
+{float(io_delay_ns):.4f} ns input/output delays, {float(output_load_pf):.6f} pF output loads,
+0.15 ns clock transition, 0.25 ns clock uncertainty, 1.5 ns max transition,
+and 0.2 pF max capacitance. The PNR SDC uses max fanout 4 to leave room for
+repair-added loads; signoff STA uses the SKY130 hard limit of 6. The active-low
+asynchronous reset is a false path.
 The I/O budgets are explicit reference assumptions, not measured board-level
 timing values; replace them with the actual system interface constraints.
 
@@ -314,16 +342,16 @@ antenna and final-view reports.
         "config": str(config_destination),
         "core_rtl": str(core_destination),
         "wrapper_rtl": str(wrapper_destination),
-        "sdc": str(sdc_destination),
+        "sdc": str(pnr_sdc_destination),
+        "pnr_sdc_file": str(pnr_sdc_destination),
+        "signoff_sdc_file": str(signoff_sdc_destination),
         "top_module": top,
         "core_module": core,
         "pdk": "sky130A",
         "standard_cell_library": "sky130_fd_sc_hd",
         "clock_period_ns": float(clock_period_ns),
         "core_utilization_percent": core_utilization,
-        "pnr_sdc_file": str(sdc_destination),
-        "signoff_sdc_file": str(sdc_destination),
-        "timing_assumptions": {
+                "timing_assumptions": {
             "io_delay_ns": float(io_delay_ns),
             "output_load_pf": float(output_load_pf),
             "clock_transition_ns": 0.15,
@@ -331,18 +359,23 @@ antenna and final-view reports.
             "max_transition_ns": 1.5,
             "max_capacitance_pf": 0.2,
             "max_fanout": 6,
+            "pnr_sdc_max_fanout_target": 4,
+            "signoff_sdc_max_fanout": 6,
             "reset_timing": "false_path_from_async_active_low_rst_n",
         },
         "physical_optimization": {
             "max_fanout_constraint": 6,
-            "cts_sink_clustering_size": 6,
-            "cts_sink_clustering_max_diameter_um": 25,
+            "cts_sink_clustering_size": 1,
+            "cts_sink_clustering_max_diameter_um": 5,
+            "cts_max_cap_pf": 0.004,
+            "pnr_sdc_max_fanout_target": 4,
+            "signoff_sdc_max_fanout": 6,
             "grt_design_repair_max_wire_length_um": 250,
             "run_post_grt_design_repair": True,
             "grt_design_repair_max_slew_margin_percent": 30,
             "grt_design_repair_max_cap_margin_percent": 30,
-            "grt_antenna_iterations": 10,
-            "grt_antenna_margin_percent": 25,
+            "grt_antenna_iterations": 20,
+            "grt_antenna_margin_percent": 30,
             "clock_min_routing_layer": "met2",
         },
         "interface_latency_cycles": 1,
@@ -441,8 +474,11 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
         except (OSError, json.JSONDecodeError) as exc:
             metrics_error = str(exc)
 
-    # OpenLane 2 stores reports in numbered step directories; some flows also
-    # create a top-level reports/ tree. Search the complete run directory.
+    # OpenLane 2's final metrics use corner-qualified keys (for example,
+    # design__max_fanout_violation__count__corner:max_ss_100C_1v60).
+    # The unqualified aggregate is also emitted by some OpenLane versions.
+    # Prefer the aggregate; otherwise classify every available corner and use
+    # the worst value. Never treat an absent metric as a passing check.
     automated_check_metrics = {
         "routing_drc": "route__drc_errors",
         "magic_drc": "magic__drc_error__count",
@@ -458,15 +494,33 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
     }
     automated_checks: dict[str, str] = {}
     signoff_blockers: list[str] = []
+    check_metric_values: dict[str, dict[str, Any]] = {}
     for check_name, metric_name in automated_check_metrics.items():
-        value = metrics.get(metric_name)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        values = {
+            key: value
+            for key, value in metrics.items()
+            if key == metric_name or key.startswith(metric_name + "__corner:")
+        }
+        numeric_values = {
+            key: value
+            for key, value in values.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+        }
+        check_metric_values[check_name] = numeric_values
+        if metric_name in numeric_values:
+            value = numeric_values[metric_name]
+        elif numeric_values:
+            value = max(numeric_values.values())
+        else:
+            value = None
+
+        if value is None:
+            automated_checks[check_name] = "not_available"
+            signoff_blockers.append(f"{check_name}:metric_not_available")
+        else:
             automated_checks[check_name] = "clear" if value == 0 else "violations"
             if value != 0:
                 signoff_blockers.append(f"{check_name}:{value}")
-        else:
-            automated_checks[check_name] = "not_available"
-            signoff_blockers.append(f"{check_name}:metric_not_available")
     automated_checks_clear = bool(automated_checks) and all(
         status == "clear" for status in automated_checks.values()
     )
@@ -509,6 +563,7 @@ def inspect_openlane_results(design_dir: str | Path, run_dir: str | Path | None 
         "metrics_json": str(metrics_json.resolve()) if metrics_json.is_file() else None,
         "metrics_csv": str(metrics_csv.resolve()) if metrics_csv.is_file() else None,
         "metrics_excerpt": metrics, "metrics_parse_error": metrics_error,
+        "check_metric_values": check_metric_values,
         "resolved_config": str((selected / "resolved.json").resolve()) if (selected / "resolved.json").is_file() else None,
         "stage_directories_seen": names, "stage_summary": stages,
         "reports": reports,

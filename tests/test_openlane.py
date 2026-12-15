@@ -45,8 +45,9 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert config["CLOCK_PORT"] == "clk"
     assert config["CLOCK_PERIOD"] == 100.0
     assert config["PNR_SDC_FILE"] == "dir::constraints.sdc"
-    assert config["SIGNOFF_SDC_FILE"] == "dir::constraints.sdc"
+    assert config["SIGNOFF_SDC_FILE"] == "dir::signoff_constraints.sdc"
     sdc = (design_dir / "constraints.sdc").read_text(encoding="utf-8")
+    signoff_sdc = (design_dir / "signoff_constraints.sdc").read_text(encoding="utf-8")
     assert "create_clock -name clk -period 100.0000" in sdc
     assert "set_input_delay 20.0000" in sdc
     assert "set_output_delay 20.0000" in sdc
@@ -55,17 +56,33 @@ def test_prepare_sky130_design_writes_config_sources_and_readme(tmp_path):
     assert "set_max_transition 1.5000 [current_design]" in sdc
     assert report["timing_assumptions"]["io_delay_ns"] == 20.0
     assert report["timing_assumptions"]["output_load_pf"] == 0.0334
-    assert config["CTS_SINK_CLUSTERING_SIZE"] == 6
-    assert config["CTS_SINK_CLUSTERING_MAX_DIAMETER"] == 25
+    assert config["CTS_SINK_CLUSTERING_SIZE"] == 1
+    assert config["CTS_SINK_CLUSTERING_MAX_DIAMETER"] == 5
+    assert config["CTS_MAX_CAP"] == 0.004
+    assert "DRT_MIN_LAYER" not in config
+    assert "set_max_fanout 4.0000 [current_design]" in sdc
+    assert "set_max_fanout 6.0000 [current_design]" in signoff_sdc
+    assert (design_dir / "signoff_constraints.sdc").is_file()
+    assert report["timing_assumptions"]["max_fanout"] == 6
+    assert report["timing_assumptions"]["pnr_sdc_max_fanout_target"] == 4
+    assert report["timing_assumptions"]["signoff_sdc_max_fanout"] == 6
+    assert report["physical_optimization"]["max_fanout_constraint"] == 6
+    assert report["physical_optimization"]["pnr_sdc_max_fanout_target"] == 4
+    assert report["physical_optimization"]["signoff_sdc_max_fanout"] == 6
+    assert report["physical_optimization"]["cts_sink_clustering_size"] == 1
+    assert report["physical_optimization"]["cts_max_cap_pf"] == 0.004
+    assert "DRT_ANTENNA_REPAIR_ITERS" not in config
+    assert "DRT_ANTENNA_MARGIN" not in config
     assert config["GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH"] == 250
     assert config["RUN_POST_GRT_DESIGN_REPAIR"] is True
     assert config["GRT_DESIGN_REPAIR_MAX_SLEW_PCT"] == 30
     assert config["GRT_DESIGN_REPAIR_MAX_CAP_PCT"] == 30
     assert config["pdk::sky130A"]["MAX_TRANSITION_CONSTRAINT"] == 1.5
-    assert config["RUN_HEURISTIC_DIODE_INSERTION"] is True
-    assert config["HEURISTIC_ANTENNA_THRESHOLD"] == 90
-    assert config["GRT_ANTENNA_ITERS"] == 10
-    assert config["GRT_ANTENNA_MARGIN"] == 15
+    assert config["RUN_HEURISTIC_DIODE_INSERTION"] is False
+    assert "HEURISTIC_ANTENNA_THRESHOLD" not in config
+    assert config["GRT_ANTENNA_ITERS"] == 20
+    assert config["GRT_ANTENNA_MARGIN"] == 30
+    assert report["physical_optimization"]["grt_antenna_margin_percent"] == 30
     assert config["RT_CLOCK_MIN_LAYER"] == "met2"
     assert config["VERILOG_FILES"] == [
         "dir::src/n2s_core.sv",
@@ -321,6 +338,110 @@ def test_inspect_openlane_results_inventories_final_views_and_reports(tmp_path):
     assert report["signoff_verified"] is False
     assert report["ready_for_physical_review"] is True
 
+
+
+def test_inspect_openlane_results_aggregates_corner_qualified_metrics(tmp_path):
+    design_dir = tmp_path / "design"
+    run_dir = design_dir / "runs" / "RUN_CORNERS"
+    final_dir = run_dir / "final"
+    final_dir.mkdir(parents=True)
+    (final_dir / "n2s_sky130_top.gds").write_bytes(b"GDS")
+    corner_metrics = {}
+    for corner in (
+        "nom_tt_025C_1v80",
+        "nom_ss_100C_1v60",
+        "nom_ff_n40C_1v95",
+    ):
+        corner_metrics[f"route__drc_errors__corner:{corner}"] = 0
+        corner_metrics[f"magic__drc_error__count__corner:{corner}"] = 0
+        corner_metrics[f"klayout__drc_error__count__corner:{corner}"] = 0
+        corner_metrics[f"design__lvs_error__count__corner:{corner}"] = 0
+        corner_metrics[f"antenna__violating__nets__corner:{corner}"] = 0
+        corner_metrics[f"timing__setup_vio__count__corner:{corner}"] = 0
+        corner_metrics[f"timing__hold_vio__count__corner:{corner}"] = 0
+        corner_metrics[f"design__max_fanout_violation__count__corner:{corner}"] = 0
+        corner_metrics[f"design__max_slew_violation__count__corner:{corner}"] = 0
+        corner_metrics[f"design__max_cap_violation__count__corner:{corner}"] = 0
+        corner_metrics[f"design__power_grid_violation__count__corner:{corner}"] = 0
+
+    # A violation in only one corner must remain a blocker.
+    corner_metrics[
+        "design__max_fanout_violation__count__corner:nom_ss_100C_1v60"
+    ] = 412
+    (final_dir / "metrics.json").write_text(
+        json.dumps(corner_metrics), encoding="utf-8"
+    )
+
+    report = inspect_openlane_results(design_dir)
+
+    assert report["automated_checks"]["routing_drc"] == "clear"
+    assert report["automated_checks"]["max_fanout"] == "violations"
+    assert report["automated_checks"]["max_slew"] == "clear"
+    assert report["automated_checks"]["max_capacitance"] == "clear"
+    assert report["automated_checks_clear"] is False
+    assert "max_fanout:412" in report["signoff_blockers"]
+    assert report["check_metric_values"]["max_fanout"][
+        "design__max_fanout_violation__count__corner:nom_ss_100C_1v60"
+    ] == 412
+
+
+def test_inspect_openlane_results_uses_worst_corner_without_unqualified_aggregate(tmp_path):
+    design_dir = tmp_path / "design"
+    run_dir = design_dir / "runs" / "RUN_WORST_CORNER"
+    final_dir = run_dir / "final"
+    final_dir.mkdir(parents=True)
+    (final_dir / "n2s_sky130_top.gds").write_bytes(b"GDS")
+    metrics = {}
+    for metric_name in (
+        "route__drc_errors",
+        "magic__drc_error__count",
+        "klayout__drc_error__count",
+        "design__lvs_error__count",
+        "antenna__violating__nets",
+        "timing__setup_vio__count",
+        "timing__hold_vio__count",
+        "design__max_fanout_violation__count",
+        "design__max_slew_violation__count",
+        "design__max_cap_violation__count",
+        "design__power_grid_violation__count",
+    ):
+        metrics[f"{metric_name}__corner:fast"] = 0
+        metrics[f"{metric_name}__corner:slow"] = 0
+    metrics["design__max_fanout_violation__count__corner:slow"] = 17
+    (final_dir / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+
+    report = inspect_openlane_results(design_dir)
+
+    assert report["automated_checks"]["max_fanout"] == "violations"
+    assert "max_fanout:17" in report["signoff_blockers"]
+
+
+def test_inspect_openlane_results_keeps_unqualified_metric_preferred(tmp_path):
+    design_dir = tmp_path / "design"
+    run_dir = design_dir / "runs" / "RUN_AGGREGATE"
+    final_dir = run_dir / "final"
+    final_dir.mkdir(parents=True)
+    (final_dir / "n2s_sky130_top.gds").write_bytes(b"GDS")
+    metrics = {
+        "route__drc_errors": 0,
+        "magic__drc_error__count": 0,
+        "klayout__drc_error__count": 0,
+        "design__lvs_error__count": 0,
+        "antenna__violating__nets": 0,
+        "timing__setup_vio__count": 0,
+        "timing__hold_vio__count": 0,
+        "design__max_fanout_violation__count": 0,
+        "design__max_slew_violation__count": 0,
+        "design__max_cap_violation__count": 0,
+        "design__power_grid_violation__count": 0,
+        "design__max_fanout_violation__count__corner:slow": 17,
+    }
+    (final_dir / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
+
+    report = inspect_openlane_results(design_dir)
+
+    assert report["automated_checks"]["max_fanout"] == "clear"
+    assert report["automated_checks_clear"] is True
 
 def test_inspect_openlane_results_reports_when_design_directory_is_missing(tmp_path):
     report = inspect_openlane_results(tmp_path / "missing-design")

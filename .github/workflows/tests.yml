@@ -1,5 +1,9 @@
 name: tests
 
+concurrency:
+  group: n2s-tests-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -14,6 +18,8 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
+      - name: Install pinned Caravel wrapper geometry
+        run: python examples/caravel/scripts/setup_caravel.py
       - name: Install dependencies
         run: python -m pip install -e ".[dev,pytorch,onnx]"
       - name: Install HDL tools
@@ -28,6 +34,80 @@ jobs:
           python -c "import numpy as np; np.save('artifacts/calibration.npy', np.random.default_rng(7).normal(size=(512,8)).astype(np.float32))"
           n2s verilog-ir artifacts/demo/model.json artifacts/calibration.npy --module n2s_demo --output artifacts/verilog
           n2s synthesize-verilog artifacts/verilog/model.sv --module n2s_demo --output artifacts/synthesis
+      - name: Generate and simulate compact digital ASIC fixture
+        run: |
+          mkdir -p artifacts/digital_demo
+          python - <<'PY'
+          import numpy as np
+          from n2s.export import export_json
+          from n2s.ir import ModelGraph, Node, Parameter, TensorSpec, validate_graph
+
+          rng = np.random.default_rng(7)
+          parameters = {
+              "layer_0.weight": Parameter.from_array(
+                  "layer_0.weight", rng.normal(0, 0.25, (4, 4)).astype(np.float32), "weight"
+              ),
+              "layer_0.bias": Parameter.from_array(
+                  "layer_0.bias", rng.normal(0, 0.08, (4,)).astype(np.float32), "bias"
+              ),
+              "layer_2.weight": Parameter.from_array(
+                  "layer_2.weight", rng.normal(0, 0.25, (2, 4)).astype(np.float32), "weight"
+              ),
+              "layer_2.bias": Parameter.from_array(
+                  "layer_2.bias", rng.normal(0, 0.08, (2,)).astype(np.float32), "bias"
+              ),
+          }
+          graph = ModelGraph(
+              name="n2s_demo_compact_ir",
+              framework="numpy",
+              inputs=[TensorSpec("input_0", [None, 4])],
+              outputs=[TensorSpec("tensor_2", [None, 2])],
+              nodes=[
+                  Node(
+                      "layer_0_linear", "Linear", ["input_0"], ["tensor_0"],
+                      attributes={"has_bias": True},
+                      parameters=["layer_0.weight", "layer_0.bias"],
+                  ),
+                  Node("layer_1_relu", "ReLU", ["tensor_0"], ["tensor_1"]),
+                  Node(
+                      "layer_2_linear", "Linear", ["tensor_1"], ["tensor_2"],
+                      attributes={"has_bias": True},
+                      parameters=["layer_2.weight", "layer_2.bias"],
+                  ),
+              ],
+              parameters=parameters,
+              metadata={"purpose": "small deterministic physical-design fixture"},
+          )
+          validate_graph(graph)
+          export_json(graph, "artifacts/digital_demo/model.json")
+          np.save(
+              "artifacts/digital_demo/calibration.npy",
+              rng.normal(size=(512, 4)).astype(np.float32),
+          )
+          PY
+          n2s verilog-ir artifacts/digital_demo/model.json artifacts/digital_demo/calibration.npy --module n2s_core --output artifacts/digital_demo/verilog
+          iverilog -g2012 -s tb_n2s_sky130_top \
+            -o artifacts/digital_demo/n2s_fixture.vvp \
+            artifacts/digital_demo/verilog/sky130_openlane/src/n2s_core.sv \
+            artifacts/digital_demo/verilog/sky130_openlane/src/n2s_sky130_top.sv \
+            examples/digital_demo/tb_n2s_sky130_top.sv
+          vvp artifacts/digital_demo/n2s_fixture.vvp | tee artifacts/digital_demo/rtl_simulation.log
+      - name: Simulate Caravel Wishbone digital ASIC integration
+        run: |
+          mkdir -p artifacts/caravel
+          python examples/caravel/scripts/generate_bist_vectors.py \
+            --model artifacts/digital_demo/model.json \
+            --calibration artifacts/digital_demo/calibration.npy \
+            --output artifacts/caravel/n2s_bist_vectors.vh \
+            --report artifacts/caravel/n2s_bist_vectors.json
+          iverilog -g2012 -I examples/caravel/verilog/rtl -I artifacts/caravel -s tb_n2s_caravel_wishbone \
+            -o artifacts/caravel/n2s_caravel_wishbone.vvp \
+            artifacts/digital_demo/verilog/sky130_openlane/src/n2s_core.sv \
+            artifacts/digital_demo/verilog/sky130_openlane/src/n2s_sky130_top.sv \
+            examples/caravel/verilog/rtl/n2s_caravel_user_project.sv \
+            examples/caravel/verilog/rtl/user_project_wrapper.sv \
+            examples/caravel/tb/tb_n2s_caravel_wishbone.sv
+          vvp artifacts/caravel/n2s_caravel_wishbone.vvp | tee artifacts/caravel/wishbone_simulation.log
       - uses: actions/upload-artifact@v4
         with:
           name: n2s-demo-hardware-${{ github.sha }}
