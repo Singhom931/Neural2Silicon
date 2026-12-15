@@ -213,10 +213,10 @@ available independently of the neural-network crossbar generator:
 
     n2s sky130-ota-spice --pdk-root ~/.volare --corner tt --simulate --output output/sky130-ota
 
-This creates a five-MOS differential-pair OTA using the SKY130 1.8 V NMOS and
-PMOS subcircuits, with operating-point, AC and transient analyses. The tail
-MOSFET is real PDK circuitry, but its gate bias is currently supplied by an
-ideal voltage reference. This is an experimental single-stage OTA, not yet a
+This creates a six-MOS differential-pair OTA using the SKY130 1.8 V NMOS and
+PMOS subcircuits, plus a PDK P+ poly resistor and diode-connected NMOS current
+mirror for tail bias. The current mirror is a simple 1:1 reference, not a
+precision bias generator. This is an experimental single-stage OTA, not yet a
 closed-loop transimpedance amplifier. Gain, bandwidth, phase margin, noise,
 mismatch and operating-point suitability must be measured with the installed
 PDK before this topology or its default sizing can be treated as a usable
