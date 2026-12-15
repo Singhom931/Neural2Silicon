@@ -652,6 +652,7 @@ def write_kicad_pcb(
     report["board_file_bytes"] = destination.stat().st_size
     library_dir = destination.parent / "N2S.pretty"
     library_dir.mkdir(parents=True, exist_ok=True)
+    via_by_pad = {via["pad_id"]: via for via in bus_report["vias"]}
     library_footprint = """(footprint "Endpoint_TH"
   (version 20240108)
   (generator "n2s")
