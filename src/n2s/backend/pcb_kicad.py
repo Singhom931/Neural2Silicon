@@ -365,12 +365,14 @@ def write_kicad_pcb(
     (library_dir / "Endpoint_TH.kicad_mod").write_text(
         library_footprint, encoding="utf-8"
     )
-    footprint_table = """(fp_lib_table
-  (lib (name "N2S") (type "KiCad")
-    (uri "\\${KIPRJMOD}/N2S.pretty")
-    (options "") (descr "Neural2Silicon generated endpoint footprints"))
-)
-"""
+    library_uri = "$" + "{KIPRJMOD}/N2S.pretty"
+    footprint_table = "\\n".join((
+        "(fp_lib_table",
+        '  (lib (name "N2S") (type "KiCad")',
+        f'    (uri "{library_uri}")',
+        '    (options "") (descr "Neural2Silicon generated endpoint footprints"))',
+        ")",
+    ))
     (destination.parent / "fp-lib-table").write_text(
         footprint_table, encoding="utf-8"
     )
