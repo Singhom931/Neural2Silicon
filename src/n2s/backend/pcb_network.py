@@ -238,12 +238,13 @@ def generate_bus_aware_spice_deck(
         for route in route_report["routes"]
         for pad in route["terminals"]
     }
-    modeled_pads = {
+    modeled_pad_list = [
         element["node_a"].removeprefix("PAD:")
         for element in bus_network["elements"]
         if element["kind"] == "via_barrel_segment" and element["node_a"].startswith("PAD:")
-    }
-    if expected_pads != modeled_pads:
+    ]
+    modeled_pads = set(modeled_pad_list)
+    if len(modeled_pad_list) != len(modeled_pads) or expected_pads != modeled_pads:
         raise ValueError("Bus via network does not connect every matrix endpoint pad exactly once.")
 
     def node(name: str) -> str:
