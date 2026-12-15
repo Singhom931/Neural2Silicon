@@ -312,4 +312,4 @@ def generate_bus_aware_spice_deck(
         "stackup_assumption": bus_network["stackup_assumption"],
         "simulation_performed": False,
     }
-    return "\\n".join(lines), report
+    return "\n".join(lines), report
