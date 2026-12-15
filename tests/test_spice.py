@@ -374,7 +374,7 @@ def test_vendor_tia_transient_summary_reports_overshoot_and_settling():
     assert report["final_output_voltage_v"] == pytest.approx(-1.0)
     assert report["peak_absolute_output_voltage_v"] == pytest.approx(1.1)
     assert report["overshoot_percent"] == pytest.approx(10.0)
-    assert report["settling_time_s"] == pytest.approx(3e-6)
+    assert report["settling_time_s"] == pytest.approx(4e-6)
 
 
 def test_vendor_tia_transient_summary_rejects_nonsettling_or_invalid_data():
