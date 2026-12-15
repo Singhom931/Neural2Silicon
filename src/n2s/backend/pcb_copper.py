@@ -824,7 +824,7 @@ def write_pcb_copper_prototype(
         combined_deck, encoding="utf-8"
     )
     (destination / "bus_frontend_report.json").write_text(
-        json.dumps(combined_frontend_report, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(combined_frontend_report, indent=2) + "\n", encoding="utf-8"
     )
     topology = build_copper_electrical_topology(design)
     (destination / "electrical_topology.json").write_text(
