@@ -128,8 +128,14 @@ def compile_linear_layers_to_pcb(
             "physical_trace_count": design["physical_trace_count"],
             "max_abs_weight_error": design["max_abs_weight_error"],
             "rmse_weight_error": design["rmse_weight_error"],
-            "bus_validation_passed": all(bool(v) for k, v in buses["validation"].items() if k.startswith("all_") or k.startswith("different_") or k.startswith("through_")),
+            "bus_validation_passed": all(bool(value) for key, value in buses["validation"].items() if key.startswith(("all_", "different_", "through_"))),
             "kicad_board_validation": board_report["validation"],
+            "kicad_geometry_validation_passed": bool(
+                board_report["validation"]["all_route_and_bus_geometry_checks_passed"]
+                and board_report["validation"]["inter_route_resistor_track_clearance_passed"]
+                and board_report["validation"]["resistor_track_to_foreign_endpoint_pad_clearance_passed"]
+                and board_report["validation"]["all_endpoint_pads_have_matching_plated_through_hole_geometry"]
+            ),
             "limitations": [
                 "The appended bias channel requires a physical constant-one voltage input.",
                 "The board is one affine matrix stage, not a complete connected multilayer neural network.",
@@ -150,7 +156,8 @@ def compile_linear_layers_to_pcb(
         "compiler_backend": "differential_copper_matrix_per_linear_layer",
         "linear_layer_count": len(layers),
         "unmapped_operator_count": len(unmapped_ops),
-        "complete_hardware_model": len(unmapped_ops) == 0,
+        "all_graph_operators_mapped": len(unmapped_ops) == 0,
+        "complete_hardware_model": False,
         "bias_encoding": "constant-one input column",
         "layers": layers,
         "unmapped_operators": unmapped_ops,
