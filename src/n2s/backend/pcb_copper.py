@@ -377,6 +377,119 @@ def calculate_electrical_budget(
     }
 
 
+
+def sweep_analog_operating_points(
+    design: dict[str, Any],
+    *,
+    input_peak: float = 1.0,
+    input_voltage_scales_v: tuple[float, ...] = (1e-3, 1e-4),
+    feedback_resistances_ohm: tuple[float, ...] = (10.0, 100.0),
+    feedback_capacitance_f: float = 1e-12,
+    temperature_k: float = 300.0,
+) -> dict[str, Any]:
+    """Compare input scaling and TIA feedback resistance for a copper matrix.
+
+    This is a worst-case, ideal-virtual-ground DC envelope plus feedback
+    resistor Johnson noise and a passive Rf-Cf corner. The RC corner is not
+    an op-amp closed-loop bandwidth or stability prediction.
+    """
+    rows, columns = map(int, design["matrix_shape"])
+    if rows <= 0 or columns <= 0:
+        raise ValueError("design matrix dimensions must be positive.")
+    if not math.isfinite(float(input_peak)) or input_peak <= 0:
+        raise ValueError("input_peak must be finite and positive.")
+    if not math.isfinite(float(temperature_k)) or temperature_k <= 0:
+        raise ValueError("temperature_k must be finite and positive.")
+    if not math.isfinite(float(feedback_capacitance_f)) or feedback_capacitance_f < 0:
+        raise ValueError("feedback_capacitance_f must be finite and non-negative.")
+    if not input_voltage_scales_v or not feedback_resistances_ohm:
+        raise ValueError("At least one input scale and feedback resistance are required.")
+    for value in input_voltage_scales_v:
+        if not math.isfinite(float(value)) or value <= 0:
+            raise ValueError("input voltage scales must be finite and positive.")
+    for value in feedback_resistances_ohm:
+        if not math.isfinite(float(value)) or value <= 0:
+            raise ValueError("feedback resistances must be finite and positive.")
+
+    conductance_positive = np.zeros((rows, columns), dtype=np.float64)
+    conductance_negative = np.zeros((rows, columns), dtype=np.float64)
+    seen: set[tuple[int, int]] = set()
+    for cell in design["cells"]:
+        i, j = int(cell["output_index"]), int(cell["input_index"])
+        if not (0 <= i < rows and 0 <= j < columns) or (i, j) in seen:
+            raise ValueError("design contains an invalid or duplicate matrix cell.")
+        seen.add((i, j))
+        rp = float(cell["positive"]["actual_resistance_ohm"])
+        rn = float(cell["negative"]["actual_resistance_ohm"])
+        if not math.isfinite(rp) or not math.isfinite(rn) or rp <= 0 or rn <= 0:
+            raise ValueError("matrix cell resistances must be finite and positive.")
+        conductance_positive[i, j] = 1.0 / rp
+        conductance_negative[i, j] = 1.0 / rn
+    if len(seen) != rows * columns:
+        raise ValueError("design does not contain every matrix cell.")
+
+    max_column_conductance = float(np.max(np.sum(
+        conductance_positive + conductance_negative, axis=0
+    )))
+    max_branch_conductance = float(max(
+        np.max(np.sum(conductance_positive, axis=1)),
+        np.max(np.sum(conductance_negative, axis=1)),
+    ))
+    max_trace_conductance = float(max(
+        np.max(conductance_positive), np.max(conductance_negative)
+    ))
+    max_differential_row_conductance = float(np.max(np.sum(
+        np.abs(conductance_positive - conductance_negative), axis=1
+    )))
+    total_conductance = float(np.sum(conductance_positive + conductance_negative))
+    boltzmann = 1.380649e-23
+    operating_points = []
+    for input_scale in input_voltage_scales_v:
+        source_voltage_peak = float(input_scale) * float(input_peak)
+        source_current = source_voltage_peak * max_column_conductance
+        branch_current = source_voltage_peak * max_branch_conductance
+        trace_current = source_voltage_peak * max_trace_conductance
+        differential_current = source_voltage_peak * max_differential_row_conductance
+        copper_power = source_voltage_peak ** 2 * total_conductance
+        for feedback_resistance in feedback_resistances_ohm:
+            rf = float(feedback_resistance)
+            operating_points.append({
+                "input_voltage_scale_v_per_unit": float(input_scale),
+                "input_peak_normalized": float(input_peak),
+                "feedback_resistance_ohm": rf,
+                "max_input_driver_current_a": source_current,
+                "max_tia_branch_current_a": branch_current,
+                "max_individual_copper_trace_current_a": trace_current,
+                "max_differential_row_current_a": differential_current,
+                "max_differential_output_voltage_bound_v": rf * differential_current,
+                "total_copper_dissipation_w": copper_power,
+                "feedback_resistor_thermal_noise_v_per_sqrt_hz": math.sqrt(
+                    4.0 * boltzmann * float(temperature_k) * rf
+                ),
+                "feedback_rf_cf_corner_hz": (
+                    1.0 / (2.0 * math.pi * rf * feedback_capacitance_f)
+                    if feedback_capacitance_f > 0 else None
+                ),
+            })
+
+    return {
+        "schema": "n2s.pcb-copper-analog-operating-envelope/v1",
+        "method": "worst_case_independent_input_bounds_with_ideal_virtual_ground_summing_nodes",
+        "temperature_k": float(temperature_k),
+        "feedback_capacitance_f": float(feedback_capacitance_f),
+        "matrix_shape": [rows, columns],
+        "assumptions": [
+            "Each normalized input may independently reach either polarity at input_peak.",
+            "Input drivers are ideal voltage sources; no source, bus, via or contact resistance is included.",
+            "TIA summing nodes are ideal virtual grounds; amplifier input and output limits are not modeled.",
+            "The feedback resistor noise is Johnson noise only; amplifier and resistor excess noise are omitted.",
+            "The Rf-Cf corner is a passive feedback-network reference, not closed-loop bandwidth or phase margin.",
+            "No transient, slew, saturation, thermal-gradient or electromagnetic-parasitic simulation is performed.",
+        ],
+        "operating_points": operating_points,
+    }
+
+
 def generate_matrix_spice_deck(
     design: dict[str, Any],
     input_vector: np.ndarray,
