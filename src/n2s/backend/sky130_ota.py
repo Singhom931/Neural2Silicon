@@ -1,7 +1,7 @@
 """Experimental SKY130 five-transistor OTA characterization deck.
 
-The amplifier core uses five foundry 1.8 V MOS subcircuits. The tail-gate bias
-reference is ideal in this first stage; this is not yet a closed-loop TIA or
+The amplifier core uses six foundry 1.8 V MOS/resistor devices. The bias reference
+is a simple resistor-fed NMOS mirror; this is not yet a closed-loop TIA or
 a signoff-ready analog cell.
 """
 from __future__ import annotations
@@ -9,7 +9,11 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from n2s.backend.sky130_analog import _resolve_sky130_spice_library, _SUPPORTED_CORNERS
+from n2s.backend.sky130_analog import (
+    _SUPPORTED_CORNERS,
+    _resolve_sky130_spice_library,
+    sky130_res_high_po_geometry,
+)
 from n2s.backend.spice import _number
 
 
@@ -19,7 +23,7 @@ def generate_sky130_five_transistor_ota(
     corner: str = "tt",
     vdd: float = 1.8,
     input_common_mode: float = 0.9,
-    tail_bias_voltage: float = 0.7,
+    bias_resistance_ohm: float = 100_000.0,
     input_differential: float = 1e-3,
     transistor_length_um: float = 0.5,
     input_width_um: float = 2.0,
@@ -27,17 +31,17 @@ def generate_sky130_five_transistor_ota(
     tail_width_um: float = 1.0,
     load_capacitance_f: float = 2e-12,
 ) -> tuple[str, dict[str, object]]:
-    """Render a five-transistor OTA bench using SKY130 primitive MOS models.
+    """Render a five-transistor OTA bench using SKY130 primitive MOS subcircuits.
 
     The circuit is a classic NMOS differential pair, PMOS current-mirror load,
-    and NMOS tail-current sink. The tail MOSFET is transistor-level, but its
-    gate bias is supplied by an ideal voltage reference. The bench performs
+    and NMOS tail-current sink. A PDK P+ poly resistor and diode-connected
+    NMOS establish a mirrored tail current without an ideal bias source. The bench performs
     operating-point, AC and transient analyses when run by ngspice.
     """
     values = {
         "vdd": vdd,
         "input_common_mode": input_common_mode,
-        "tail_bias_voltage": tail_bias_voltage,
+        "bias_resistance_ohm": bias_resistance_ohm,
         "input_differential": input_differential,
         "transistor_length_um": transistor_length_um,
         "input_width_um": input_width_um,
@@ -56,8 +60,8 @@ def generate_sky130_five_transistor_ota(
         raise ValueError("input_common_mode must be between ground and vdd.")
     if not 0 < input_differential < 0.1:
         raise ValueError("input_differential must be in (0, 0.1) V.")
-    if not 0 < tail_bias_voltage < vdd:
-        raise ValueError("tail_bias_voltage must be between ground and vdd.")
+    if bias_resistance_ohm <= 0:
+        raise ValueError("bias_resistance_ohm must be positive.")
     if min(transistor_length_um, input_width_um, load_width_um, tail_width_um) <= 0:
         raise ValueError("All transistor dimensions must be positive.")
     if load_capacitance_f < 0:
@@ -68,6 +72,7 @@ def generate_sky130_five_transistor_ota(
         raise ValueError("Negative input falls below ground.")
 
     _pdk_dir, library_path = _resolve_sky130_spice_library(pdk_root)
+    bias_geometry = sky130_res_high_po_geometry(bias_resistance_ohm)
     length = _number(transistor_length_um) + "u"
     win = _number(input_width_um) + "u"
     wload = _number(load_width_um) + "u"
@@ -78,14 +83,19 @@ def generate_sky130_five_transistor_ota(
     lines = [
         "* Neural2Silicon experimental SKY130 five-transistor OTA.",
         "* Signal path: foundry NMOS differential-pair and PMOS current-mirror subcircuits.",
-        "* Limitation: ideal tail-gate bias reference; not a complete TIA or bias generator.",
+        "* Bias: PDK P+ poly resistor + diode-connected NMOS current mirror.",
+        "* Limitation: single-stage OTA; closed-loop TIA is not yet integrated.",
         f'.lib "{library_path}" {corner}',
         ".option numdgt=12",
         ".temp 27",
         f"VDD vdd 0 DC {_number(vdd)}",
         f"VINP inp 0 DC {_number(vinp)} AC 0.5 SIN({_number(vinp)} 0.5m 100k)",
         f"VINM inm 0 DC {_number(vinm)} AC 0 SIN({_number(vinm)} 0.5m 100k 0 0 180)",
-        f"VBIAS vbias 0 DC {_number(tail_bias_voltage)}",
+
+        "",
+        "* PDK resistor and diode-connected NMOS establish the tail-current reference.",
+        f"X_BIAS_RES vdd vbias 0 sky130_fd_pr__res_high_po w={_number(bias_geometry['width_um'])}u l={_number(bias_geometry['length_um'])}u",
+        f"X_NBIAS vbias vbias 0 0 sky130_fd_pr__nfet_01v8 l={length} w={wtail}",
         "",
         "* PMOS 1: diode-connected reference branch; PMOS 2: mirror output.",
         f"X_PLOAD_REF nref nref vdd vdd sky130_fd_pr__pfet_01v8 l={length} w={wload}",
@@ -94,7 +104,7 @@ def generate_sky130_five_transistor_ota(
         f"X_NINP nref inp tail 0 sky130_fd_pr__nfet_01v8 l={length} w={win}",
         f"X_NINM out inm tail 0 sky130_fd_pr__nfet_01v8 l={length} w={win}",
         f"X_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8 l={length} w={wtail}",
-        "* Tail transistor gate is driven by an ideal DC bias reference.",
+        "* Tail transistor mirrors the diode-connected bias device.",
         f"C_LOAD out 0 {_number(load_capacitance_f)}",
         "",
         ".control",
@@ -122,11 +132,13 @@ def generate_sky130_five_transistor_ota(
             "sky130_fd_pr__nfet_01v8",
             "sky130_fd_pr__pfet_01v8",
         ],
-        "transistor_count": 5,
-        "topology": "NMOS differential pair with PMOS current-mirror active load",
+        "transistor_count": 6,
+        "topology": "NMOS differential pair, PMOS active load, and diode-connected NMOS tail-current mirror",
         "biasing": {
-            "tail_bias_voltage_v": float(tail_bias_voltage),
-            "implementation": "ideal_voltage_reference_to_tail_mosfet_gate",
+            "implementation": "pdk_pplus_poly_resistor_and_diode_connected_nmos_current_mirror",
+            "bias_resistance_ohm": float(bias_resistance_ohm),
+            "bias_resistor_geometry": bias_geometry,
+            "tail_to_reference_mosfet_ratio": 1.0,
         },
         "supply_v": float(vdd),
         "input_common_mode_v": float(input_common_mode),
@@ -135,7 +147,7 @@ def generate_sky130_five_transistor_ota(
         "analyses": ["operating_point", "ac", "transient"],
         "simulation_performed": False,
         "limitations": [
-            "tail MOSFET is transistor-level but its gate bias is an ideal voltage reference; no bias generator",
+            "bias current uses a resistor-fed diode-connected NMOS mirror; mismatch, startup and PVT behavior still require characterization",
             "single-stage OTA; closed-loop TIA integration and compensation remain outstanding",
             "no measured gain, bandwidth, phase margin, noise, mismatch or silicon validation",
             "device sizing is an initial characterization point, not a qualified design",
