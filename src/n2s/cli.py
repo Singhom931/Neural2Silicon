@@ -388,6 +388,59 @@ def _sky130_analog_spice(
     return 0 if validation["passed"] else 1
 
 
+\n
+def _sky130_ota_spice(
+    pdk_root: str,
+    output_dir: str,
+    corner: str,
+    vdd: float,
+    input_common_mode: float,
+    tail_bias_voltage: float,
+    input_differential: float,
+    transistor_length_um: float,
+    input_width_um: float,
+    load_width_um: float,
+    tail_width_um: float,
+    load_capacitance_f: float,
+    simulate: bool,
+) -> int:
+    from n2s.backend.sky130_ota import generate_sky130_five_transistor_ota
+    from n2s.backend.spice import run_ngspice
+
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    deck, report = generate_sky130_five_transistor_ota(
+        pdk_root=pdk_root,
+        corner=corner,
+        vdd=vdd,
+        input_common_mode=input_common_mode,
+        tail_bias_voltage=tail_bias_voltage,
+        input_differential=input_differential,
+        transistor_length_um=transistor_length_um,
+        input_width_um=input_width_um,
+        load_width_um=load_width_um,
+        tail_width_um=tail_width_um,
+        load_capacitance_f=load_capacitance_f,
+    )
+    deck_path = destination / "sky130_ota.cir"
+    deck_path.write_text(deck, encoding="utf-8")
+    report["deck"] = str(deck_path.resolve())
+    report_path = destination / "sky130_ota_report.json"
+    report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+
+    if simulate:
+        simulation = run_ngspice(deck_path, destination)
+        report["simulation_performed"] = bool(simulation["simulation_performed"])
+        report["simulation"] = simulation
+        report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+        print(json.dumps(simulation, indent=2))
+        return 0 if simulation["simulation_performed"] else 1
+
+    print("SKY130 OTA deck generated. Use --simulate to run ngspice with the PDK models.")
+    return 0
+
+
 
 def _calibrate_analog_device(
     model_file: str,
@@ -523,6 +576,23 @@ def main() -> None:
     sky130_analog_parser.add_argument("--max-resistor-length-um", type=float, default=300.0)
     sky130_analog_parser.add_argument("--output", default="output/sky130-analog")
     sky130_analog_parser.add_argument("--simulate", action="store_true", help="run ngspice using the PDK model")
+    sky130_ota_parser = subparsers.add_parser(
+        "sky130-ota-spice",
+        help="generate and optionally simulate an experimental transistor-level SKY130 OTA",
+    )
+    sky130_ota_parser.add_argument("--pdk-root", required=True, help="complete SKY130 PDK root")
+    sky130_ota_parser.add_argument("--corner", default="tt", choices=["tt", "ss", "ff", "sf", "fs"])
+    sky130_ota_parser.add_argument("--vdd", type=float, default=1.8)
+    sky130_ota_parser.add_argument("--input-common-mode", type=float, default=0.9)
+    sky130_ota_parser.add_argument("--tail-bias-voltage", type=float, default=0.7)
+    sky130_ota_parser.add_argument("--input-differential", type=float, default=1e-3)
+    sky130_ota_parser.add_argument("--transistor-length-um", type=float, default=0.5)
+    sky130_ota_parser.add_argument("--input-width-um", type=float, default=2.0)
+    sky130_ota_parser.add_argument("--load-width-um", type=float, default=2.0)
+    sky130_ota_parser.add_argument("--tail-width-um", type=float, default=1.0)
+    sky130_ota_parser.add_argument("--load-capacitance-f", type=float, default=2e-12)
+    sky130_ota_parser.add_argument("--output", default="output/sky130-ota")
+    sky130_ota_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
     calibration_parser = subparsers.add_parser(
         "calibrate-analog-device",
         help="measure a supplied SPICE device subcircuit's conductance range with ngspice",
@@ -572,6 +642,16 @@ def main() -> None:
     if args.command == "inspect-openlane":
         raise SystemExit(
             _inspect_openlane(args.design_dir, args.run_dir, args.output)
+        )
+    if args.command == "sky130-ota-spice":
+        raise SystemExit(
+            _sky130_ota_spice(
+                args.pdk_root, args.output, args.corner, args.vdd,
+                args.input_common_mode, args.tail_bias_voltage,
+                args.input_differential, args.transistor_length_um,
+                args.input_width_um, args.load_width_um, args.tail_width_um,
+                args.load_capacitance_f, args.simulate,
+            )
         )
     if args.command == "calibrate-analog-device":
         raise SystemExit(
