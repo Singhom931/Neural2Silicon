@@ -87,6 +87,8 @@ def test_bus_aware_spice_connects_matrix_pads_to_physical_bus_network():
     assert "RBUS_" in deck and "RVIA_" in deck
     assert "in_0" not in deck
     assert "sum_p_0" not in deck
+    assert "\n" in deck
+    assert "\\n" not in deck
 
 
 def test_bus_aware_spice_rejects_missing_endpoint_via(bus_report):
