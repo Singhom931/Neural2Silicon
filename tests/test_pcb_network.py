@@ -1,4 +1,7 @@
 import math
+import re
+import shutil
+import subprocess
 
 import numpy as np
 import pytest
@@ -202,3 +205,77 @@ def test_bus_network_partial_via_length_tracks_board_thickness(bus_report):
     thin_length = sum(e["barrel_length_mm"] for e in thin["elements"] if e["kind"] == "via_barrel_segment")
     thick_length = sum(e["barrel_length_mm"] for e in thick["elements"] if e["kind"] == "via_barrel_segment")
     assert thick_length > thin_length
+
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is required for integrated frontend simulation")
+def test_integrated_bus_driver_and_finite_gain_tia_converge_to_matrix_reference(tmp_path):
+    from n2s.backend.pcb_network import (
+        build_bus_resistance_network,
+        generate_bus_aware_finite_gain_frontend_spice_deck,
+    )
+
+    weights = np.array([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64)
+    inputs = np.array([0.5, -0.25, 0.75, 1.0], dtype=np.float64)
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    buses = build_bus_routes(routes)
+    network = build_bus_resistance_network(buses)
+    # Collapse only the bus/via parasitics to create a numerical reference
+    # fixture. The matrix resistors and finite-gain TIA remain in the circuit.
+    for element in network["elements"]:
+        element["resistance_ohm"] *= 1e-9
+
+    deck, report = generate_bus_aware_finite_gain_frontend_spice_deck(
+        design,
+        network,
+        routes,
+        inputs,
+        input_voltage_scale_v=1e-3,
+        input_driver_resistance_ohm=0.0,
+        transimpedance_ohm=10.0,
+        opamp_open_loop_gain=1e9,
+        opamp_gain_bandwidth_hz=10e6,
+        opamp_output_resistance_ohm=1e-9,
+        output_load_resistance_ohm=1e12,
+        feedback_capacitance_f=0.0,
+    )
+    assert report["input_driver_resistor_count"] == 0
+    assert "V_LINK_0 " in deck
+    assert "R_DRV_0 " not in deck
+    deck_path = tmp_path / "integrated_frontend.cir"
+    deck_path.write_text(deck, encoding="utf-8")
+    run = subprocess.run(
+        ["ngspice", "-b", deck_path.name],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    log = run.stdout + "\n" + run.stderr
+    assert run.returncode == 0, log
+    matches = re.findall(
+        r"v\(out_diff_(\d+)\)\s*=\s*([-+0-9.eE]+)",
+        log,
+        flags=re.IGNORECASE,
+    )
+    simulated = {int(row): float(value) for row, value in matches}
+    assert set(simulated) == set(range(weights.shape[0])), log
+    actual = np.array([simulated[row] for row in range(weights.shape[0])])
+    assert np.all(np.isfinite(actual))
+
+    reconstructed = np.asarray(
+        design["reconstructed_weights_after_length_quantization"],
+        dtype=np.float64,
+    )
+    expected = (
+        10.0
+        * 1e-3
+        * float(design["conductance_scale_siemens_per_weight"])
+        * (reconstructed @ inputs)
+    )
+    np.testing.assert_allclose(actual, expected, rtol=2e-3, atol=2e-7)
