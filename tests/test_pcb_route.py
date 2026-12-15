@@ -147,3 +147,36 @@ def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
     for segment in buses["segments"]:
         assert segment["start_mm"] != segment["end_mm"]
         assert segment["layer"] in {"B.Cu", "In1.Cu", "In2.Cu"}
+
+
+
+def test_layered_bus_router_rejects_overlapping_foreign_net_vias_and_drills():
+    weights = np.array(
+        [[1.0, -0.5, 0.25, 0.0],
+         [-0.25, 0.75, 0.0, -1.0],
+         [0.5, 0.125, -0.75, 0.25],
+         [0.0, -0.5, 1.0, -0.25]],
+        dtype=np.float64,
+    )
+    resistor_routes = build_resistor_routes(encode_fixed_weight_matrix(weights))
+
+    # Deliberately collapse one VIN_1 endpoint onto a VIN_0 endpoint. This
+    # creates a foreign-net via overlap and a drill overlap in an otherwise
+    # valid route report, proving the pairwise validators reject bad geometry.
+    input_pads = {}
+    for route in resistor_routes["routes"]:
+        for pad in route["terminals"]:
+            if pad["net"] in {"VIN_0", "VIN_1"}:
+                input_pads.setdefault(pad["net"], pad)
+    assert set(input_pads) == {"VIN_0", "VIN_1"}
+    input_pads["VIN_1"]["center_mm"] = list(input_pads["VIN_0"]["center_mm"])
+
+    buses = build_bus_routes(resistor_routes)
+    validation = buses["validation"]
+
+    assert not validation["different_net_vias_have_minimum_clearance"]
+    assert not validation["different_net_drills_have_minimum_clearance"]
+    assert validation["minimum_different_net_via_edge_clearance_mm"] < 0
+    assert validation["minimum_different_net_drill_edge_clearance_mm"] < 0
+    assert validation["closest_different_net_via_pair"] is not None
+    assert validation["closest_different_net_drill_pair"] is not None
