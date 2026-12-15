@@ -169,3 +169,8 @@ Use --copper-thickness-um to evaluate another uniform layer thickness.
 ## Electrical requirements before component selection
 
 The project now has a dedicated [analog electrical requirements and qualification record](analog-electrical-requirements.md). Its fields are intentionally unfilled: system input/output ranges, bandwidth, noise, rails, power, loads, stackup and fabrication constraints must come from the intended application and fabricator, not from exploratory SPICE defaults. Complete and approve that record before selecting an op-amp, driver, ADC or power components. The release gates in that record supersede any assumption that a clean CI run or KiCad DRC makes the current board fabrication-ready.
+
+
+## Reproducible first simulation
+
+A deterministic end-to-end example, including input generation, all four ngspice simulation cases, output checks and a consolidated summary, is available in [`examples/pcb_copper_prototype/`](../examples/pcb_copper_prototype/README.md). Follow its README to run the prototype locally with Python and ngspice. The example is an exploratory simulation smoke test; it does not replace the electrical requirements, vendor-device qualification, stability analysis, board-house DFM or physical measurements described above.
