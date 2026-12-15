@@ -220,6 +220,78 @@ jobs:
           print("Max input driver current (A):", geometry["electrical_reference"]["electrical_budget"]["max_abs_input_driver_current_a"])
           print("Copper trace dissipation (W):", geometry["electrical_reference"]["electrical_budget"]["total_copper_trace_dissipation_w"])
           PY
+      - name: Generate and validate AC frontend characterization artifacts
+        run: |
+          python - <<'PY'
+          import json
+          import math
+          import subprocess
+          from pathlib import Path
+          import numpy as np
+          from n2s.backend.pcb_copper import encode_fixed_weight_matrix
+          from n2s.backend.pcb_frontend import generate_nonideal_frontend_spice_deck
+
+          root = Path("artifacts/pcb-copper/generated")
+          output = root / "ac_characterization"
+          output.mkdir(parents=True, exist_ok=True)
+          weights = np.load("artifacts/pcb-copper/weights.npy")
+          inputs = np.load("artifacts/pcb-copper/input.npy")
+          design = encode_fixed_weight_matrix(weights)
+          deck, report = generate_nonideal_frontend_spice_deck(
+              design, inputs, ac_input_voltage_scale_v=1e-3
+          )
+          deck_path = output / "frontend_ac.spice"
+          deck_path.write_text(deck, encoding="utf-8")
+          run = subprocess.run(
+              ["ngspice", "-b", str(deck_path.name)],
+              cwd=output, capture_output=True, text=True,
+          )
+          log = run.stdout + "\\n" + run.stderr
+          assert run.returncode == 0, log
+
+          summaries = []
+          for filename in report["ac_characterization"]["output_files"]:
+              path = output / filename
+              assert path.is_file() and path.stat().st_size > 0, filename
+              rows = np.loadtxt(path)
+              assert rows.ndim == 2 and rows.shape[0] >= 700
+              assert rows.shape[1] >= 5 and np.all(np.isfinite(rows))
+              frequency = rows[:, 0]
+              assert np.all(np.diff(frequency) > 0)
+              assert math.isclose(frequency[0], 1.0, rel_tol=1e-6)
+              assert math.isclose(frequency[-1], 100e6, rel_tol=1e-6)
+              found_pair = False
+              for mag_col in range(1, rows.shape[1]):
+                  magnitude = rows[:, mag_col]
+                  if np.any(magnitude <= 0):
+                      continue
+                  expected_db = 20.0 * np.log10(magnitude)
+                  for db_col in range(1, rows.shape[1]):
+                      if db_col != mag_col and np.allclose(
+                          rows[:, db_col], expected_db, rtol=1e-5, atol=1e-5
+                      ):
+                          found_pair = True
+                          break
+                  if found_pair:
+                      break
+              assert found_pair, f"No matching magnitude/dB columns in {filename}"
+              summaries.append({
+                  "file": filename,
+                  "rows": int(rows.shape[0]),
+                  "frequency_start_hz": float(frequency[0]),
+                  "frequency_stop_hz": float(frequency[-1]),
+                  "column_count": int(rows.shape[1]),
+              })
+          report["validation"] = {
+              "passed": True,
+              "outputs": summaries,
+              "scope": "small-signal end-to-end response; not loop-gain or phase-margin validation",
+          }
+          (output / "ac_characterization_report.json").write_text(
+              json.dumps(report, indent=2) + "\\n", encoding="utf-8"
+          )
+          print("AC characterization artifacts validated:", summaries)
+          PY
       - name: Run PCB copper and stackup sensitivity sweep
         run: |
           python - <<'PY'
