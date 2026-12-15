@@ -30,6 +30,25 @@ The resistance model is the bulk-copper DC equation:
 
     R = rho * L / (w * t)
 
+The backend also provides `copper_via_barrel_resistance_ohm()` for a
+plated-through-hole barrel. It models the barrel as a uniform cylindrical
+copper shell with annular cross-sectional area:
+
+    A = pi * ((d/2 + p)^2 - (d/2)^2)
+    R = rho(T) * board_thickness / A
+
+Here `d` is the finished hole diameter and `p` is radial copper plating
+thickness. Board thickness, finished hole diameter and plating thickness
+must be supplied explicitly; the function does not assume that the
+provisional 1.6 mm stackup or any particular plating thickness is a
+fabrication guarantee. The model includes the same first-order copper
+temperature coefficient as the trace model. It excludes pad spreading,
+current crowding, layer-transition contact effects, plating nonuniformity,
+and frequency-dependent behavior. The barrel calculation is currently a
+standalone electrical primitive: it is **not yet included in the crossbar
+SPICE topology**, because the current ideal bus topology does not resolve
+the actual series path through every endpoint via and bus segment.
+
 The resistor route export contains 2-D centerline polylines for each differential copper path. The original geometry-only board models all continuous copper as one net. A second logical-net board assigns 12 named nets and represents each of the 32 resistor paths as a filled F.Cu copper polygon inside a two-pad net-tie footprint. KiCad's net-tie grouping permits the intentional pad-to-pad logical short; it is not a finite-resistance element and must not be interpreted as an electrically separated resistor netlist. SPICE remains the finite-resistance source of truth. The four-layer exporter uses plated-through-hole endpoint pads to connect the bus layers. The board file now records a provisional 1.6 mm FR-4 stackup with 35 µm copper on each layer and 0.20/1.06/0.20 mm dielectric layers; the 35 µm value is taken from the copper model, while the dielectric construction is a generic assumption that must be confirmed with the board house. KiCad therefore does not encode the distributed resistance of each trace; use the generated SPICE deck for the electrical model. The board is an initial CAD geometry export, not a fabrication-ready design. KiCad 9.0.8 CLI DRC is run separately on both board variants in CI. The logical-net board's net-tie footprint library and embedded copper polygons are checked explicitly. In CI run #347, KiCad 9.0.8 DRC reported zero violations and zero unconnected items on this board. A clean DRC is CAD-rule validation only, not proof of the SPICE transfer function or physical resistance. Because the continuous copper is represented as one KiCad net, KiCad's DRC alone does not enforce clearance between same-net traces; the exporter therefore separately checks inter-route resistor-track spacing, resistor-track-to-foreign-pad spacing, bus-track spacing and bus-track-to-through-hole-pad clearance. The router now checks via copper-to-via copper, drill-to-drill, via copper-to-board-edge and drill-to-board-edge clearances against configurable provisional thresholds. Annular-ring sizing, solder-mask rules, copper-pour interactions and process-specific fabrication tolerances still need board-house review. CI now exports Gerber layers and Excellon drill files, but these are experimental manufacturing outputs and are not approved for fabrication until the copper-resistance model, stackup, current limits, thermal behavior and a board-house DFM review are complete. The schematic SVG remains a weight/geometry summary.
 
 The centerline router uses horizontal runs separated by trace-width-plus-clearance pitch, joined by vertical segments. It places positive and negative branches in separate side-by-side lanes. The generated JSON records every route's coordinates, layer, width, endpoints, centerline-length error, endpoint pad IDs, logical nets and pad centers. The bus centerline plan connects each logical endpoint to its row/column trunk on a separate layer and adds endpoint through-vias. The original geometry-only board and the logical-net/net-tie board are separate outputs. The latter improves logical-net visibility and DRC checking, but net ties intentionally short their two pads in KiCad's connectivity model. Neither board alone is a finite-resistance circuit model; `electrical_topology.json` and `matrix.spice` preserve that circuit abstraction separately. A zero-violation DRC result does not validate the intended analog transfer function or prove fabrication readiness.
