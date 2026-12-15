@@ -13,6 +13,25 @@ from n2s.export import export_json
 from n2s.frontend.pytorch import from_pytorch
 
 
+def test_pcb_model_cli_generates_per_linear_layer_boards(tmp_path):
+    from n2s.cli import _pcb_model_compile
+
+    model = nn.Sequential(nn.Linear(3, 2), nn.ReLU(), nn.Linear(2, 1)).eval()
+    graph = from_pytorch(model, torch.randn(1, 3))
+    source = export_json(graph, tmp_path / "model.json")
+    output = tmp_path / "pcb-model"
+
+    assert _pcb_model_compile(str(source), str(output)) == 0
+
+    report = json.loads(
+        (output / "pcb_model_compile_report.json").read_text(encoding="utf-8")
+    )
+    assert report["linear_layer_count"] == 2
+    assert report["unmapped_operator_count"] == 1
+    assert report["complete_hardware_model"] is False
+    assert len(list(output.glob("layer_*/*.kicad_pcb"))) == 2
+
+
 def test_quantize_ir_cli_writes_model_and_report(tmp_path):
     model = nn.Sequential(nn.Linear(3, 4), nn.ReLU(), nn.Linear(4, 2)).eval()
     graph = from_pytorch(model, torch.randn(1, 3))
