@@ -22,7 +22,7 @@ def test_sky130_ota_deck_uses_foundry_mos_primitives_and_three_analyses(tmp_path
     assert f'.lib "{library.resolve()}" tt' in deck
     assert deck.count("sky130_fd_pr__nfet_01v8") == 3
     assert deck.count("sky130_fd_pr__pfet_01v8") == 2
-    assert "M_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8" in deck
+    assert "X_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8" in deck
     assert "ac dec 20 1 100Meg" in deck
     assert "tran 1n 10u" in deck
     assert report["backend"] == "sky130_5t_ota"
