@@ -1,0 +1,86 @@
+import numpy as np
+import pytest
+
+from n2s.backend.pcb_bus import build_bus_routes
+from n2s.backend.pcb_copper import encode_fixed_weight_matrix
+from n2s.backend.pcb_kicad import build_kicad_pcb, write_kicad_pcb
+from n2s.backend.pcb_route import build_resistor_routes
+
+
+WEIGHTS = np.array(
+    [[1.0, -0.5, 0.25, 0.0],
+     [-0.25, 0.75, 0.0, -1.0],
+     [0.5, 0.125, -0.75, 0.25],
+     [0.0, -0.5, 1.0, -0.25]],
+    dtype=np.float64,
+)
+
+
+def _reports():
+    routes = build_resistor_routes(encode_fixed_weight_matrix(WEIGHTS))
+    buses = build_bus_routes(routes)
+    return routes, buses
+
+
+def _assert_balanced_sexpressions(source):
+    depth = 0
+    quoted = False
+    escaped = False
+    for char in source:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif char == "\\\\":
+                escaped = True
+            elif char == '"':
+                quoted = False
+            continue
+        if char == '"':
+            quoted = True
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            assert depth >= 0
+    assert not quoted
+    assert depth == 0
+
+
+def test_kicad_export_contains_four_layer_board_and_all_copper_geometry():
+    routes, buses = _reports()
+    board, report = build_kicad_pcb(routes, buses)
+
+    assert board.startswith('(kicad_pcb (version 20240108) (generator "n2s")')
+    assert '(net 1 "COPPER_MATRIX")' in board
+    assert all(f'"{layer}" signal' in board for layer in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"))
+    assert board.count('(footprint "N2S:Endpoint_TH"') == 64
+    assert board.count('(pad "1" thru_hole circle') == 64
+    assert board.count("(segment ") == report["track_segment_count"]
+    assert report["footprint_count"] == 64
+    assert report["plated_through_hole_endpoint_count"] == 64
+    assert report["separate_via_primitive_count"] == 0
+    assert report["net_count"] == 1
+    assert report["resistor_track_segment_count"] > 0
+    assert report["bus_track_segment_count"] == 76
+    assert report["validation"]["all_route_and_bus_geometry_checks_passed"]
+    assert report["validation"]["board_outline_is_closed"]
+    _assert_balanced_sexpressions(board)
+
+
+def test_kicad_export_rejects_failed_bus_clearance():
+    routes, buses = _reports()
+    buses["validation"]["through_via_clearance_to_other_net_tracks"] = False
+    with pytest.raises(ValueError, match="Bus route geometry"):
+        build_kicad_pcb(routes, buses)
+
+
+def test_kicad_writer_emits_board_and_report(tmp_path):
+    routes, buses = _reports()
+    report = write_kicad_pcb(routes, buses, tmp_path / "crossbar.kicad_pcb")
+
+    board_path = tmp_path / "crossbar.kicad_pcb"
+    report_path = tmp_path / "kicad_board_report.json"
+    assert board_path.exists()
+    assert report_path.exists()
+    assert report["board_file"] == "crossbar.kicad_pcb"
+    assert report["board_file_bytes"] == board_path.stat().st_size
