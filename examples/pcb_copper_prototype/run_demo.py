@@ -92,6 +92,36 @@ def main() -> int:
         if not voltages or not all(math.isfinite(float(value)) for value in voltages.values()):
             raise RuntimeError(f"{name} contains missing or non-finite output voltages.")
 
+    def compare_to_ideal(name: str, report: dict) -> dict:
+        reference = [float(ideal["output_voltages"][node]) for node in ideal["output_nodes"]]
+        actual = [float(report["output_voltages"][node]) for node in report["output_nodes"]]
+        if len(reference) != len(actual):
+            raise RuntimeError(f"{name} output count differs from ideal matrix result.")
+        differences = [value - expected for value, expected in zip(actual, reference)]
+        return {
+            "reference_case": "ideal_matrix",
+            "compared_case": name,
+            "ideal_output_volts": reference,
+            "simulated_output_volts": actual,
+            "simulated_minus_ideal_volts": differences,
+            "max_absolute_difference_volts": max(abs(value) for value in differences),
+            "interpretation": (
+                "Diagnostic deviation only. Non-ideal source, bus, finite-gain "
+                "and loading effects are expected; this is not a vendor-device accuracy limit."
+            ),
+        }
+
+    comparisons = {
+        "standalone_frontend_vs_ideal": compare_to_ideal(
+            "standalone_finite_gain_frontend", frontend
+        ),
+        "distributed_bus_vs_ideal": compare_to_ideal(
+            "distributed_copper_bus", distributed
+        ),
+        "distributed_bus_and_frontend_vs_ideal": compare_to_ideal(
+            "distributed_copper_with_frontend", combined
+        ),
+    }
     summary = {
         "schema": "n2s.pcb-copper-demo-summary/v1",
         "matrix_shape": list(weights.shape),
@@ -106,6 +136,7 @@ def main() -> int:
             for name, report in cases.items()
         },
         "ideal_matrix_numerical_validation": ideal["numerical_validation"],
+        "comparisons_to_ideal_matrix": comparisons,
         "qualification": (
             "Exploratory behavioural SPICE simulation only. The finite-gain "
             "frontend is generic, not vendor-qualified; no physical board "
