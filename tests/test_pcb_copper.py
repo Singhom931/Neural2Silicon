@@ -10,6 +10,7 @@ from n2s.backend.pcb_copper import (
     build_copper_electrical_topology,
     calculate_electrical_budget,
     copper_trace_resistance_ohm,
+    copper_via_barrel_resistance_ohm,
     encode_fixed_weight_matrix,
     generate_matrix_spice_deck,
     max_serpentine_length_mm,
@@ -18,6 +19,44 @@ from n2s.backend.pcb_copper import (
     sweep_analog_operating_points,
     write_pcb_copper_prototype,
 )
+
+
+def test_copper_via_barrel_resistance_matches_annular_shell_model():
+    import math
+
+    board = 1.6
+    hole = 0.30
+    plating = 25.0
+    inner_radius_m = hole * 0.5e-3
+    outer_radius_m = inner_radius_m + plating * 1e-6
+    area_m2 = math.pi * (outer_radius_m**2 - inner_radius_m**2)
+    expected = 1.724e-8 * (board * 1e-3) / area_m2
+    assert copper_via_barrel_resistance_ohm(board, hole, plating) == pytest.approx(expected)
+
+
+def test_copper_via_barrel_resistance_tracks_temperature_coefficient():
+    cold = copper_via_barrel_resistance_ohm(1.6, 0.30, 25.0, temperature_c=20.0)
+    hot = copper_via_barrel_resistance_ohm(1.6, 0.30, 25.0, temperature_c=60.0)
+    assert hot == pytest.approx(cold * (1.0 + 0.00393 * 40.0))
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        (0.0, 0.30, 25.0),
+        (1.6, 0.0, 25.0),
+        (1.6, 0.30, 0.0),
+        (float("nan"), 0.30, 25.0),
+    ],
+)
+def test_copper_via_barrel_resistance_rejects_invalid_geometry(args):
+    with pytest.raises(ValueError):
+        copper_via_barrel_resistance_ohm(*args)
+
+
+def test_copper_via_barrel_resistance_rejects_nonphysical_temperature():
+    with pytest.raises(ValueError, match="outside the supported linear copper model"):
+        copper_via_barrel_resistance_ohm(1.6, 0.30, 25.0, temperature_c=-300.0)
 
 
 def test_copper_trace_resistance_scales_with_geometry():
