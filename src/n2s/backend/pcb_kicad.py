@@ -367,7 +367,10 @@ def build_kicad_pcb(
     net_names = [item["net"] for item in bus_report["nets"]]
     if len(net_names) != len(set(net_names)) or not net_names:
         raise ValueError("Bus report must contain unique logical net names.")
-    net_codes = ({name: index + 1 for index, name in enumerate(net_names)}\n                 if electrical_net_ties else {name: 1 for name in net_names})
+    net_codes = (
+        {name: index + 1 for index, name in enumerate(net_names)}
+        if electrical_net_ties else {name: 1 for name in net_names}
+    )
     footprints = []
     if electrical_net_ties:
         for index, route in enumerate(route_report["routes"], start=1):
@@ -515,6 +518,7 @@ def build_kicad_pcb(
             [f'(net {code} "{name}")' for name, code in net_codes.items()]
             if electrical_net_ties else [f'(net 1 "{_NET_NAME}")']
         ),
+        *footprints,
         *edge_lines,
         *tracks,
         ')',
