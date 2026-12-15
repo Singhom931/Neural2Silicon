@@ -15,6 +15,7 @@ from n2s.backend.pcb_copper import (
     max_serpentine_length_mm,
     required_copper_length_mm,
     solve_copper_trace_geometry,
+    sweep_analog_operating_points,
     write_pcb_copper_prototype,
 )
 
@@ -311,3 +312,60 @@ def test_vendor_opamp_tia_characterization_runs_ac_and_transient(tmp_path):
     assert result["all_output_voltages_parsed"]
     assert (tmp_path / "run" / "tia_ac_response.csv").is_file()
     assert (tmp_path / "run" / "tia_transient_response.csv").is_file()
+
+
+
+def test_analog_operating_point_sweep_exposes_current_noise_and_output_tradeoffs():
+    design = encode_fixed_weight_matrix(np.array([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64))
+    report = sweep_analog_operating_points(
+        design,
+        input_voltage_scales_v=(1e-3, 1e-4),
+        feedback_resistances_ohm=(10.0, 100.0),
+        feedback_capacitance_f=1e-12,
+    )
+    assert report["schema"] == "n2s.pcb-copper-analog-operating-envelope/v1"
+    points = report["operating_points"]
+    baseline = next(
+        p for p in points
+        if p["input_voltage_scale_v_per_unit"] == 1e-3
+        and p["feedback_resistance_ohm"] == 10.0
+    )
+    scaled = next(
+        p for p in points
+        if p["input_voltage_scale_v_per_unit"] == 1e-4
+        and p["feedback_resistance_ohm"] == 100.0
+    )
+    assert baseline["max_input_driver_current_a"] == pytest.approx(
+        0.017331217, rel=2e-4
+    )
+    assert scaled["max_input_driver_current_a"] == pytest.approx(
+        baseline["max_input_driver_current_a"] / 10.0
+    )
+    assert scaled["max_tia_branch_current_a"] == pytest.approx(
+        baseline["max_tia_branch_current_a"] / 10.0
+    )
+    assert scaled["total_copper_dissipation_w"] == pytest.approx(
+        baseline["total_copper_dissipation_w"] / 100.0
+    )
+    assert scaled["max_differential_output_voltage_bound_v"] == pytest.approx(
+        baseline["max_differential_output_voltage_bound_v"]
+    )
+    assert scaled["feedback_resistor_thermal_noise_v_per_sqrt_hz"] == pytest.approx(
+        baseline["feedback_resistor_thermal_noise_v_per_sqrt_hz"] * np.sqrt(10.0)
+    )
+    assert scaled["feedback_rf_cf_corner_hz"] == pytest.approx(
+        baseline["feedback_rf_cf_corner_hz"] / 10.0
+    )
+
+
+def test_analog_operating_point_sweep_rejects_invalid_ranges():
+    design = encode_fixed_weight_matrix(np.zeros((4, 4), dtype=np.float64))
+    with pytest.raises(ValueError, match="voltage scales"):
+        sweep_analog_operating_points(design, input_voltage_scales_v=(0.0,))
+    with pytest.raises(ValueError, match="feedback resistances"):
+        sweep_analog_operating_points(design, feedback_resistances_ohm=(-1.0,))
