@@ -295,9 +295,15 @@ jobs:
               "outputs": summaries,
               "scope": "small-signal end-to-end response; not loop-gain or phase-margin validation",
           }
-          (output / "ac_characterization_report.json").write_text(
-              json.dumps(report, indent=2) + "\\n", encoding="utf-8"
+          report_path = output / "ac_characterization_report.json"
+          report_path.write_text(
+              json.dumps(report, indent=2) + "\n", encoding="utf-8"
           )
+          # Parse the persisted file, not just the in-memory object, to catch
+          # malformed serialization or trailing non-JSON data.
+          persisted_report = json.loads(report_path.read_text(encoding="utf-8"))
+          assert persisted_report["simulation_performed"] is True
+          assert persisted_report["validation"]["passed"] is True
           print("AC characterization artifacts validated:", summaries)
           PY
       - name: Run PCB copper and stackup sensitivity sweep
