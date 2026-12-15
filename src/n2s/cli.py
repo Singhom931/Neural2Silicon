@@ -441,7 +441,7 @@ def _sky130_ota_spice(
     return 0
 
 
-\n
+
 def _sky130_tia_spice(
     pdk_root: str,
     output_dir: str,
