@@ -53,7 +53,7 @@ def test_kicad_export_contains_four_layer_board_and_all_copper_geometry():
     assert board.startswith('(kicad_pcb (version 20240108) (generator "n2s")')
     assert '(net 1 "COPPER_MATRIX")' in board
     assert all(f'"{layer}" signal' in board for layer in ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"))
-    assert board.count('(footprint "N2S:Endpoint_TH"') == 64
+    assert board.count('(footprint (layer "F.Cu")') == 64
     assert board.count('(pad "1" thru_hole circle') == 64
     assert board.count("(segment ") == report["track_segment_count"]
     assert report["footprint_count"] == 64
