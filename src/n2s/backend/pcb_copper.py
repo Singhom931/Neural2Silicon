@@ -785,7 +785,11 @@ def write_pcb_copper_prototype(
     frontend_deck, frontend_report = generate_nonideal_frontend_spice_deck(design, vector)
     from .pcb_route import write_resistor_route_artifacts
     from .pcb_bus import build_bus_routes
-    from .pcb_network import build_bus_resistance_network, generate_bus_aware_spice_deck
+    from .pcb_network import (
+        build_bus_resistance_network,
+        generate_bus_aware_spice_deck,
+        generate_bus_aware_finite_gain_frontend_spice_deck,
+    )
     from .pcb_kicad import write_kicad_pcb
 
     routes = write_resistor_route_artifacts(design, destination)
@@ -809,6 +813,18 @@ def write_pcb_copper_prototype(
     )
     (destination / "bus_aware_simulation_report.json").write_text(
         json.dumps(bus_aware_report, indent=2) + "\n", encoding="utf-8"
+    )
+
+    combined_deck, combined_frontend_report = generate_bus_aware_finite_gain_frontend_spice_deck(
+        design, bus_network, routes, vector.tolist(),
+        input_voltage_scale_v=1e-3,
+        transimpedance_ohm=10.0,
+    )
+    (destination / "matrix_with_bus_and_frontend.spice").write_text(
+        combined_deck, encoding="utf-8"
+    )
+    (destination / "bus_frontend_report.json").write_text(
+        json.dumps(combined_frontend_report, indent=2) + "\\n", encoding="utf-8"
     )
     topology = build_copper_electrical_topology(design)
     (destination / "electrical_topology.json").write_text(
@@ -847,6 +863,13 @@ def write_pcb_copper_prototype(
         "connectivity_status": routes["connectivity_status"],
         "manufacturing_status": routes["manufacturing_status"],
         "max_abs_centerline_length_error_mm": routes["validation"]["max_abs_centerline_length_error_mm"],
+    }
+    design["bus_finite_gain_frontend_reference"] = {
+        "schema": combined_frontend_report["schema"],
+        "deck_file": "matrix_with_bus_and_frontend.spice",
+        "report_file": "bus_frontend_report.json",
+        "output_nodes": combined_frontend_report["output_nodes"],
+        "simulation_performed": False,
     }
     design["bus_aware_spice_reference"] = {
         "schema": bus_aware_report["schema"],
