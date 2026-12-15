@@ -57,6 +57,7 @@ jobs:
           topology = json.loads((root / "electrical_topology.json").read_text())
           bus_network = json.loads((root / "bus_resistance_network.json").read_text())
           bus_aware = json.loads((root / "bus_aware_simulation_report.json").read_text())
+          bus_frontend = json.loads((root / "bus_frontend_report.json").read_text())
           kicad = json.loads((root / "kicad_board_report.json").read_text())
           board_file = root / "crossbar.kicad_pcb"
           assert board_file.is_file() and board_file.stat().st_size > 1000
@@ -161,6 +162,36 @@ jobs:
           print("Distributed bus-aware ngspice validation passed:", len(bus_outputs), "outputs")
           print("Bus-aware outputs (V):", bus_outputs)
           print("Max absolute bus-vs-ideal difference (V):", bus_comparison["max_absolute_bus_difference_volts"])
+          combined_deck = root / "matrix_with_bus_and_frontend.spice"
+          assert combined_deck.is_file()
+          assert bus_frontend["schema"] == "n2s.pcb-bus-finite-gain-frontend/v1"
+          assert bus_frontend["output_nodes"] == [f"out_diff_{row}" for row in range(4)]
+          combined_run = subprocess.run(["ngspice", "-b", str(combined_deck)], capture_output=True, text=True)
+          combined_log = combined_run.stdout + "\n" + combined_run.stderr
+          assert combined_run.returncode == 0, combined_log
+          combined_matches = re.findall(r"v\(out_diff_(\d+)\)\s*=\s*([-+0-9.eE]+)", combined_log, flags=re.IGNORECASE)
+          assert len(combined_matches) == 4, combined_log
+          combined_outputs = {f"out_diff_{row}": float(value) for row, value in combined_matches}
+          assert set(combined_outputs) == {f"out_diff_{row}" for row in range(4)}
+          assert all(math.isfinite(value) for value in combined_outputs.values())
+          combined_report = {
+              "schema": "n2s.pcb-bus-finite-gain-simulation/v1",
+              "output_volts": combined_outputs,
+              "bus_only_output_volts": bus_outputs,
+              "ideal_output_volts": ideal_outputs,
+              "max_abs_difference_vs_bus_only_volts": max(
+                  abs(combined_outputs[f"out_diff_{row}"] - bus_outputs[f"out_{row}"])
+                  for row in range(4)
+              ),
+              "max_abs_difference_vs_ideal_volts": max(
+                  abs(combined_outputs[f"out_diff_{row}"] - ideal_outputs[f"out_{row}"])
+                  for row in range(4)
+              ),
+              "interpretation": "Combined distributed copper and generic finite-gain TIA result; diagnostic only, not vendor-model or stability signoff.",
+          }
+          (root / "bus_finite_gain_simulation_report.json").write_text(json.dumps(combined_report, indent=2) + "\n")
+          print("Combined bus + finite-gain TIA ngspice outputs (V):", combined_outputs)
+          print("Combined max absolute deviation vs ideal (V):", combined_report["max_abs_difference_vs_ideal_volts"])
           print("Finite-gain front-end ngspice validation passed:", len(frontend_simulation["output_voltages"]), "outputs")
           print("Resistor centerlines and endpoint pads passed:", routes["trace_count"], "traces /", routes["pad_count"], "pads")
           print("Layer-separated bus routing passed:", buses["net_count"], "nets /", buses["endpoint_via_count"], "vias /", buses["segment_count"], "segments")
