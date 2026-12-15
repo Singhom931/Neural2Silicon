@@ -52,6 +52,15 @@ jobs:
           simulation = json.loads((root / "ngspice_report.json").read_text())
           routes = json.loads((root / "resistor_routes.json").read_text())
           buses = json.loads((root / "bus_routes.json").read_text())
+          kicad = json.loads((root / "kicad_board_report.json").read_text())
+          board_file = root / "crossbar.kicad_pcb"
+          assert board_file.is_file() and board_file.stat().st_size > 1000
+          assert kicad["schema"] == "n2s.kicad-copper-board/v1"
+          assert kicad["footprint_count"] == 64
+          assert kicad["plated_through_hole_endpoint_count"] == 64
+          assert kicad["track_segment_count"] == 2970
+          assert kicad["net_count"] == 1
+          assert kicad["validation"]["all_route_and_bus_geometry_checks_passed"]
           assert geometry["matrix_shape"] == [4, 4]
           assert geometry["physical_trace_count"] == 32
           assert geometry["electrical_reference"]["electrical_budget"]["max_abs_input_driver_current_a"] > 0
@@ -81,9 +90,28 @@ jobs:
           print("Copper prototype ngspice validation passed.")
           print("Resistor centerlines and endpoint pads passed:", routes["trace_count"], "traces /", routes["pad_count"], "pads")
           print("Layer-separated bus routing passed:", buses["net_count"], "nets /", buses["endpoint_via_count"], "vias /", buses["segment_count"], "segments")
+          print("Native KiCad board generated:", kicad["footprint_count"], "plated endpoints /", kicad["track_segment_count"], "track segments")
           print("Max output error (V):", simulation["numerical_validation"]["max_absolute_error_volts"])
           print("Max input driver current (A):", geometry["electrical_reference"]["electrical_budget"]["max_abs_input_driver_current_a"])
           print("Copper trace dissipation (W):", geometry["electrical_reference"]["electrical_budget"]["total_copper_trace_dissipation_w"])
+          PY
+      - name: Install KiCad CLI
+        run: |
+          sudo add-apt-repository --yes ppa:kicad/kicad-9.0-releases
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kicad
+          kicad-cli version
+      - name: Run KiCad board design-rule check
+        run: |
+          kicad-cli pcb drc --format json \
+            --output artifacts/pcb-copper/generated/kicad_drc.json \
+            artifacts/pcb-copper/generated/crossbar.kicad_pcb
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/pcb-copper/generated/kicad_drc.json").read_text())
+          print("KiCad DRC report keys:", sorted(report))
+          print("KiCad DRC report:", json.dumps(report, indent=2)[:12000])
           PY
       - name: Generate and synthesize demo hardware
         run: |
