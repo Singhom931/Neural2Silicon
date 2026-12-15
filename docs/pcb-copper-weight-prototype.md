@@ -138,7 +138,7 @@ Write `deck` to a `.cir` file and run it with ngspice. The testbench writes `tia
 
 The electrical budget is still an ideal DC estimate: it assumes ideal input voltage sources and virtual-ground output nodes. It is useful for rejecting obviously excessive current and power, but it is not an amplifier stability, thermal, signal-integrity or transient analysis.
 
-## Run
+When `--simulate` is enabled, the command runs all four generated electrical decks: the ideal matrix baseline, standalone finite-gain front end, distributed bus/via network with ideal summing clamps, and combined distributed-copper plus finite-gain TIA model. The latter two write `distributed_copper_simulation/simulation_report.json` and `distributed_copper_with_frontend_simulation/simulation_report.json`. These contain simulated output voltages and identify the generic behavioural model; they are useful for local experimentation but are not vendor-op-amp qualification or stability signoff.\n\n## Run
 
 Prepare a 4 x 4 NumPy matrix of trained weights and an optional four-element input vector:
 
