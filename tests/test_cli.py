@@ -306,12 +306,12 @@ def test_sky130_ota_spice_cli_generates_and_simulates_deck(tmp_path, monkeypatch
 
     monkeypatch.setattr("n2s.backend.spice.run_ngspice", fake_run_ngspice)
     assert _sky130_ota_spice(
-        str(tmp_path), str(output), "tt", 1.8, 0.9, 0.7, 1e-3,
+        str(tmp_path), str(output), "tt", 1.8, 0.9, 100_000.0, 1e-3,
         0.5, 2.0, 2.0, 1.0, 2e-12, True,
     ) == 0
     assert (output / "sky130_ota.cir").is_file()
     report = json.loads((output / "sky130_ota_report.json").read_text())
-    assert report["backend"] == "sky130_5t_ota"
+    assert report["backend"] == "sky130_ota_with_mos_bias_mirror"
     assert report["simulation_performed"] is True
     assert report["simulation"]["simulation_performed"] is True
     assert observed["deck"] == output / "sky130_ota.cir"
@@ -329,7 +329,7 @@ def test_sky130_ota_spice_parser_routes_arguments(tmp_path, monkeypatch):
         "sys.argv",
         [
             "n2s", "sky130-ota-spice", "--pdk-root", str(tmp_path / "pdk"),
-            "--corner", "ss", "--tail-bias-voltage", "0.72",
+            "--corner", "ss", "--bias-resistance-ohm", "120000",
             "--simulate", "--output", str(tmp_path / "ota-output"),
         ],
     )
