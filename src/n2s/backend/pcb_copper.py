@@ -535,12 +535,24 @@ def write_pcb_copper_prototype(
     deck, electrical = generate_matrix_spice_deck(design, vector)
     from .pcb_route import write_resistor_route_artifacts
     from .pcb_bus import build_bus_routes
+    from .pcb_kicad import write_kicad_pcb
 
     routes = write_resistor_route_artifacts(design, destination)
     buses = build_bus_routes(routes)
     (destination / "bus_routes.json").write_text(
         json.dumps(buses, indent=2) + "\n", encoding="utf-8"
     )
+    kicad_board = write_kicad_pcb(
+        routes, buses, destination / "crossbar.kicad_pcb"
+    )
+    design["kicad_board_reference"] = {
+        "schema": kicad_board["schema"],
+        "board_file": kicad_board["board_file"],
+        "footprint_count": kicad_board["footprint_count"],
+        "track_segment_count": kicad_board["track_segment_count"],
+        "net_count": kicad_board["net_count"],
+        "connectivity_model": kicad_board["connectivity_model"],
+    }
     design["physical_route_reference"] = {
         "schema": routes["schema"],
         "trace_count": routes["trace_count"],
