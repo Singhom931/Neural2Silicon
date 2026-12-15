@@ -53,3 +53,57 @@ def test_bus_network_rejects_unsupported_route_report():
 def test_bus_network_rejects_invalid_stackup(bus_report):
     with pytest.raises(ValueError, match="stackup"):
         build_bus_resistance_network(bus_report, board_thickness_mm=0.5)
+
+
+def test_bus_aware_spice_connects_matrix_pads_to_physical_bus_network():
+    from n2s.backend.pcb_network import generate_bus_aware_spice_deck
+
+    weights = np.array([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64)
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    buses = build_bus_routes(routes)
+    network = build_bus_resistance_network(buses)
+    deck, report = generate_bus_aware_spice_deck(
+        design, network, routes, [0.5, -0.25, 0.75, 1.0]
+    )
+
+    assert report["schema"] == "n2s.pcb-bus-aware-spice/v1"
+    assert report["matrix_resistor_count"] == 32
+    assert report["bus_trace_resistor_count"] == 116
+    assert report["via_barrel_resistor_count"] == 64
+    assert report["total_resistor_count"] == 212
+    assert report["input_source_count"] == 4
+    assert report["output_virtual_ground_clamp_count"] == 8
+    assert report["input_and_output_sources_connected_at_bus_trunks"]
+    assert report["all_matrix_endpoint_pads_connected_through_vias"]
+    assert "R_P_0_0 N_PAD_R0_C0_P_IN N_PAD_R0_C0_P_OUT" in deck
+    assert "R_N_3_3 N_PAD_R3_C3_N_IN N_PAD_R3_C3_N_OUT" in deck
+    assert "V_IN_0 " in deck and "V_SUM_P_0 " in deck
+    assert "RBUS_" in deck and "RVIA_" in deck
+    assert "in_0" not in deck
+    assert "sum_p_0" not in deck
+
+
+def test_bus_aware_spice_rejects_missing_endpoint_via(bus_report):
+    from n2s.backend.pcb_network import generate_bus_aware_spice_deck
+
+    weights = np.array([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64)
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    network = build_bus_resistance_network(bus_report)
+    network["elements"] = [
+        item for item in network["elements"]
+        if not (item["kind"] == "via_barrel_segment" and item["node_a"] == "PAD:R0_C0_P_IN")
+    ]
+    with pytest.raises(ValueError, match="every matrix endpoint pad"):
+        generate_bus_aware_spice_deck(design, network, routes, [0.0] * 4)
