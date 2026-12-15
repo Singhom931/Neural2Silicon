@@ -1,6 +1,6 @@
 """Experimental SKY130 five-transistor OTA characterization deck.
 
-The amplifier core uses five foundry 1.8 V MOS devices. The tail-gate bias
+The amplifier core uses five foundry 1.8 V MOS subcircuits. The tail-gate bias
 reference is ideal in this first stage; this is not yet a closed-loop TIA or
 a signoff-ready analog cell.
 """
@@ -77,7 +77,7 @@ def generate_sky130_five_transistor_ota(
 
     lines = [
         "* Neural2Silicon experimental SKY130 five-transistor OTA.",
-        "* Signal path: foundry NMOS differential pair + PMOS current-mirror load.",
+        "* Signal path: foundry NMOS differential-pair and PMOS current-mirror subcircuits.",
         "* Limitation: ideal tail-gate bias reference; not a complete TIA or bias generator.",
         f'.lib "{library_path}" {corner}',
         ".option numdgt=12",
@@ -88,12 +88,12 @@ def generate_sky130_five_transistor_ota(
         f"VBIAS vbias 0 DC {_number(tail_bias_voltage)}",
         "",
         "* PMOS 1: diode-connected reference branch; PMOS 2: mirror output.",
-        f"M_PLOAD_REF nref nref vdd vdd sky130_fd_pr__pfet_01v8 L={length} W={wload}",
-        f"M_PLOAD_OUT out nref vdd vdd sky130_fd_pr__pfet_01v8 L={length} W={wload}",
+        f"X_PLOAD_REF nref nref vdd vdd sky130_fd_pr__pfet_01v8 l={length} w={wload}",
+        f"X_PLOAD_OUT out nref vdd vdd sky130_fd_pr__pfet_01v8 l={length} w={wload}",
         "* NMOS differential input pair and transistor-level tail sink.",
-        f"M_NINP nref inp tail 0 sky130_fd_pr__nfet_01v8 L={length} W={win}",
-        f"M_NINM out inm tail 0 sky130_fd_pr__nfet_01v8 L={length} W={win}",
-        f"M_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8 L={length} W={wtail}",
+        f"X_NINP nref inp tail 0 sky130_fd_pr__nfet_01v8 l={length} w={win}",
+        f"X_NINM out inm tail 0 sky130_fd_pr__nfet_01v8 l={length} w={win}",
+        f"X_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8 l={length} w={wtail}",
         "* Tail transistor gate is driven by an ideal DC bias reference.",
         f"C_LOAD out 0 {_number(load_capacitance_f)}",
         "",
@@ -116,7 +116,7 @@ def generate_sky130_five_transistor_ota(
         "backend": "sky130_5t_ota",
         "corner": corner,
         "model_library": str(library_path),
-        "mos_models": [
+        "mos_subcircuits": [
             "sky130_fd_pr__nfet_01v8",
             "sky130_fd_pr__pfet_01v8",
         ],
