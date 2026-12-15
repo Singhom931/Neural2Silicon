@@ -121,16 +121,53 @@ def build_bus_routes(
     for row in range(rows):
         for polarity, layer in (("positive", "In1.Cu"), ("negative", "In2.Cu")):
             net = f"SUM_{'P' if polarity == 'positive' else 'N'}_{row}"
-            # Keep each output trunk outside the copper-clearance envelope
-            # of the opposite-polarity through-hole endpoint vias. The endpoint
-            # pads are plated through-hole features spanning every copper layer,
-            # so the trunk must clear their full 1.00 mm annular-ring diameter.
-            # The +/-3.0 mm offset leaves at least 0.85 mm edge clearance from
-            # endpoint vias centered approximately 1.5 mm from the row center.
-            trunk_offset = -3.0 if polarity == "positive" else 3.0
-            trunk_y = row * cell_height + cell_height / 2.0 + trunk_offset
-            endpoints = sorted(groups[net], key=lambda item: (item["pad"]["center_mm"][0], item["pad"]["center_mm"][1]))
-            xs = []
+            endpoints = sorted(
+                groups[net],
+                key=lambda item: (
+                    item["pad"]["center_mm"][0],
+                    item["pad"]["center_mm"][1],
+                ),
+            )
+            xs = [float(item["pad"]["center_mm"][0]) for item in endpoints]
+            row_y_min = row * cell_height + clearance_mm + bus_track_width_mm / 2.0
+            row_y_max = (row + 1) * cell_height - clearance_mm - bus_track_width_mm / 2.0
+
+            # Search the available row for a trunk coordinate that maximizes
+            # clearance from every foreign-net through-hole endpoint. The
+            # endpoint pads span all copper layers, so checking only the target
+            # routing layer would miss real annular-ring collisions.
+            foreign_vias = [
+                item for other_net, items in groups.items() if other_net != net
+                for item in items
+            ]
+            candidate_count = max(1, int(math.floor((row_y_max - row_y_min) / 0.05)))
+            best_trunk_y = None
+            best_clearance = -float("inf")
+            for candidate_index in range(candidate_count + 1):
+                candidate_y = min(row_y_max, row_y_min + candidate_index * 0.05)
+                candidate_segments = [
+                    (
+                        (float(item["pad"]["center_mm"][0]), float(item["pad"]["center_mm"][1])),
+                        (float(item["pad"]["center_mm"][0]), candidate_y),
+                    )
+                    for item in endpoints
+                    if abs(float(item["pad"]["center_mm"][1]) - candidate_y) > 1e-9
+                ]
+                if xs and max(xs) - min(xs) > 1e-9:
+                    candidate_segments.append(((min(xs), candidate_y), (max(xs), candidate_y)))
+                candidate_clearance = float("inf")
+                for foreign in foreign_vias:
+                    point = tuple(map(float, foreign["pad"]["center_mm"]))
+                    for start, end in candidate_segments:
+                        distance = _point_segment_distance(point, start, end)
+                        edge_gap = distance - via_diameter_mm / 2.0 - bus_track_width_mm / 2.0
+                        candidate_clearance = min(candidate_clearance, edge_gap)
+                if candidate_clearance > best_clearance:
+                    best_clearance = candidate_clearance
+                    best_trunk_y = candidate_y
+            if best_trunk_y is None:
+                raise ValueError(f"Unable to place output bus trunk for {net}.")
+            trunk_y = best_trunk_y
             for endpoint in endpoints:
                 x, y = map(float, endpoint["pad"]["center_mm"])
                 xs.append(x)
