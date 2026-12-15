@@ -1,6 +1,6 @@
-"""Experimental SKY130 five-transistor OTA characterization deck.
+"""Experimental SKY130 OTA characterization deck with a transistor-level bias mirror.
 
-The amplifier core uses six foundry 1.8 V MOS/resistor devices. The bias reference
+The amplifier core uses six foundry 1.8 V MOS devices and one PDK resistor. The bias reference
 is a simple resistor-fed NMOS mirror; this is not yet a closed-loop TIA or
 a signoff-ready analog cell.
 """
@@ -17,7 +17,7 @@ from n2s.backend.sky130_analog import (
 from n2s.backend.spice import _number
 
 
-def generate_sky130_five_transistor_ota(
+def generate_sky130_ota(
     *,
     pdk_root: str | Path,
     corner: str = "tt",
@@ -31,7 +31,7 @@ def generate_sky130_five_transistor_ota(
     tail_width_um: float = 1.0,
     load_capacitance_f: float = 2e-12,
 ) -> tuple[str, dict[str, object]]:
-    """Render a five-transistor OTA bench using SKY130 primitive MOS subcircuits.
+    """Render a six-MOS OTA bench with a PDK-backed bias-current mirror.
 
     The circuit is a classic NMOS differential pair, PMOS current-mirror load,
     and NMOS tail-current sink. A PDK P+ poly resistor and diode-connected
@@ -81,7 +81,7 @@ def generate_sky130_five_transistor_ota(
     vinm = input_common_mode - input_differential / 2
 
     lines = [
-        "* Neural2Silicon experimental SKY130 five-transistor OTA.",
+        "* Neural2Silicon experimental SKY130 six-MOS OTA with integrated bias mirror.",
         "* Signal path: foundry NMOS differential-pair and PMOS current-mirror subcircuits.",
         "* Bias: PDK P+ poly resistor + diode-connected NMOS current mirror.",
         "* Limitation: single-stage OTA; closed-loop TIA is not yet integrated.",
@@ -124,8 +124,8 @@ def generate_sky130_five_transistor_ota(
     ]
     deck = "\n".join(lines) + "\n"
     report: dict[str, object] = {
-        "schema": "n2s.sky130-five-transistor-ota/v1",
-        "backend": "sky130_5t_ota",
+        "schema": "n2s.sky130-ota/v1",
+        "backend": "sky130_ota_with_mos_bias_mirror",
         "corner": corner,
         "model_library": str(library_path),
         "mos_subcircuits": [
@@ -133,6 +133,7 @@ def generate_sky130_five_transistor_ota(
             "sky130_fd_pr__pfet_01v8",
         ],
         "transistor_count": 6,
+        "resistor_count": 1,
         "topology": "NMOS differential pair, PMOS active load, and diode-connected NMOS tail-current mirror",
         "biasing": {
             "implementation": "pdk_pplus_poly_resistor_and_diode_connected_nmos_current_mirror",
