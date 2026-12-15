@@ -330,10 +330,10 @@ def test_realistic_bus_parasitics_change_integrated_frontend_outputs(tmp_path):
             capture_output=True,
             text=True,
         )
-        log = result.stdout + "\\n" + result.stderr
+        log = result.stdout + "\n" + result.stderr
         assert result.returncode == 0, log
         matches = re.findall(
-            r"v\\(out_diff_(\\d+)\\)\\s*=\\s*([-+0-9.eE]+)",
+            r"v\(out_diff_(\d+)\)\s*=\s*([-+0-9.eE]+)",
             log,
             flags=re.IGNORECASE,
         )
