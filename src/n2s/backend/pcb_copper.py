@@ -794,7 +794,7 @@ def write_pcb_copper_prototype(
         buses, copper_thickness_um=float(design["copper_thickness_um"])
     )
     (destination / "bus_resistance_network.json").write_text(
-        json.dumps(bus_network, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(bus_network, indent=2) + "\n", encoding="utf-8"
     )
     (destination / "bus_routes.json").write_text(
         json.dumps(buses, indent=2) + "\n", encoding="utf-8"
