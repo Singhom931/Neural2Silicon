@@ -114,7 +114,7 @@ def test_matrix_spice_rejects_wrong_input_shape():
 
 
 def test_copper_electrical_topology_preserves_resistor_separated_crossbar():
-    design = encode_fixed_weight_matrix(WEIGHTS)
+    design = encode_fixed_weight_matrix(np.eye(4, dtype=np.float64))
     topology = build_copper_electrical_topology(design)
 
     assert topology["schema"] == "n2s.pcb-copper-electrical-topology/v1"
