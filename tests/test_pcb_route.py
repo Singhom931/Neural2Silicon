@@ -84,6 +84,26 @@ def test_rectangular_matrix_routes_and_buses_scale_with_matrix_dimensions(weight
     assert buses["validation"]["through_via_clearance_to_other_net_tracks"]
 
 
+
+def test_small_rectangular_bus_routes_omit_zero_length_segments():
+    # This shape can align an endpoint exactly with its input trunk. The
+    # resulting bus report must contain only physical, nonzero track segments.
+    weights = np.array(
+        [[0.25, -0.5, 0.75], [-0.125, 0.375, -1.0]],
+        dtype=np.float64,
+    )
+    routes = build_resistor_routes(encode_fixed_weight_matrix(weights))
+    buses = build_bus_routes(routes)
+
+    assert buses["segment_count"] == len(buses["segments"])
+    assert all(
+        math.dist(segment["start_mm"], segment["end_mm"]) > 1e-9
+        for segment in buses["segments"]
+    )
+    assert buses["validation"]["all_bus_segments_inside_board_clearance"]
+
+
+
 def test_route_builder_rejects_missing_or_infeasible_geometry():
     design = encode_fixed_weight_matrix(np.eye(2, dtype=np.float64))
     design["cells"][0]["positive"]["fabricated_length_mm"] = 1e6
