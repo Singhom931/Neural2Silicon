@@ -182,7 +182,7 @@ def build_bus_resistance_network(
         "limitations": [
             "Uses uniform bulk-copper DC resistance; ignores skin/proximity effects, current crowding, pad spreading and field-solver corrections.",
             "Via plating thickness and four-layer dielectric stackup are provisional assumptions.",
-            "Does not yet connect the resistor-matrix elements and TIA nodes into an end-to-end SPICE deck.",
+            "Connects matrix elements to ideal bus-trunk ports in the generated SPICE deck; the source and virtual-ground interfaces remain ideal.",
         ],
     }
 
