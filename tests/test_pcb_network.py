@@ -50,6 +50,30 @@ def test_bus_network_rejects_unsupported_route_report():
         build_bus_resistance_network({"schema": "wrong"})
 
 
+def test_bus_network_rejects_diagonal_trunk(bus_report):
+    malformed = {**bus_report, "segments": [dict(item) for item in bus_report["segments"]]}
+    trunk = next(item for item in malformed["segments"] if item["role"] == "trunk")
+    trunk["end_mm"] = [trunk["end_mm"][0] + 1.0, trunk["end_mm"][1] + 1.0]
+    with pytest.raises(ValueError, match="nonzero axis-aligned"):
+        build_bus_resistance_network(malformed)
+
+
+def test_bus_network_rejects_branch_on_different_layer(bus_report):
+    malformed = {**bus_report, "segments": [dict(item) for item in bus_report["segments"]]}
+    branch = next(item for item in malformed["segments"] if item["role"] == "branch")
+    branch["layer"] = "In1.Cu" if branch["layer"] != "In1.Cu" else "B.Cu"
+    with pytest.raises(ValueError, match="not on its trunk layer"):
+        build_bus_resistance_network(malformed)
+
+
+def test_bus_network_rejects_branch_with_wrong_orientation(bus_report):
+    malformed = {**bus_report, "segments": [dict(item) for item in bus_report["segments"]]}
+    branch = next(item for item in malformed["segments"] if item["role"] == "branch")
+    branch["start_mm"] = [branch["start_mm"][0] + 0.5, branch["start_mm"][1]]
+    with pytest.raises(ValueError, match="perpendicularly"):
+        build_bus_resistance_network(malformed)
+
+
 def test_bus_network_rejects_invalid_stackup(bus_report):
     with pytest.raises(ValueError, match="stackup"):
         build_bus_resistance_network(bus_report, board_thickness_mm=0.5)
