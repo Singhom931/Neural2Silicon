@@ -206,6 +206,23 @@ uses a 2% relative tolerance and 10 µV absolute tolerance against the
 floating-point IR; a mismatch is a failed simulation check, not silently
 accepted as a successful analog mapping.
 
+### Experimental SKY130 transistor-level OTA
+
+A first five-device OTA characterization deck is available independently of
+the neural-network crossbar generator:
+
+    n2s sky130-ota-spice --pdk-root ~/.volare --corner tt --simulate --output output/sky130-ota
+
+This creates a five-MOS differential-pair OTA using the SKY130 1.8 V NMOS and
+PMOS subcircuits, with operating-point, AC and transient analyses. The tail
+MOSFET is real PDK circuitry, but its gate bias is currently supplied by an
+ideal voltage reference. This is an experimental single-stage OTA, not yet a
+closed-loop transimpedance amplifier. Gain, bandwidth, phase margin, noise,
+mismatch and operating-point suitability must be measured with the installed
+PDK before this topology or its default sizing can be treated as a usable
+analog frontend. The command writes the SPICE deck, JSON report, ngspice log
+and AC/transient data files when simulation succeeds.
+
 ## Roadmap
 
 - [x] Repository and project skeleton
@@ -225,6 +242,7 @@ accepted as a successful analog mapping.
 - [ ] Max-fanout and max-slew closure, complete timing/signoff review and GDSII inspection
 - [x] Initial ideal differential-conductance mapping and SPICE deck generation
 - [x] Initial SKY130 P+ poly resistor crossbar deck generation (TIA/ReLU remain ideal)
+- [x] Experimental five-MOS SKY130 OTA deck generation (tail-gate bias and closed-loop TIA still ideal/incomplete)
 - [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
 - [x] SKY130 P+ poly resistor crossbar ngspice simulation against the floating-point IR
 - [ ] Transistor-level TIA/ReLU, extracted parasitics, variability and corner characterization
