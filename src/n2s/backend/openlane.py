@@ -242,8 +242,8 @@ def prepare_sky130_design(
         # before wire capacitance. 8 fF is an intentionally conservative
         # experiment, not a foundry max-cap rule or guaranteed fanout target.
         "CTS_SINK_CLUSTERING_SIZE": 1,
-        "CTS_SINK_CLUSTERING_MAX_DIAMETER": 10,
-        "CTS_MAX_CAP": 0.008,
+        "CTS_SINK_CLUSTERING_MAX_DIAMETER": 5,
+        "CTS_MAX_CAP": 0.004,
         # OpenLane Classic disables post-GRT repair by default. Enable it
         # with bounded wire-length and slew/capacitance repair margins.
         "RUN_POST_GRT_DESIGN_REPAIR": True,
@@ -254,8 +254,8 @@ def prepare_sky130_design(
         # The earlier heuristic-enabled run was associated with hundreds of fanout
         # violations, so keep the bulk pass disabled and use a wider GRT repair margin.
         "RUN_HEURISTIC_DIODE_INSERTION": False,
-        "GRT_ANTENNA_ITERS": 10,
-        "GRT_ANTENNA_MARGIN": 15,
+        "GRT_ANTENNA_ITERS": 20,
+        "GRT_ANTENNA_MARGIN": 30,
         # Do not raise the detailed-router minimum layer independently of
         # global-route guides: this produced DRT-0155 when guides contained
         # met1 segments that TritonRoute was then forbidden to use. Keep the
@@ -299,8 +299,8 @@ Clock period constraint: {float(clock_period_ns)} ns (initial conservative targe
 ## Timing assumptions
 
 The generated PNR and signoff SDC files are `constraints.sdc` and
-`signoff_constraints.sdc`, respectively. CTS uses one-sink clustering, a 10 um
-cluster diameter and an 0.008 pF characterization cap to encourage a deeper,
+`signoff_constraints.sdc`, respectively. CTS uses one-sink clustering, a 5 um
+cluster diameter and an 0.004 pF characterization cap to encourage a deeper,
 lower-load clock tree. The cap is an experiment informed by SKY130 sequential
 clock-pin loads, not a guaranteed fanout constraint. Detailed routing starts
 at met2 to reduce long met1 signal segments. OpenLane 2.3.10 does not expose a
@@ -366,16 +366,16 @@ antenna and final-view reports.
         "physical_optimization": {
             "max_fanout_constraint": 6,
             "cts_sink_clustering_size": 1,
-            "cts_sink_clustering_max_diameter_um": 10,
-            "cts_max_cap_pf": 0.008,
+            "cts_sink_clustering_max_diameter_um": 5,
+            "cts_max_cap_pf": 0.004,
             "pnr_sdc_max_fanout_target": 4,
             "signoff_sdc_max_fanout": 6,
             "grt_design_repair_max_wire_length_um": 250,
             "run_post_grt_design_repair": True,
             "grt_design_repair_max_slew_margin_percent": 30,
             "grt_design_repair_max_cap_margin_percent": 30,
-            "grt_antenna_iterations": 10,
-            "grt_antenna_margin_percent": 15,
+            "grt_antenna_iterations": 20,
+            "grt_antenna_margin_percent": 30,
             "clock_min_routing_layer": "met2",
         },
         "interface_latency_cycles": 1,
