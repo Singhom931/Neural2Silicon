@@ -260,7 +260,8 @@ jobs:
               assert np.all(np.diff(frequency) > 0)
               assert math.isclose(frequency[0], 1.0, rel_tol=1e-6)
               assert math.isclose(frequency[-1], 100e6, rel_tol=1e-6)
-              found_pair = False
+              magnitude_column = None
+              db_column = None
               for mag_col in range(1, rows.shape[1]):
                   magnitude = rows[:, mag_col]
                   if np.any(magnitude <= 0):
@@ -270,17 +271,33 @@ jobs:
                       if db_col != mag_col and np.allclose(
                           rows[:, db_col], expected_db, rtol=1e-5, atol=1e-5
                       ):
-                          found_pair = True
+                          magnitude_column, db_column = mag_col, db_col
                           break
-                  if found_pair:
+                  if db_column is not None:
                       break
-              assert found_pair, f"No matching magnitude/dB columns in {filename}"
+              assert db_column is not None, f"No matching magnitude/dB columns in {filename}"
+              response_dbv = rows[:, db_column]
+              relative_drop_db = response_dbv[0] - response_dbv
+              crossing = np.flatnonzero(relative_drop_db >= 3.01029995664)
+              bandwidth_hz = float(frequency[crossing[0]]) if crossing.size else None
+              response_at = {}
+              for target_hz in (1e3, 1e4, 1e5, 1e6, 1e7, 1e8):
+                  if frequency[0] <= target_hz <= frequency[-1]:
+                      response_at[f"{target_hz:g}_hz_dbv"] = float(np.interp(
+                          math.log10(target_hz), np.log10(frequency), response_dbv
+                      ))
               summaries.append({
                   "file": filename,
                   "rows": int(rows.shape[0]),
                   "frequency_start_hz": float(frequency[0]),
                   "frequency_stop_hz": float(frequency[-1]),
                   "column_count": int(rows.shape[1]),
+                  "low_frequency_output_dbv": float(response_dbv[0]),
+                  "relative_minus_3db_bandwidth_hz": bandwidth_hz,
+                  "output_response_dbv": response_at,
+                  "response_is_monotonic_nonincreasing": bool(
+                      np.all(np.diff(response_dbv) <= 1e-5)
+                  ),
               })
           report["simulation_performed"] = True
           report["simulation_execution"] = {
