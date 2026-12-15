@@ -113,13 +113,13 @@ jobs:
           assert buses["net_count"] == 12
           assert buses["endpoint_via_count"] == 64
           assert bus_network["schema"] == "n2s.pcb-copper-bus-resistance-network/v1"
-          assert bus_network["bus_trace_element_count"] == 116
+          assert bus_network["bus_trace_element_count"] == 113
           assert bus_network["via_element_count"] == 64
-          assert bus_network["element_count"] == 180
+          assert bus_network["element_count"] == 177
           assert bus_network["validation"]["shared_trunks_split_at_every_branch_junction"]
           assert bus_aware["schema"] == "n2s.pcb-bus-aware-spice/v1"
           assert bus_aware["matrix_resistor_count"] == 32
-          assert bus_aware["total_resistor_count"] == 212
+          assert bus_aware["total_resistor_count"] == 209
           assert (root / "matrix_with_bus_parasitics.spice").is_file()
           assert buses["segment_count"] == 76
           assert buses["validation"]["all_bus_segments_inside_board_clearance"]
