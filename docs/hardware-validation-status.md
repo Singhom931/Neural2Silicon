@@ -38,6 +38,8 @@ CI #440 completed **394 Python tests successfully** in 191.67 seconds. The test 
 
 The OpenLane/SKY130 project directory is generated with a reference 100 ns clock constraint and explicit I/O assumptions. Generating the project is not the same as running OpenLane. The current CI Yosys step does not perform standard-cell mapping, floorplanning, placement, clock-tree synthesis, routing, DRC/LVS or GDSII signoff.
 
+CI #447 reran the full validation workflow on the documentation-updated branch head `20aaa779f9fc3d662873c510cc2fee698faa04ff` and passed. This confirms the current branch head is green; it does not add a new hardware measurement beyond CI #446.
+
 ## Analog path
 
 The current PCB crossbar uses a generic one-pole finite-gain TIA abstraction. CI #433 performed an ngspice end-to-end AC sweep from 1 Hz to 100 MHz for all four differential outputs. The reported relative −3 dB crossings were:
