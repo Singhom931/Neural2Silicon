@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from .pcb_copper import copper_trace_resistance_ohm
+from .pcb_copper import copper_trace_resistance_ohm, copper_via_barrel_resistance_ohm
 
 
 def _layer_center_depths(board_thickness_mm: float, copper_thickness_um: float) -> dict[str, float]:
@@ -135,13 +135,12 @@ def build_bus_resistance_network(
             # The top-layer transition has no plated-barrel length in this model.
             # Current bus topology uses only B.Cu/In1.Cu/In2.Cu targets.
             raise ValueError(f"Via {via['via_id']} has no modeled barrel length.")
-        hole_radius = float(via["drill_mm"]) * 0.5e-3
-        plating = via_plating_thickness_um * 1e-6
-        area = math.pi * ((hole_radius + plating) ** 2 - hole_radius ** 2)
-        rho = 1.724e-8 * (1.0 + 0.00393 * (temperature_c - 20.0))
-        if rho <= 0:
-            raise ValueError("Temperature is outside the supported linear copper model.")
-        resistance = rho * (length * 1e-3) / area
+        resistance = copper_via_barrel_resistance_ohm(
+            length,
+            float(via["drill_mm"]),
+            via_plating_thickness_um,
+            temperature_c=temperature_c,
+        )
         pad_node = f"PAD:{via['pad_id']}"
         bus_node = _node(via["net"], layer, via["center_mm"])
         nodes.update((pad_node, bus_node))
