@@ -240,12 +240,25 @@ def _polyline_copper_polygon(points: list[list[float]], width: float) -> list[li
     """Return a mitered, closed copper outline for a Manhattan centerline."""
     if len(points) < 2 or width <= 0:
         raise ValueError("A copper polygon requires a nonzero polyline and positive width.")
-    local = [[float(p[0]) - float(points[0][0]), float(p[1]) - float(points[0][1])] for p in points]
+    # Route generators can retain duplicate vertices where a serpentine
+    # segment joins the next lane. Remove only consecutive duplicates: they
+    # carry no geometry and otherwise create invalid zero-length edges.
+    local = []
+    for point in points:
+        candidate = [float(point[0]), float(point[1])]
+        if not local or math.dist(candidate, local[-1]) > 1e-9:
+            local.append(candidate)
+    if len(local) < 2:
+        raise ValueError("A copper polygon requires at least one nonzero segment.")
+    origin = local[0]
+    local = [[point[0] - origin[0], point[1] - origin[1]] for point in local]
     half = float(width) / 2.0
     directions = []
     for a, b in zip(local, local[1:]):
         dx, dy = b[0] - a[0], b[1] - a[1]
         length = math.hypot(dx, dy)
+        # Consecutive duplicates were removed above; keep this guard as a
+        # defensive check against non-finite or malformed input.
         if length <= 1e-9:
             raise ValueError("Copper centerline contains a zero-length segment.")
         directions.append((dx / length, dy / length))
