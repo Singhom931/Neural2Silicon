@@ -532,8 +532,34 @@ def _pcb_copper_prototype(
         print(json.dumps(simulation, indent=2))
         if not simulation["numerical_validation"]["passed"]:
             return 1
+
+        frontend_dir = Path(output_dir) / "frontend_simulation"
+        frontend_simulation = run_ngspice(Path(output_dir) / "frontend.spice", frontend_dir)
+        if not frontend_simulation["all_output_voltages_parsed"]:
+            raise RuntimeError("ngspice did not report every finite-gain front-end output.")
+        actual_frontend = np.asarray(
+            [frontend_simulation["output_voltages"][node] for node in frontend_simulation["output_nodes"]],
+            dtype=np.float64,
+        )
+        reference_frontend = np.asarray(
+            report["frontend_reference"]["ideal_quantized_geometry_reference_output_v"],
+            dtype=np.float64,
+        )
+        if actual_frontend.shape != reference_frontend.shape:
+            raise RuntimeError("Finite-gain front-end output count does not match the ideal reference.")
+        frontend_simulation["comparison_to_ideal_reference"] = {
+            "reference_output_volts": reference_frontend.tolist(),
+            "simulated_output_volts": actual_frontend.tolist(),
+            "max_absolute_difference_volts": float(np.max(np.abs(actual_frontend - reference_frontend))),
+            "note": "Difference includes finite source resistance, finite op-amp gain and output loading; not an error against a calibrated amplifier.",
+        }
+        frontend_report_path = Path(output_dir) / "frontend_simulation_report.json"
+        frontend_report_path.write_text(
+            json.dumps(frontend_simulation, indent=2) + "\n", encoding="utf-8"
+        )
+        print("Finite-gain front-end simulation:", json.dumps(frontend_simulation, indent=2))
     else:
-        print("SPICE deck generated. Use --simulate to run ngspice.")
+        print("SPICE decks generated. Use --simulate to run ngspice.")
     return 0
 
 
