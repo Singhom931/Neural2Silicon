@@ -81,6 +81,10 @@ def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
     assert buses["segment_count"] == 76
     assert buses["stackup"] == ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
     assert buses["validation"]["all_bus_segments_inside_board_clearance"]
+    assert buses["validation"]["all_bus_vias_inside_board_copper_edge_clearance"]
+    assert buses["validation"]["all_bus_drills_inside_board_edge_clearance"]
+    assert buses["validation"]["minimum_bus_via_copper_edge_to_board_mm"] >= buses["clearance_mm"] - 1e-8
+    assert buses["validation"]["minimum_bus_drill_edge_to_board_mm"] >= buses["drill_clearance_mm"] - 1e-8
     assert buses["validation"]["different_nets_clear_on_same_copper_layer"]
     assert buses["validation"]["different_net_vias_have_minimum_clearance"]
     assert buses["validation"]["minimum_different_net_via_edge_clearance_mm"] >= 0.20 - 1e-8
@@ -180,3 +184,30 @@ def test_layered_bus_router_rejects_overlapping_foreign_net_vias_and_drills():
     assert validation["minimum_different_net_drill_edge_clearance_mm"] < 0
     assert validation["closest_different_net_via_pair"] is not None
     assert validation["closest_different_net_drill_pair"] is not None
+
+
+
+def test_layered_bus_router_rejects_via_and_drill_outside_board_edge_clearance():
+    weights = np.array(
+        [[1.0, -0.5, 0.25, 0.0],
+         [-0.25, 0.75, 0.0, -1.0],
+         [0.5, 0.125, -0.75, 0.25],
+         [0.0, -0.5, 1.0, -0.25]],
+        dtype=np.float64,
+    )
+    resistor_routes = build_resistor_routes(encode_fixed_weight_matrix(weights))
+    # Force a terminal interconnect close to the board boundary. The via's
+    # copper annulus and drill must both retain their independent edge gaps.
+    pad = next(
+        pad for route in resistor_routes["routes"]
+        for pad in route["terminals"] if pad["net"] == "VIN_0"
+    )
+    pad["center_mm"] = [0.1, 0.1]
+
+    buses = build_bus_routes(resistor_routes)
+    validation = buses["validation"]
+
+    assert not validation["all_bus_vias_inside_board_copper_edge_clearance"]
+    assert not validation["all_bus_drills_inside_board_edge_clearance"]
+    assert validation["minimum_bus_via_copper_edge_to_board_mm"] < buses["clearance_mm"]
+    assert validation["minimum_bus_drill_edge_to_board_mm"] < buses["drill_clearance_mm"]
