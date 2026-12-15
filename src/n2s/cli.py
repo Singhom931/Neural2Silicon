@@ -570,6 +570,39 @@ def _pcb_copper_prototype(
             json.dumps(frontend_simulation, indent=2) + "\n", encoding="utf-8"
         )
         print("Finite-gain front-end simulation:", json.dumps(frontend_simulation, indent=2))
+
+        # Execute the geometry-derived distributed bus/via model and the
+        # combined bus + finite-gain TIA model; previously these were CI-only.
+        for case_name, deck_name, report_name in (
+            ("distributed_copper", "matrix_with_bus_parasitics.spice", "bus_aware_simulation_report.json"),
+            ("distributed_copper_with_frontend", "matrix_with_bus_and_frontend.spice", "bus_frontend_report.json"),
+        ):
+            case_dir = Path(output_dir) / f"{case_name}_simulation"
+            case_dir.mkdir(parents=True, exist_ok=True)
+            deck_path = Path(output_dir) / deck_name
+            model_report_path = Path(output_dir) / report_name
+            if not deck_path.is_file() or not model_report_path.is_file():
+                raise RuntimeError(f"PCB prototype is missing the {case_name} deck or model report.")
+            model_report = json.loads(model_report_path.read_text(encoding="utf-8"))
+            case_simulation = run_ngspice(deck_path, case_dir)
+            if not case_simulation.get("all_output_voltages_parsed"):
+                raise RuntimeError(f"ngspice did not report every output for {case_name}.")
+            expected_nodes = model_report.get("output_nodes")
+            if expected_nodes and set(expected_nodes) != set(case_simulation["output_nodes"]):
+                raise RuntimeError(f"{case_name} output nodes do not match the generated model report.")
+            case_simulation["model_report"] = model_report
+            case_simulation["simulation_scope"] = (
+                "Distributed copper/via network with ideal summing clamps."
+                if case_name == "distributed_copper"
+                else "Distributed copper/via network, finite input-driver resistance, and generic finite-gain one-pole TIA models."
+            )
+            case_simulation["qualification_status"] = "Exploratory behavioural simulation; not vendor-model or stability signoff."
+            case_simulation_path = case_dir / "simulation_report.json"
+            case_simulation_path.write_text(json.dumps(case_simulation, indent=2) + chr(10), encoding="utf-8")
+            print(f"{case_name} simulation:", json.dumps({
+                "output_voltages": case_simulation["output_voltages"],
+                "report": str(case_simulation_path.resolve()),
+            }, indent=2))
     else:
         print("SPICE decks generated. Use --simulate to run ngspice.")
     return 0
