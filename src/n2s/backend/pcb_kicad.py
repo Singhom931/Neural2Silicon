@@ -1,0 +1,346 @@
+"""KiCad board exporter for the fixed-weight copper crossbar geometry.
+
+The board is a physical copper-geometry model. KiCad's net model treats the
+continuous resistive copper network as one connected net; the separate
+resistance values and matrix behavior remain in the generated SPICE model.
+"""
+from __future__ import annotations
+
+import json
+import math
+import uuid
+from pathlib import Path
+from typing import Any
+
+
+_BOARD_VERSION = 20240108
+_COPPER_LAYERS = ("F.Cu", "In1.Cu", "In2.Cu", "B.Cu")
+_NET_NAME = "COPPER_MATRIX"
+
+
+def _fmt(value: float) -> str:
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError("KiCad coordinates and dimensions must be finite.")
+    return f"{value:.6f}".rstrip("0").rstrip(".") or "0"
+
+
+def _uid() -> str:
+    return str(uuid.uuid4())
+
+
+def _effects(*, hidden: bool = True) -> str:
+    suffix = " (hide yes)" if hidden else ""
+    return f"(effects (font (size 0.6 0.6) (thickness 0.1)){suffix})"
+
+
+def _track_segment(
+    start: list[float],
+    end: list[float],
+    width: float,
+    layer: str,
+) -> str:
+    if len(start) != 2 or len(end) != 2:
+        raise ValueError("Track endpoints must be two-dimensional.")
+    if math.dist(start, end) <= 1e-9:
+        raise ValueError("KiCad track segments cannot have zero length.")
+    if width <= 0:
+        raise ValueError("Track width must be positive.")
+    if layer not in _COPPER_LAYERS:
+        raise ValueError(f"Unsupported copper layer: {layer}")
+    return (
+        f'(segment (start {_fmt(start[0])} {_fmt(start[1])}) '
+        f'(end {_fmt(end[0])} {_fmt(end[1])}) (width {_fmt(width)}) '
+        f'(layer "{layer}") (net 1) (tstamp "{_uid()}"))'
+    )
+
+
+def _endpoint_footprint(
+    pad: dict[str, Any],
+    via: dict[str, Any],
+    reference: str,
+) -> str:
+    x, y = map(float, pad["center_mm"])
+    pad_diameter = float(pad["diameter_mm"])
+    via_diameter = float(via["diameter_mm"])
+    drill = float(via["drill_mm"])
+    if not math.isclose(pad_diameter, via_diameter, abs_tol=1e-7):
+        raise ValueError(
+            f"Endpoint pad {pad['pad_id']} diameter does not match its "
+            "through-hole interconnect diameter."
+        )
+    if not 0 < drill < pad_diameter:
+        raise ValueError(f"Invalid plated-hole dimensions for {pad['pad_id']}.")
+    if not math.isclose(x, float(via["center_mm"][0]), abs_tol=1e-7) or not math.isclose(
+        y, float(via["center_mm"][1]), abs_tol=1e-7
+    ):
+        raise ValueError(f"Endpoint pad and through-hole position differ for {pad['pad_id']}.")
+
+    footprint_uuid = _uid()
+    pad_uuid = _uid()
+    path_uuid = _uid()
+    reference_text = (
+        f'(property "Reference" "{reference}" (at 0 -1.2 0) (layer "F.SilkS") '
+        f'{_effects()})'
+    )
+    value_text = (
+        f'(property "Value" "Copper endpoint" (at 0 1.2 0) (layer "F.Fab") '
+        f'{_effects()})'
+    )
+    fp_reference = (
+        f'(fp_text reference "{reference}" (at 0 -1.2 0) (layer "F.SilkS") '
+        f'{_effects()} (uuid "{_uid()}"))'
+    )
+    fp_value = (
+        f'(fp_text value "Copper endpoint" (at 0 1.2 0) (layer "F.Fab") '
+        f'{_effects()} (uuid "{_uid()}"))'
+    )
+    pad_text = (
+        f'(pad "1" thru_hole circle (at 0 0) '
+        f'(size {_fmt(pad_diameter)} {_fmt(pad_diameter)}) '
+        f'(drill {_fmt(drill)}) (layers "*.Cu" "*.Mask") '
+        f'(net 1 "{_NET_NAME}") (uuid "{pad_uuid}"))'
+    )
+    return "\n".join((
+        f'(footprint "N2S:Endpoint_TH" (layer "F.Cu") '
+        f'(at {_fmt(x)} {_fmt(y)} 0) (uuid "{footprint_uuid}")',
+        f'  (path "/{path_uuid}")',
+        f'  {reference_text}',
+        f'  {value_text}',
+        '  (attr through_hole board_only exclude_from_bom exclude_from_pos_files)',
+        f'  {fp_reference}',
+        f'  {fp_value}',
+        f'  {pad_text}',
+        ')',
+    ))
+
+
+def build_kicad_pcb(
+    route_report: dict[str, Any],
+    bus_report: dict[str, Any],
+    *,
+    board_thickness_mm: float = 1.6,
+) -> tuple[str, dict[str, Any]]:
+    """Build a native KiCad S-expression board from validated route reports."""
+    if not math.isfinite(float(board_thickness_mm)) or board_thickness_mm <= 0:
+        raise ValueError("board_thickness_mm must be finite and positive.")
+    if route_report.get("schema") != "n2s.pcb-copper-centerline-routes/v2":
+        raise ValueError("Unsupported resistor route report schema.")
+    if bus_report.get("schema") != "n2s.pcb-copper-bus-routes/v1":
+        raise ValueError("Unsupported bus route report schema.")
+    route_validation = route_report.get("validation", {})
+    bus_validation = bus_report.get("validation", {})
+    required_route_checks = (
+        "all_centerlines_within_assigned_lanes",
+        "lengths_match_requested_quantized_lengths",
+        "all_terminal_pads_inside_board_edge_clearance",
+        "all_terminal_pads_have_minimum_0_20mm_clearance",
+    )
+    required_bus_checks = (
+        "all_bus_segments_inside_board_clearance",
+        "different_nets_clear_on_same_copper_layer",
+        "through_via_clearance_to_other_net_tracks",
+    )
+    if not all(route_validation.get(key) for key in required_route_checks):
+        raise ValueError("Resistor route geometry has failed validation.")
+    if not all(bus_validation.get(key) for key in required_bus_checks):
+        raise ValueError("Bus route geometry has failed validation.")
+
+    board_width, board_height = map(float, route_report["board_size_mm"])
+    if not all(math.isclose(float(a), float(b), abs_tol=1e-7) for a, b in zip(
+        route_report["board_size_mm"], bus_report["board_size_mm"]
+    )):
+        raise ValueError("Resistor and bus route reports disagree on board size.")
+
+    via_by_pad = {via["pad_id"]: via for via in bus_report["vias"]}
+    endpoint_pads = [
+        pad for route in route_report["routes"] for pad in route["terminals"]
+    ]
+    if len(endpoint_pads) != int(bus_report["endpoint_via_count"]):
+        raise ValueError("Every endpoint pad must have exactly one plated through-hole interconnect.")
+    if len(via_by_pad) != len(bus_report["vias"]):
+        raise ValueError("Duplicate endpoint through-hole identifiers were found.")
+
+    footprints = []
+    for index, pad in enumerate(endpoint_pads, start=1):
+        via = via_by_pad.get(pad["pad_id"])
+        if via is None:
+            raise ValueError(f"Missing through-hole interconnect for {pad['pad_id']}.")
+        footprints.append(_endpoint_footprint(pad, via, f"TP{index:03d}"))
+
+    tracks = []
+    resistor_segment_count = 0
+    for route in route_report["routes"]:
+        points = route["points_mm"]
+        for start, end in zip(points, points[1:]):
+            tracks.append(_track_segment(
+                start, end, float(route["trace_width_mm"]), "F.Cu"
+            ))
+            resistor_segment_count += 1
+
+    for segment in bus_report["segments"]:
+        tracks.append(_track_segment(
+            segment["start_mm"], segment["end_mm"],
+            float(segment["width_mm"]), segment["layer"],
+        ))
+
+    edge_lines = []
+    corners = (
+        (0.0, 0.0, board_width, 0.0),
+        (board_width, 0.0, board_width, board_height),
+        (board_width, board_height, 0.0, board_height),
+        (0.0, board_height, 0.0, 0.0),
+    )
+    for x1, y1, x2, y2 in corners:
+        edge_lines.append(
+            f'(gr_line (start {_fmt(x1)} {_fmt(y1)}) '
+            f'(end {_fmt(x2)} {_fmt(y2)}) '
+            f'(stroke (width 0.05) (type default)) '
+            f'(layer "Edge.Cuts") (uuid "{_uid()}"))'
+        )
+
+    layers = [
+        '(0 "F.Cu" signal)',
+        '(1 "In1.Cu" signal)',
+        '(2 "In2.Cu" signal)',
+        '(31 "B.Cu" signal)',
+        '(32 "B.Adhes" user "b.adhesive")',
+        '(33 "F.Adhes" user "f.adhesive")',
+        '(34 "B.Paste" user "b.paste")',
+        '(35 "F.Paste" user "f.paste")',
+        '(36 "B.SilkS" user "b.silkscreen")',
+        '(37 "F.SilkS" user "f.silkscreen")',
+        '(38 "B.Mask" user "b.mask")',
+        '(39 "F.Mask" user "f.mask")',
+        '(40 "Dwgs.User" user)',
+        '(41 "Cmts.User" user)',
+        '(42 "Eco1.User" user)',
+        '(43 "Eco2.User" user)',
+        '(44 "Edge.Cuts" user)',
+        '(45 "Margin" user)',
+        '(46 "B.CrtYd" user "b.courtyard")',
+        '(47 "F.CrtYd" user "f.courtyard")',
+        '(48 "B.Fab" user)',
+        '(49 "F.Fab" user)',
+    ]
+    setup = """(setup
+    (last_trace_width 0.3)
+    (trace_clearance 0.2)
+    (zone_clearance 0.2)
+    (trace_min 0.15)
+    (segment_width 0.2)
+    (edge_width 0.05)
+    (via_size 1.0)
+    (via_drill 0.3)
+    (via_min_size 1.0)
+    (via_min_drill 0.3)
+    (uvias_allowed no)
+    (pad_to_mask_clearance 0)
+    (solder_mask_min_width 0.1)
+    (aux_axis_origin 0 0)
+    (grid_origin 0 0)
+    (pcbplotparams
+      (layerselection 0x00010fc_ffffffff)
+      (disableapertmacros false)
+      (usegerberextensions true)
+      (usegerberattributes true)
+      (usegerberadvancedattributes true)
+      (creategerberjobfile false)
+      (svguseinch false)
+      (svgprecision 4)
+      (excludeedgelayer true)
+      (plotframeref false)
+      (viasonmask false)
+      (mode 1)
+      (useauxorigin false)
+      (hpglpennumber 1)
+      (hpglpenspeed 20)
+      (hpglpendiameter 15)
+      (dxfpolygonmode true)
+      (dxfimperialunits false)
+      (dxfusepcbnewfont true)
+      (psnegative false)
+      (psa4output false)
+      (plotreference true)
+      (plotvalue true)
+      (plotinvisibletext false)
+      (sketchpadsonfab false)
+      (subtractmaskfromsilk false)
+      (outputformat 1)
+      (mirror false)
+      (drillshape 1)
+      (scaleselection 1)
+      (outputdirectory "")
+    )
+  )"""
+
+    board_parts = [
+        f'(kicad_pcb (version {_BOARD_VERSION}) (generator "n2s")',
+        f'(general (thickness {_fmt(board_thickness_mm)}))',
+        '(paper "A4")',
+        '(title_block (title "Neural2Silicon fixed-weight copper matrix") '
+        '(rev "prototype"))',
+        '(layers ' + " ".join(layers) + ')',
+        setup,
+        f'(net 0 "")',
+        f'(net 1 "{_NET_NAME}")',
+        *footprints,
+        *edge_lines,
+        *tracks,
+        ')',
+    ]
+    board_text = "\n".join(board_parts) + "\n"
+    report = {
+        "schema": "n2s.kicad-copper-board/v1",
+        "board_file_format_version": _BOARD_VERSION,
+        "board_size_mm": [board_width, board_height],
+        "board_thickness_mm": float(board_thickness_mm),
+        "copper_layers": list(_COPPER_LAYERS),
+        "net_count": 1,
+        "net_name": _NET_NAME,
+        "footprint_count": len(footprints),
+        "plated_through_hole_endpoint_count": len(endpoint_pads),
+        "separate_via_primitive_count": 0,
+        "resistor_track_segment_count": resistor_segment_count,
+        "bus_track_segment_count": len(bus_report["segments"]),
+        "track_segment_count": len(tracks),
+        "board_outline_segment_count": len(edge_lines),
+        "connectivity_model": (
+            "single_continuous_copper_network; KiCad connectivity does not encode "
+            "distributed trace resistance; use the paired SPICE model for electrical behavior"
+        ),
+        "validation": {
+            "all_route_and_bus_geometry_checks_passed": True,
+            "all_endpoint_pads_have_matching_plated_through_hole_geometry": True,
+            "all_tracks_assigned_to_copper_matrix_net": True,
+            "board_outline_is_closed": True,
+        },
+        "limitations": [
+            "KiCad sees the connected copper matrix as one net; distributed trace resistance is modeled separately in SPICE.",
+            "Endpoint interlayer connections are represented by plated through-hole endpoint pads rather than overlapping via-in-pad objects.",
+            "This file has not yet been validated by KiCad DRC or a fabrication CAM tool.",
+            "No analog front-end, connectors, mounting holes, silkscreen labeling or manufacturing panelization is included.",
+        ],
+    }
+    return board_text, report
+
+
+def write_kicad_pcb(
+    route_report: dict[str, Any],
+    bus_report: dict[str, Any],
+    output_path: str | Path,
+    *,
+    board_thickness_mm: float = 1.6,
+) -> dict[str, Any]:
+    """Write a native KiCad PCB board and its machine-readable report."""
+    destination = Path(output_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    board_text, report = build_kicad_pcb(
+        route_report, bus_report, board_thickness_mm=board_thickness_mm
+    )
+    destination.write_text(board_text, encoding="utf-8")
+    report["board_file"] = destination.name
+    report["board_file_bytes"] = destination.stat().st_size
+    report_path = destination.with_name("kicad_board_report.json")
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
