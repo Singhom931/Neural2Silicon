@@ -21,6 +21,47 @@ _COPPER_RESISTIVITY_20C_OHM_M = 1.724e-8
 _COPPER_TEMPERATURE_COEFFICIENT = 0.00393
 
 
+def copper_via_barrel_resistance_ohm(
+    board_thickness_mm: float,
+    finished_hole_diameter_mm: float,
+    plating_thickness_um: float,
+    *,
+    temperature_c: float = 20.0,
+    resistivity_20c_ohm_m: float = _COPPER_RESISTIVITY_20C_OHM_M,
+) -> float:
+    """Return DC resistance of a plated through-hole barrel.
+
+    The barrel is approximated as a uniform cylindrical copper shell. The
+    copper cross-section is the exact annular area from the finished hole
+    diameter and radial plating thickness. This excludes pad spreading,
+    current crowding, surface finish and layer-transition contact effects.
+    """
+    values = {
+        "board_thickness_mm": board_thickness_mm,
+        "finished_hole_diameter_mm": finished_hole_diameter_mm,
+        "plating_thickness_um": plating_thickness_um,
+        "temperature_c": temperature_c,
+        "resistivity_20c_ohm_m": resistivity_20c_ohm_m,
+    }
+    for name, value in values.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    if board_thickness_mm <= 0 or finished_hole_diameter_mm <= 0 or plating_thickness_um <= 0:
+        raise ValueError("Board thickness, finished hole diameter and plating thickness must be positive.")
+    if resistivity_20c_ohm_m <= 0:
+        raise ValueError("Copper resistivity must be positive.")
+    temperature_factor = 1.0 + _COPPER_TEMPERATURE_COEFFICIENT * (temperature_c - 20.0)
+    if temperature_factor <= 0:
+        raise ValueError("Temperature is outside the supported linear copper model.")
+
+    hole_radius_m = finished_hole_diameter_mm * 0.5e-3
+    plating_m = plating_thickness_um * 1e-6
+    outer_radius_m = hole_radius_m + plating_m
+    copper_area_m2 = math.pi * (outer_radius_m**2 - hole_radius_m**2)
+    resistivity = resistivity_20c_ohm_m * temperature_factor
+    return resistivity * (board_thickness_mm * 1e-3) / copper_area_m2
+
+
 def copper_trace_resistance_ohm(
     length_mm: float,
     width_mm: float,
