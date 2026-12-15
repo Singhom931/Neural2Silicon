@@ -90,7 +90,6 @@ def test_electrical_net_tie_board_preserves_logical_nets_and_embeds_resistors():
     assert report["net_count"] == 12
     assert report["footprint_count"] == 32
     assert report["resistor_net_tie_count"] == 32
-    assert report["net_tie_footprint_library_count"] == 32
     assert report["plated_through_hole_endpoint_count"] == 64
     assert report["resistor_track_segment_count"] == 0
     assert report["resistor_copper_polygon_count"] == 32
@@ -110,6 +109,21 @@ def test_electrical_net_tie_board_preserves_logical_nets_and_embeds_resistors():
     assert '(segment ' in board and '(net 1)' in board
     assert "finite distributed resistance remains defined by SPICE" in report["connectivity_model"]
     _assert_balanced_sexpressions(board)
+
+
+def test_electrical_net_tie_writer_emits_all_matching_library_footprints(tmp_path):
+    routes, buses = _reports()
+    report = write_kicad_pcb(
+        routes, buses, tmp_path / "crossbar_electrical.kicad_pcb",
+        electrical_net_ties=True,
+    )
+    library_dir = tmp_path / "N2S.pretty"
+    footprints = sorted(library_dir.glob("CopperResistor_NetTie_*.kicad_mod"))
+    assert len(footprints) == 32
+    assert report["net_tie_footprint_library_count"] == 32
+    assert all("(net_tie_pad_groups \"1,2\")" in path.read_text() for path in footprints)
+    assert all("(fp_poly (pts " in path.read_text() for path in footprints)
+
 
 def test_kicad_export_rejects_failed_bus_clearance():
     routes, buses = _reports()
