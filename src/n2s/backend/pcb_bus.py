@@ -200,6 +200,7 @@ def build_bus_routes(
 
     via_clearance_ok = True
     min_via_track_clearance = float("inf")
+    closest_via_track_pair = None
     for segment in segments:
         a, b = tuple(segment["start_mm"]), tuple(segment["end_mm"])
         for via in vias:
@@ -207,7 +208,17 @@ def build_bus_routes(
                 continue
             distance = _point_segment_distance(tuple(via["center_mm"]), a, b)
             edge_gap = distance - via["diameter_mm"] / 2.0 - segment["width_mm"] / 2.0
-            min_via_track_clearance = min(min_via_track_clearance, edge_gap)
+            if edge_gap < min_via_track_clearance:
+                min_via_track_clearance = edge_gap
+                closest_via_track_pair = {
+                    "via_id": via["via_id"],
+                    "via_net": via["net"],
+                    "segment_id": segment["segment_id"],
+                    "segment_net": segment["net"],
+                    "segment_layer": segment["layer"],
+                    "centerline_distance_mm": distance,
+                    "edge_clearance_mm": edge_gap,
+                }
             if edge_gap < clearance_mm - 1e-8:
                 via_clearance_ok = False
 
@@ -308,6 +319,7 @@ def build_bus_routes(
             "different_net_drills_have_minimum_clearance": drill_pair_clearance_ok,
             "minimum_same_layer_track_edge_clearance_mm": min_track_clearance,
             "minimum_via_to_other_net_track_edge_clearance_mm": min_via_track_clearance,
+            "closest_via_to_other_net_track_pair": closest_via_track_pair,
             "minimum_different_net_via_edge_clearance_mm": min_via_via_clearance,
             "closest_different_net_via_pair": closest_via_pair,
             "minimum_different_net_drill_edge_clearance_mm": min_drill_drill_clearance,
