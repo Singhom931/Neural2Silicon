@@ -388,7 +388,7 @@ def _sky130_analog_spice(
     return 0 if validation["passed"] else 1
 
 
-\n
+
 def _sky130_ota_spice(
     pdk_root: str,
     output_dir: str,
