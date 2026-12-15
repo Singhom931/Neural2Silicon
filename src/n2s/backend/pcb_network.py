@@ -90,8 +90,15 @@ def build_bus_resistance_network(
             if branch_vertical == trunk_vertical:
                 raise ValueError(f"Branch {branch['segment_id']} must meet its trunk perpendicularly.")
             point = (bx2, by2)
-            if abs(bx1 - tx1) <= 1e-9 and abs(by1 - ty1) <= 1e-9:
-                raise ValueError(f"Branch {branch['segment_id']} starts at the trunk; its endpoint must be the junction.")
+            start_on_trunk = (
+                abs(bx1 - tx1) <= 1e-7
+                and min(ty1, ty2) - 1e-7 <= by1 <= max(ty1, ty2) + 1e-7
+            ) if trunk_vertical else (
+                abs(by1 - ty1) <= 1e-7
+                and min(tx1, tx2) - 1e-7 <= bx1 <= max(tx1, tx2) + 1e-7
+            )
+            if start_on_trunk:
+                raise ValueError(f"Branch {branch['segment_id']} must terminate, not originate, at its trunk.")
             if abs(tx1 - tx2) <= 1e-9:
                 if abs(point[0] - tx1) > 1e-7 or not min(ty1, ty2) - 1e-7 <= point[1] <= max(ty1, ty2) + 1e-7:
                     raise ValueError(f"Branch {branch['segment_id']} does not meet its trunk.")
