@@ -236,6 +236,59 @@ def _endpoint_footprint(
 
 
 
+def _polyline_copper_polygon(points: list[list[float]], width: float) -> list[list[float]]:
+    """Return a mitered, closed copper outline for a Manhattan centerline."""
+    if len(points) < 2 or width <= 0:
+        raise ValueError("A copper polygon requires a nonzero polyline and positive width.")
+    local = [[float(p[0]) - float(points[0][0]), float(p[1]) - float(points[0][1])] for p in points]
+    half = float(width) / 2.0
+    directions = []
+    for a, b in zip(local, local[1:]):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        if length <= 1e-9:
+            raise ValueError("Copper centerline contains a zero-length segment.")
+        directions.append((dx / length, dy / length))
+    left = []
+    right = []
+    for index, point in enumerate(local):
+        if index == 0:
+            nx, ny = -directions[0][1], directions[0][0]
+            ox, oy = nx * half, ny * half
+        elif index == len(local) - 1:
+            nx, ny = -directions[-1][1], directions[-1][0]
+            ox, oy = nx * half, ny * half
+        else:
+            prev_u, next_u = directions[index - 1], directions[index]
+            prev_n = (-prev_u[1], prev_u[0])
+            next_n = (-next_u[1], next_u[0])
+            denominator = 1.0 + prev_u[0] * next_u[0] + prev_u[1] * next_u[1]
+            if denominator <= 1e-9:
+                raise ValueError("A 180-degree reversal cannot be offset as a simple copper polygon.")
+            ox = half * (prev_n[0] + next_n[0]) / denominator
+            oy = half * (prev_n[1] + next_n[1]) / denominator
+        left.append([point[0] + ox, point[1] + oy])
+        right.append([point[0] - ox, point[1] - oy])
+    polygon = left + list(reversed(right))
+    # KiCad closes fp_poly outlines; remove consecutive duplicate vertices.
+    cleaned = []
+    for point in polygon:
+        if not cleaned or math.dist(point, cleaned[-1]) > 1e-8:
+            cleaned.append(point)
+    if len(cleaned) < 4:
+        raise ValueError("Copper polygon collapsed to fewer than four vertices.")
+    return cleaned
+
+
+def _fp_copper_polygon(points: list[list[float]], width: float) -> str:
+    polygon = _polyline_copper_polygon(points, width)
+    coordinates = " ".join(f"(xy {_fmt(x)} {_fmt(y)})" for x, y in polygon)
+    return (
+        f'(fp_poly (pts {coordinates}) (stroke (width 0) (type solid)) '
+        f'(fill yes) (layer "F.Cu") (uuid "{_uid()}"))'
+    )
+
+
 def _resistor_net_tie_footprint(
     route: dict[str, Any],
     via_by_pad: dict[str, dict[str, Any]],
@@ -292,6 +345,7 @@ def _resistor_net_tie_footprint(
         f'  (property "Value" "Copper resistor net tie" (at 0 1.2 0) (layer "F.Fab") {_effects()})',
         '  (attr through_hole board_only exclude_from_bom exclude_from_pos_files)',
         '  (net_tie_pad_groups "1,2")',
+        f'  {_fp_copper_polygon(points, width)}',
         *pads, ')',
     ))
 
@@ -378,18 +432,16 @@ def build_kicad_pcb(
 
     tracks = []
     resistor_segment_count = 0
-    for route in route_report["routes"]:
-        points = route["points_mm"]
-        resistor_net = route["terminals"][0]["net"] if electrical_net_ties else _NET_NAME
-        resistor_net_code = net_codes[resistor_net] if electrical_net_ties else 1
-        for start, end in zip(points, points[1:]):
-            if math.dist(start, end) <= 1e-9:
-                continue
-            tracks.append(_track_segment(
-                start, end, float(route["trace_width_mm"]), "F.Cu",
-                resistor_net_code,
-            ))
-            resistor_segment_count += 1
+    if not electrical_net_ties:
+        for route in route_report["routes"]:
+            points = route["points_mm"]
+            for start, end in zip(points, points[1:]):
+                if math.dist(start, end) <= 1e-9:
+                    continue
+                tracks.append(_track_segment(
+                    start, end, float(route["trace_width_mm"]), "F.Cu", 1,
+                ))
+                resistor_segment_count += 1
 
     for segment in bus_report["segments"]:
         net = segment["net"]
@@ -542,6 +594,7 @@ def build_kicad_pcb(
         "plated_through_hole_endpoint_count": len(endpoint_pads),
         "separate_via_primitive_count": 0,
         "resistor_track_segment_count": resistor_segment_count,
+        "resistor_copper_polygon_count": len(route_report["routes"]) if electrical_net_ties else 0,
         "bus_track_segment_count": len(bus_report["segments"]),
         "track_segment_count": len(tracks),
         "board_outline_segment_count": len(edge_lines),
@@ -560,6 +613,7 @@ def build_kicad_pcb(
             "resistor_track_to_foreign_endpoint_pad_clearance_passed": True,
             "all_endpoint_pads_have_matching_plated_through_hole_geometry": True,
             "all_tracks_assigned_to_logical_nets": bool(electrical_net_ties),
+            "all_resistor_paths_are_copper_shapes_inside_net_tie_footprints": bool(electrical_net_ties),
             "all_tracks_assigned_to_copper_matrix_net": not electrical_net_ties,
             "board_outline_is_closed": True,
         },
@@ -634,6 +688,7 @@ def write_kicad_pcb(
   (property "Value" "Copper resistor net tie" (at 0 1.2 0) (layer "F.Fab")
     (effects (font (size 0.6 0.6) (thickness 0.1)) hide))
   (net_tie_pad_groups "1,2")
+  {_fp_copper_polygon([[float(p[0]) - float(start[0]), float(p[1]) - float(start[1])] for p in points], float(route["trace_width_mm"]))}
   (pad "1" thru_hole circle (at 0 0)
     (size {_fmt(first_via["diameter_mm"])} {_fmt(first_via["diameter_mm"])})
     (drill {_fmt(first_via["drill_mm"])}) (layers "*.Cu" "*.Mask"))
