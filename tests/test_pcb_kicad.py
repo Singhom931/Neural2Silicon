@@ -83,11 +83,12 @@ def test_electrical_net_tie_board_preserves_logical_nets_and_embeds_resistors():
     assert report["net_count"] == 12
     assert report["footprint_count"] == 32
     assert report["resistor_net_tie_count"] == 32
+    assert report["net_tie_footprint_library_count"] == 32
     assert report["plated_through_hole_endpoint_count"] == 64
     assert report["resistor_track_segment_count"] > 0
     assert report["bus_track_segment_count"] == 76
     assert report["track_segment_count"] == report["resistor_track_segment_count"] + 76
-    assert board.count('(footprint "N2S:CopperResistor_NetTie"') == 32
+    assert board.count('(footprint "N2S:CopperResistor_NetTie_') == 32
     assert board.count('(net_tie_pad_groups "1,2")') == 32
     assert board.count('(pad "1" thru_hole circle') == 32
     assert board.count('(pad "2" thru_hole circle') == 32

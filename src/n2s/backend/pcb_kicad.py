@@ -241,6 +241,7 @@ def _resistor_net_tie_footprint(
     via_by_pad: dict[str, dict[str, Any]],
     net_codes: dict[str, int],
     reference: str,
+    footprint_name: str,
 ) -> str:
     """Embed one routed copper resistor as a two-pad, intentional net tie."""
     points = route["points_mm"]
@@ -285,7 +286,7 @@ def _resistor_net_tie_footprint(
     if not any(math.dist(a, b) > 1e-9 for a, b in zip(points, points[1:])):
         raise ValueError(f"Resistor route {route['route_id']} has no copper segments.")
     return "\n".join((
-        f'(footprint "N2S:CopperResistor_NetTie" (layer "F.Cu") '
+        f'(footprint "N2S:{footprint_name}" (layer "F.Cu") '
         f'(at {_fmt(start[0])} {_fmt(start[1])} 0) (uuid "{footprint_uuid}")',
         f'  (property "Reference" "{reference}" (at 0 -1.2 0) (layer "F.SilkS") {_effects()})',
         f'  (property "Value" "Copper resistor net tie" (at 0 1.2 0) (layer "F.Fab") {_effects()})',
@@ -365,7 +366,8 @@ def build_kicad_pcb(
     if electrical_net_ties:
         for index, route in enumerate(route_report["routes"], start=1):
             footprints.append(_resistor_net_tie_footprint(
-                route, via_by_pad, net_codes, f"R-CU{index:03d}"
+                route, via_by_pad, net_codes, f"R-CU{index:03d}",
+                f"CopperResistor_NetTie_{index:03d}",
             ))
     else:
         for index, pad in enumerate(endpoint_pads, start=1):
@@ -613,22 +615,36 @@ def write_kicad_pcb(
     (library_dir / "Endpoint_TH.kicad_mod").write_text(
         library_footprint, encoding="utf-8"
     )
-    net_tie_library_footprint = """(footprint "CopperResistor_NetTie"
+    for index, route in enumerate(route_report["routes"], start=1):
+        points = route["points_mm"]
+        start, end = points[0], points[-1]
+        local_end = [float(end[0]) - float(start[0]), float(end[1]) - float(start[1])]
+        first, second = route["terminals"]
+        first_via = via_by_pad[first["pad_id"]]
+        second_via = via_by_pad[second["pad_id"]]
+        footprint_name = f"CopperResistor_NetTie_{index:03d}"
+        footprint_library_text = f\"\"\"(footprint "{footprint_name}"
   (version 20240108)
   (generator "n2s")
   (layer "F.Cu")
   (descr "Two-terminal copper resistor path; SPICE defines finite resistance")
-  (attr through_hole)
+  (attr through_hole board_only exclude_from_bom exclude_from_pos_files)
+  (property "Reference" "REF**" (at 0 -1.2 0) (layer "F.SilkS")
+    (effects (font (size 0.6 0.6) (thickness 0.1)) hide))
+  (property "Value" "Copper resistor net tie" (at 0 1.2 0) (layer "F.Fab")
+    (effects (font (size 0.6 0.6) (thickness 0.1)) hide))
   (net_tie_pad_groups "1,2")
-  (pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.3)
-    (layers "*.Cu" "*.Mask"))
-  (pad "2" thru_hole circle (at 10 0) (size 1 1) (drill 0.3)
-    (layers "*.Cu" "*.Mask"))
+  (pad "1" thru_hole circle (at 0 0)
+    (size {_fmt(first_via["diameter_mm"])} {_fmt(first_via["diameter_mm"])})
+    (drill {_fmt(first_via["drill_mm"])}) (layers "*.Cu" "*.Mask"))
+  (pad "2" thru_hole circle (at {_fmt(local_end[0])} {_fmt(local_end[1])})
+    (size {_fmt(second_via["diameter_mm"])} {_fmt(second_via["diameter_mm"])})
+    (drill {_fmt(second_via["drill_mm"])}) (layers "*.Cu" "*.Mask"))
 )
-"""
-    (library_dir / "CopperResistor_NetTie.kicad_mod").write_text(
-        net_tie_library_footprint, encoding="utf-8"
-    )
+\"\"\"
+        (library_dir / f"{footprint_name}.kicad_mod").write_text(
+            footprint_library_text, encoding="utf-8"
+        )
     library_uri = "$" + "{KIPRJMOD}/N2S.pretty"
     footprint_table = "\n".join((
         "(fp_lib_table",
@@ -644,7 +660,8 @@ def write_kicad_pcb(
     if not project_file.exists():
         project_file.write_text("{}\n", encoding="utf-8")
     report["footprint_library"] = "N2S.pretty/Endpoint_TH.kicad_mod"
-    report["net_tie_footprint_library"] = "N2S.pretty/CopperResistor_NetTie.kicad_mod"
+    report["net_tie_footprint_library"] = "N2S.pretty/CopperResistor_NetTie_*.kicad_mod"
+    report["net_tie_footprint_library_count"] = len(route_report["routes"])
     report["footprint_library_table"] = "fp-lib-table"
     report_path = destination.with_name("kicad_board_report.json")
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
