@@ -305,6 +305,35 @@ jobs:
           for name, item in results.items():
               print(name, "max |output delta| (V):", item["max_abs_output_delta_vs_baseline_volts"])
           PY
+      - name: Validate PCB sensitivity report
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/pcb-copper/generated/bus_sensitivity_report.json").read_text())
+          assert report["schema"] == "n2s.pcb-copper-sensitivity/v1"
+          cases = report["cases"]
+          expected = {
+              "baseline", "copper_25um", "copper_50um",
+              "via_plating_15um", "via_plating_35um",
+              "temperature_0c", "temperature_60c",
+              "board_1p2mm", "board_2p0mm",
+          }
+          assert set(cases) == expected
+          baseline = cases["baseline"]
+          assert all(abs(v) < 1e-12 for v in baseline["output_delta_vs_baseline_volts"].values())
+          assert cases["copper_25um"]["sum_bus_trace_resistance_ohm"] > baseline["sum_bus_trace_resistance_ohm"]
+          assert cases["copper_50um"]["sum_bus_trace_resistance_ohm"] < baseline["sum_bus_trace_resistance_ohm"]
+          assert cases["via_plating_15um"]["sum_via_resistance_ohm"] > baseline["sum_via_resistance_ohm"]
+          assert cases["via_plating_35um"]["sum_via_resistance_ohm"] < baseline["sum_via_resistance_ohm"]
+          assert cases["temperature_0c"]["sum_bus_and_via_resistance_ohm"] < baseline["sum_bus_and_via_resistance_ohm"]
+          assert cases["temperature_60c"]["sum_bus_and_via_resistance_ohm"] > baseline["sum_bus_and_via_resistance_ohm"]
+          assert cases["board_2p0mm"]["sum_via_resistance_ohm"] > cases["board_1p2mm"]["sum_via_resistance_ohm"]
+          for name, item in cases.items():
+              assert len(item["output_volts"]) == 4, name
+              assert all(abs(v) < 1.0 for v in item["output_volts"].values()), name
+          print("PCB sensitivity report passed:", len(cases), "cases")
+          PY
       - name: Install KiCad CLI
         run: |
           sudo add-apt-repository --yes ppa:kicad/kicad-9.0-releases
