@@ -282,6 +282,14 @@ jobs:
                   "frequency_stop_hz": float(frequency[-1]),
                   "column_count": int(rows.shape[1]),
               })
+          report["simulation_performed"] = True
+          report["simulation_execution"] = {
+              "engine": "ngspice",
+              "mode": "batch",
+              "return_code": int(run.returncode),
+              "analysis": "AC",
+              "validated_output_count": len(summaries),
+          }
           report["validation"] = {
               "passed": True,
               "outputs": summaries,
