@@ -396,6 +396,8 @@ def build_kicad_pcb(
     )
     required_bus_checks = (
         "all_bus_segments_inside_board_clearance",
+        "all_bus_vias_inside_board_copper_edge_clearance",
+        "all_bus_drills_inside_board_edge_clearance",
         "different_nets_clear_on_same_copper_layer",
         "through_via_clearance_to_other_net_tracks",
         "different_net_vias_have_minimum_clearance",
