@@ -399,6 +399,7 @@ def build_kicad_pcb(
         "different_nets_clear_on_same_copper_layer",
         "through_via_clearance_to_other_net_tracks",
         "different_net_vias_have_minimum_clearance",
+        "different_net_drills_have_minimum_clearance",
     )
     if not all(route_validation.get(key) for key in required_route_checks):
         raise ValueError("Resistor route geometry has failed validation.")
