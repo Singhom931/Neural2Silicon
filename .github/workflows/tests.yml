@@ -132,15 +132,22 @@ jobs:
             --format excellon --drill-origin absolute --generate-map --map-format gerber \
             artifacts/pcb-copper/generated/crossbar.kicad_pcb
           python - <<'PY'
+          import re
           from pathlib import Path
           root = Path("artifacts/pcb-copper/generated")
-          gerbers = sorted((root / "gerbers").glob("*.gbr"))
+          gerbers = sorted(p for p in (root / "gerbers").iterdir() if p.is_file())
           drills = sorted((root / "drill").glob("*.drl"))
           assert len(gerbers) >= 9, [p.name for p in gerbers]
           assert drills, [p.name for p in (root / "drill").iterdir()]
-          assert any("PTH" in p.name.upper() or "NPTH" in p.name.upper() or "DRILL" in p.name.upper() for p in drills)
+          drill_hits = sum(
+              1
+              for path in drills
+              for line in path.read_text(errors="replace").splitlines()
+              if re.match(r"^X[+-]?\\d+Y[+-]?\\d+", line.strip())
+          )
+          assert drill_hits == 64, {"files": [p.name for p in drills], "hits": drill_hits}
           print("Gerber files:", [p.name for p in gerbers])
-          print("Excellon drill files:", [p.name for p in drills])
+          print("Excellon drill files:", [p.name for p in drills], "hits:", drill_hits)
           PY
       - name: Generate and synthesize demo hardware
         run: |
