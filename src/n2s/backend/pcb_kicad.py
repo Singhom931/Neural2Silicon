@@ -30,7 +30,7 @@ def _uid() -> str:
 
 
 def _effects(*, hidden: bool = True) -> str:
-    suffix = " (hide yes)" if hidden else ""
+    suffix = " hide" if hidden else ""
     return f"(effects (font (size 0.6 0.6) (thickness 0.1)){suffix})"
 
 
@@ -51,7 +51,7 @@ def _track_segment(
     return (
         f'(segment (start {_fmt(start[0])} {_fmt(start[1])}) '
         f'(end {_fmt(end[0])} {_fmt(end[1])}) (width {_fmt(width)}) '
-        f'(layer "{layer}") (net 1) (tstamp "{_uid()}"))'
+        f'(layer "{layer}") (net 1) (tstamp {_uid()}))'
     )
 
 
@@ -240,7 +240,7 @@ def build_kicad_pcb(
     (aux_axis_origin 0 0)
     (grid_origin 0 0)
     (pcbplotparams
-      (layerselection 0x00010fc_ffffffff)
+      (layerselection 0x00010fc)
       (disableapertmacros false)
       (usegerberextensions true)
       (usegerberattributes true)
