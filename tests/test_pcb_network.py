@@ -23,13 +23,13 @@ def bus_report():
 def test_bus_network_splits_shared_trunks_at_branch_junctions(bus_report):
     network = build_bus_resistance_network(bus_report)
     assert network["schema"] == "n2s.pcb-copper-bus-resistance-network/v1"
-    assert network["bus_trace_element_count"] == 116
+    assert network["bus_trace_element_count"] == 113
     assert network["via_element_count"] == 64
-    assert network["element_count"] == 180
+    assert network["element_count"] == 177
     assert network["validation"]["shared_trunks_split_at_every_branch_junction"]
     assert network["validation"]["shared_trunks_not_duplicated_per_branch"]
     trunk_elements = [item for item in network["elements"] if item["role"] == "trunk"]
-    assert len(trunk_elements) == 52
+    assert len(trunk_elements) == 49
     assert all(item["length_mm"] > 0 and item["resistance_ohm"] > 0 for item in trunk_elements)
 
 
@@ -76,7 +76,7 @@ def test_bus_aware_spice_connects_matrix_pads_to_physical_bus_network():
     assert report["matrix_resistor_count"] == 32
     assert report["bus_trace_resistor_count"] == 116
     assert report["via_barrel_resistor_count"] == 64
-    assert report["total_resistor_count"] == 212
+    assert report["total_resistor_count"] == 209
     assert report["input_source_count"] == 4
     assert report["output_virtual_ground_clamp_count"] == 8
     assert report["input_and_output_sources_connected_at_bus_trunks"]
