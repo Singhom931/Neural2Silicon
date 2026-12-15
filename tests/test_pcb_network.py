@@ -74,7 +74,7 @@ def test_bus_aware_spice_connects_matrix_pads_to_physical_bus_network():
 
     assert report["schema"] == "n2s.pcb-bus-aware-spice/v1"
     assert report["matrix_resistor_count"] == 32
-    assert report["bus_trace_resistor_count"] == 116
+    assert report["bus_trace_resistor_count"] == 113
     assert report["via_barrel_resistor_count"] == 64
     assert report["total_resistor_count"] == 209
     assert report["input_source_count"] == 4
