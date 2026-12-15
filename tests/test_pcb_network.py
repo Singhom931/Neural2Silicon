@@ -28,7 +28,7 @@ def test_bus_network_splits_shared_trunks_at_branch_junctions(bus_report):
     assert network["element_count"] == 177
     assert network["validation"]["shared_trunks_split_at_every_branch_junction"]
     assert network["validation"]["shared_trunks_not_duplicated_per_branch"]
-    trunk_elements = [item for item in network["elements"] if item["role"] == "trunk"]
+    trunk_elements = [item for item in network["elements"] if item.get("role") == "trunk"]
     assert len(trunk_elements) == 49
     assert all(item["length_mm"] > 0 and item["resistance_ohm"] > 0 for item in trunk_elements)
 
