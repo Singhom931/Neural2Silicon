@@ -1,7 +1,7 @@
 """Experimental SKY130 five-transistor OTA characterization deck.
 
-The amplifier core uses foundry 1.8 V MOS models. Its tail-current source is
-intentionally ideal in this first stage; this is not yet a closed-loop TIA or
+The amplifier core uses five foundry 1.8 V MOS devices. The tail-gate bias
+reference is ideal in this first stage; this is not yet a closed-loop TIA or
 a signoff-ready analog cell.
 """
 from __future__ import annotations
@@ -30,10 +30,9 @@ def generate_sky130_five_transistor_ota(
     """Render a five-transistor OTA bench using SKY130 primitive MOS models.
 
     The circuit is a classic NMOS differential pair, PMOS current-mirror load,
-    and NMOS tail-current sink. The tail current is provided by an ideal
-    current source for now, so the MOS signal path is transistor-level while
-    bias generation is not. The bench performs operating-point, AC and
-    transient analyses when run by ngspice.
+    and NMOS tail-current sink. The tail MOSFET is transistor-level, but its
+    gate bias is supplied by an ideal voltage reference. The bench performs
+    operating-point, AC and transient analyses when run by ngspice.
     """
     values = {
         "vdd": vdd,
@@ -79,7 +78,7 @@ def generate_sky130_five_transistor_ota(
     lines = [
         "* Neural2Silicon experimental SKY130 five-transistor OTA.",
         "* Signal path: foundry NMOS differential pair + PMOS current-mirror load.",
-        "* Limitation: ideal tail-current source; not a complete TIA or bias generator.",
+        "* Limitation: ideal tail-gate bias reference; not a complete TIA or bias generator.",
         f'.lib "{library_path}" {corner}',
         ".option numdgt=12",
         ".temp 27",
@@ -101,7 +100,7 @@ def generate_sky130_five_transistor_ota(
         ".control",
         "set noaskquit",
         "op",
-        "print v(out) v(nref) v(tail) @m.x  ",
+        "print v(out) v(nref) v(tail) v(vbias)",
         "ac dec 20 1 100Meg",
         "let gain_db = db(v(out))",
         "wrdata ota_ac.dat frequency gain_db",
