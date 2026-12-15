@@ -54,3 +54,139 @@ def generate_nonideal_frontend_spice_deck(
         "included_effects":["finite source resistance","finite op-amp open-loop gain and GBW","op-amp output resistance","output load","feedback capacitance","geometry-derived copper resistance"],
         "omitted_effects":["vendor-specific behavior and verified phase margin","slew rate, rails and common-mode range","offset, bias current, noise, PSRR and CMRR","distributed parasitics and thermal/manufacturing variation"],
         "simulation_performed":False}
+
+
+def generate_vendor_opamp_tia_characterization_deck(
+    model_file: str,
+    subcircuit_name: str,
+    *,
+    instance_pin_order: tuple[str, ...] = ("inp", "inn", "vplus", "vminus", "out"),
+    supply_positive_v: float = 5.0,
+    supply_negative_v: float = -5.0,
+    feedback_resistance_ohm: float = 10_000.0,
+    feedback_capacitance_f: float = 10e-12,
+    load_resistance_ohm: float = 10_000.0,
+    ac_test_current_a: float = 1e-6,
+    transient_peak_current_a: float = 1e-6,
+    transient_rise_time_s: float = 1e-9,
+    transient_width_s: float = 5e-6,
+    transient_period_s: float = 10e-6,
+    transient_stop_s: float = 50e-6,
+    transient_step_s: float = 10e-9,
+) -> tuple[str, dict[str, Any]]:
+    """Build AC/transient TIA testbench around an explicitly supplied op-amp model.
+
+    The caller must verify the vendor subcircuit's actual pin order and supply
+    requirements. This adapter deliberately does not guess a device or pinout.
+    The model's nonlinear rails, slew behavior, noise and compensation are only
+    represented if they exist in the supplied vendor macromodel.
+    """
+    from pathlib import Path
+
+    model_path = Path(model_file).expanduser().resolve()
+    if not model_path.is_file():
+        raise FileNotFoundError(f"Op-amp SPICE model not found: {model_path}")
+    if not subcircuit_name or not subcircuit_name.replace("_", "").isalnum():
+        raise ValueError("subcircuit_name must be a simple SPICE identifier.")
+    if len(instance_pin_order) != 5 or len(set(instance_pin_order)) != 5:
+        raise ValueError("instance_pin_order must contain five unique pin labels.")
+    if set(instance_pin_order) != {"inp", "inn", "vplus", "vminus", "out"}:
+        raise ValueError("Pin labels must be inp, inn, vplus, vminus and out.")
+
+    numeric = {
+        "supply_positive_v": supply_positive_v,
+        "supply_negative_v": supply_negative_v,
+        "feedback_resistance_ohm": feedback_resistance_ohm,
+        "feedback_capacitance_f": feedback_capacitance_f,
+        "load_resistance_ohm": load_resistance_ohm,
+        "ac_test_current_a": ac_test_current_a,
+        "transient_peak_current_a": transient_peak_current_a,
+        "transient_rise_time_s": transient_rise_time_s,
+        "transient_width_s": transient_width_s,
+        "transient_period_s": transient_period_s,
+        "transient_stop_s": transient_stop_s,
+        "transient_step_s": transient_step_s,
+    }
+    for name, value in numeric.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    if supply_positive_v <= 0 or supply_negative_v >= 0:
+        raise ValueError("Use a positive supply rail and a negative supply rail.")
+    for name in ("feedback_resistance_ohm", "load_resistance_ohm",
+                 "ac_test_current_a", "transient_peak_current_a",
+                 "transient_rise_time_s", "transient_width_s",
+                 "transient_period_s", "transient_stop_s", "transient_step_s"):
+        if numeric[name] <= 0:
+            raise ValueError(f"{name} must be positive.")
+    if feedback_capacitance_f < 0:
+        raise ValueError("feedback_capacitance_f cannot be negative.")
+    if transient_width_s + 2 * transient_rise_time_s >= transient_period_s:
+        raise ValueError("Transient pulse width and edges must fit within its period.")
+    if transient_step_s >= transient_stop_s:
+        raise ValueError("Transient step must be smaller than stop time.")
+
+    nodes = {
+        "inp": "0",
+        "inn": "sum",
+        "vplus": "vcc",
+        "vminus": "vee",
+        "out": "out",
+    }
+    ordered_nodes = " ".join(nodes[pin] for pin in instance_pin_order)
+    lines = [
+        "* N2S vendor-model TIA characterization testbench.",
+        "* Verify the supplied model's pin order and supply limits before use.",
+        f'.include "{model_path.as_posix()}"',
+        ".option numdgt=12",
+        ".temp 27",
+        f"VCC vcc 0 DC {supply_positive_v:.12g}",
+        f"VEE vee 0 DC {supply_negative_v:.12g}",
+        f"XU1 {ordered_nodes} {subcircuit_name}",
+        f"RF out sum {feedback_resistance_ohm:.12g}",
+    ]
+    if feedback_capacitance_f:
+        lines.append(f"CF out sum {feedback_capacitance_f:.12g}")
+    lines += [
+        f"RL out 0 {load_resistance_ohm:.12g}",
+        f"IAC 0 sum DC 0 AC {ac_test_current_a:.12g}",
+        (
+            f"ITRAN 0 sum PULSE(0 {transient_peak_current_a:.12g} "
+            f"1u {transient_rise_time_s:.12g} {transient_rise_time_s:.12g} "
+            f"{transient_width_s:.12g} {transient_period_s:.12g})"
+        ),
+        ".control",
+        "set noaskquit",
+        "op",
+        "print v(out)",
+        "ac dec 100 1 100Meg",
+        "let tia_mag = mag(v(out))",
+        "let tia_db = db(v(out))",
+        "wrdata tia_ac_response.csv frequency tia_mag tia_db",
+        "tran {0:.12g} {1:.12g}".format(transient_step_s, transient_stop_s),
+        "wrdata tia_transient_response.csv time v(out)",
+        "quit",
+        ".endc",
+        ".end",
+        "",
+    ]
+    return "\n".join(lines), {
+        "schema": "n2s.vendor-opamp-tia-characterization/v1",
+        "model_file": str(model_path),
+        "subcircuit_name": subcircuit_name,
+        "instance_pin_order": list(instance_pin_order),
+        "supply_positive_v": float(supply_positive_v),
+        "supply_negative_v": float(supply_negative_v),
+        "feedback_resistance_ohm": float(feedback_resistance_ohm),
+        "feedback_capacitance_f": float(feedback_capacitance_f),
+        "load_resistance_ohm": float(load_resistance_ohm),
+        "ac_test_current_a": float(ac_test_current_a),
+        "transient_peak_current_a": float(transient_peak_current_a),
+        "analyses": ["operating_point", "ac_1hz_to_100mhz", "transient_pulse"],
+        "outputs": ["tia_ac_response.csv", "tia_transient_response.csv"],
+        "limitations": [
+            "The supplied subcircuit pin order and supply limits must be checked against its vendor documentation.",
+            "No device is selected by this adapter; the model file is supplied by the user or a later device-selection step.",
+            "Noise, distortion, phase margin and rail recovery are only characterized if suitable analyses are added for the chosen model.",
+            "PCB parasitics, real load and layout-dependent stability are not included in this standalone testbench.",
+        ],
+    }
