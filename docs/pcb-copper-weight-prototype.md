@@ -133,7 +133,7 @@ deck, report = generate_vendor_opamp_tia_characterization_deck(
 )
 ```
 
-Write `deck` to a `.cir` file and run it with ngspice. The testbench writes `tia_ac_response.csv` and `tia_transient_response.csv`. These simulations characterize the supplied macromodel only; they do not include PCB parasitics, real source networks, common-mode variation, noise analysis or a verified phase-margin sweep. Those checks must be added for the selected amplifier and actual board.
+Write `deck` to a `.cir` file and run it with ngspice. The testbench writes `tia_ac_response.csv` and `tia_transient_response.csv`. The backend now also exposes `summarize_vendor_tia_ac_response()` and `summarize_vendor_tia_transient_response()` for validated NumPy samples. The AC summary reports low-frequency transimpedance, the first -3 dB crossing and gain peaking. The transient summary reports final output, peak magnitude, overshoot and settling time against a configurable relative band. Both reject malformed/non-finite sample arrays and label their scope explicitly. These are closed-loop transfer/step-response metrics only; they do not measure loop gain or phase margin. The standalone harness still does not include PCB parasitics, real source networks, common-mode variation, noise analysis or a verified stability sweep.
 
 The electrical budget is still an ideal DC estimate: it assumes ideal input voltage sources and virtual-ground output nodes. It is useful for rejecting obviously excessive current and power, but it is not an amplifier stability, thermal, signal-integrity or transient analysis.
 
