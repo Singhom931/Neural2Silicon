@@ -39,6 +39,7 @@ def _track_segment(
     end: list[float],
     width: float,
     layer: str,
+    net_code: int = 1,
 ) -> str:
     if len(start) != 2 or len(end) != 2:
         raise ValueError("Track endpoints must be two-dimensional.")
@@ -51,7 +52,7 @@ def _track_segment(
     return (
         f'(segment (start {_fmt(start[0])} {_fmt(start[1])}) '
         f'(end {_fmt(end[0])} {_fmt(end[1])}) (width {_fmt(width)}) '
-        f'(layer "{layer}") (net 1) (tstamp {_uid()}))'
+        f'(layer "{layer}") (net {int(net_code)}) (tstamp {_uid()}))'
     )
 
 
@@ -234,12 +235,83 @@ def _endpoint_footprint(
     ))
 
 
+
+def _resistor_net_tie_footprint(
+    route: dict[str, Any],
+    via_by_pad: dict[str, dict[str, Any]],
+    net_codes: dict[str, int],
+    reference: str,
+) -> str:
+    """Embed one routed copper resistor as a two-pad, intentional net tie."""
+    points = route["points_mm"]
+    if len(points) < 2:
+        raise ValueError(f"Resistor route {route['route_id']} has fewer than two points.")
+    start = [float(v) for v in points[0]]
+    end = [float(v) for v in points[-1]]
+    terminals = route["terminals"]
+    if len(terminals) != 2:
+        raise ValueError(f"Resistor route {route['route_id']} must have two terminals.")
+    first, second = terminals
+    for terminal, point in ((first, start), (second, end)):
+        if not all(math.isclose(float(a), float(b), abs_tol=1e-7)
+                   for a, b in zip(terminal["center_mm"], point)):
+            raise ValueError(f"Route endpoint does not match terminal {terminal['pad_id']}.")
+        via = via_by_pad.get(terminal["pad_id"])
+        if via is None:
+            raise ValueError(f"Missing through-hole interconnect for {terminal['pad_id']}.")
+        if not all(math.isclose(float(a), float(b), abs_tol=1e-7)
+                   for a, b in zip(via["center_mm"], point)):
+            raise ValueError(f"Via position does not match terminal {terminal['pad_id']}.")
+    if first["net"] not in net_codes or second["net"] not in net_codes:
+        raise ValueError(f"Unmapped electrical net on route {route['route_id']}.")
+    width = float(route["trace_width_mm"])
+    if width <= 0:
+        raise ValueError("Resistor copper width must be positive.")
+    footprint_uuid = _uid()
+    local_end = [end[0] - start[0], end[1] - start[1]]
+    pads = []
+    for number, terminal in (("1", first), ("2", second)):
+        via = via_by_pad[terminal["pad_id"]]
+        diameter, drill = float(via["diameter_mm"]), float(via["drill_mm"])
+        if not 0 < drill < diameter:
+            raise ValueError(f"Invalid plated-hole dimensions for {terminal['pad_id']}.")
+        pads.append(
+            f'(pad "{number}" thru_hole circle (at {_fmt(0 if number == "1" else local_end[0])} '
+            f'{_fmt(0 if number == "1" else local_end[1])}) '
+            f'(size {_fmt(diameter)} {_fmt(diameter)}) (drill {_fmt(drill)}) '
+            f'(layers "*.Cu" "*.Mask") (net {net_codes[terminal["net"]]} "{terminal["net"]}") '
+            f'(uuid "{_uid()}"))'
+        )
+    copper_lines = []
+    for a, b in zip(points, points[1:]):
+        if math.dist(a, b) <= 1e-9:
+            continue
+        copper_lines.append(
+            f'(fp_line (start {_fmt(float(a[0])-start[0])} {_fmt(float(a[1])-start[1])}) '
+            f'(end {_fmt(float(b[0])-start[0])} {_fmt(float(b[1])-start[1])}) '
+            f'(stroke (width {_fmt(width)}) (type default)) (layer "F.Cu") '
+            f'(uuid "{_uid()}"))'
+        )
+    if not copper_lines:
+        raise ValueError(f"Resistor route {route['route_id']} has no copper segments.")
+    return "\\n".join((
+        f'(footprint "N2S:CopperResistor_NetTie" (layer "F.Cu") '
+        f'(at {_fmt(start[0])} {_fmt(start[1])} 0) (uuid "{footprint_uuid}")',
+        f'  (property "Reference" "{reference}" (at 0 -1.2 0) (layer "F.SilkS") {_effects()})',
+        f'  (property "Value" "Copper resistor net tie" (at 0 1.2 0) (layer "F.Fab") {_effects()})',
+        '  (attr through_hole board_only exclude_from_bom exclude_from_pos_files)',
+        '  (net_tie_pad_groups "1,2")',
+        *copper_lines, *pads, ')',
+    ))
+
+
 def build_kicad_pcb(
     route_report: dict[str, Any],
     bus_report: dict[str, Any],
     *,
     board_thickness_mm: float = 1.6,
     copper_thickness_um: float = 35.0,
+    electrical_net_ties: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Build a native KiCad S-expression board from validated route reports."""
     if not math.isfinite(float(board_thickness_mm)) or board_thickness_mm <= 0:
@@ -292,32 +364,43 @@ def build_kicad_pcb(
     if len(via_by_pad) != len(bus_report["vias"]):
         raise ValueError("Duplicate endpoint through-hole identifiers were found.")
 
+    net_names = [item["net"] for item in bus_report["nets"]]
+    if len(net_names) != len(set(net_names)) or not net_names:
+        raise ValueError("Bus report must contain unique logical net names.")
+    net_codes = {name: index + 1 for index, name in enumerate(net_names)}
     footprints = []
-    for index, pad in enumerate(endpoint_pads, start=1):
-        via = via_by_pad.get(pad["pad_id"])
-        if via is None:
-            raise ValueError(f"Missing through-hole interconnect for {pad['pad_id']}.")
-        footprints.append(_endpoint_footprint(pad, via, f"TP{index:03d}"))
+    if electrical_net_ties:
+        for index, route in enumerate(route_report["routes"], start=1):
+            footprints.append(_resistor_net_tie_footprint(
+                route, via_by_pad, net_codes, f"R-CU{index:03d}"
+            ))
+    else:
+        for index, pad in enumerate(endpoint_pads, start=1):
+            via = via_by_pad.get(pad["pad_id"])
+            if via is None:
+                raise ValueError(f"Missing through-hole interconnect for {pad['pad_id']}.")
+            footprints.append(_endpoint_footprint(pad, via, f"TP{index:03d}"))
 
     tracks = []
     resistor_segment_count = 0
-    for route in route_report["routes"]:
-        points = route["points_mm"]
-        for start, end in zip(points, points[1:]):
-            # The centerline builder can retain duplicate vertices where a
-            # quantized serpentine run collapses to zero length. They are not
-            # copper geometry and must not become zero-length KiCad segments.
-            if math.dist(start, end) <= 1e-9:
-                continue
-            tracks.append(_track_segment(
-                start, end, float(route["trace_width_mm"]), "F.Cu"
-            ))
-            resistor_segment_count += 1
+    if not electrical_net_ties:
+        for route in route_report["routes"]:
+            points = route["points_mm"]
+            for start, end in zip(points, points[1:]):
+                if math.dist(start, end) <= 1e-9:
+                    continue
+                tracks.append(_track_segment(
+                    start, end, float(route["trace_width_mm"]), "F.Cu"
+                ))
+                resistor_segment_count += 1
 
     for segment in bus_report["segments"]:
+        net = segment["net"]
+        if net not in net_codes:
+            raise ValueError(f"Bus segment references unknown net {net}.")
         tracks.append(_track_segment(
             segment["start_mm"], segment["end_mm"],
-            float(segment["width_mm"]), segment["layer"],
+            float(segment["width_mm"]), segment["layer"], net_codes[net],
         ))
 
     edge_lines = []
@@ -428,7 +511,7 @@ def build_kicad_pcb(
         '(layers ' + " ".join(layers) + ')',
         setup,
         f'(net 0 "")',
-        f'(net 1 "{_NET_NAME}")',
+        *[f'(net {code} "{name}")' for name, code in net_codes.items()],
         *footprints,
         *edge_lines,
         *tracks,
@@ -436,7 +519,7 @@ def build_kicad_pcb(
     ]
     board_text = "\n".join(board_parts) + "\n"
     report = {
-        "schema": "n2s.kicad-copper-board/v1",
+        "schema": "n2s.kicad-copper-board/v2" if electrical_net_ties else "n2s.kicad-copper-board/v1",
         "board_file_format_version": _BOARD_VERSION,
         "board_size_mm": [board_width, board_height],
         "board_thickness_mm": float(board_thickness_mm),
@@ -450,8 +533,11 @@ def build_kicad_pcb(
             "assumption": "generic 4-layer 1.6 mm stackup; confirm with board house before fabrication",
         },
         "copper_layers": list(_COPPER_LAYERS),
-        "net_count": 1,
-        "net_name": _NET_NAME,
+        "net_count": len(net_codes) if electrical_net_ties else 1,
+        "net_names": net_names if electrical_net_ties else [_NET_NAME],
+        "net_name": None if electrical_net_ties else _NET_NAME,
+        "electrical_net_ties": bool(electrical_net_ties),
+        "resistor_net_tie_count": len(route_report["routes"]) if electrical_net_ties else 0,
         "footprint_count": len(footprints),
         "plated_through_hole_endpoint_count": len(endpoint_pads),
         "separate_via_primitive_count": 0,
@@ -460,6 +546,10 @@ def build_kicad_pcb(
         "track_segment_count": len(tracks),
         "board_outline_segment_count": len(edge_lines),
         "connectivity_model": (
+            "32 routed copper resistors represented as individual two-pad net-tie footprints; "
+            "12 logical nets retained in KiCad; net-tie copper is still a zero-ohm short in "
+            "KiCad connectivity and finite distributed resistance remains defined by SPICE"
+            if electrical_net_ties else
             "single_continuous_copper_network; KiCad connectivity does not encode "
             "distributed trace resistance; use the paired SPICE model for electrical behavior"
         ),
@@ -469,10 +559,14 @@ def build_kicad_pcb(
             "inter_route_resistor_track_clearance_passed": True,
             "resistor_track_to_foreign_endpoint_pad_clearance_passed": True,
             "all_endpoint_pads_have_matching_plated_through_hole_geometry": True,
-            "all_tracks_assigned_to_copper_matrix_net": True,
+            "all_tracks_assigned_to_logical_nets": bool(electrical_net_ties),
+            "all_tracks_assigned_to_copper_matrix_net": not electrical_net_ties,
             "board_outline_is_closed": True,
         },
         "limitations": [
+            ("KiCad sees each resistor bridge as an intentional net tie between logical nets; "
+             "the net tie itself is not a finite-resistance component.")
+            if electrical_net_ties else
             "KiCad sees the connected copper matrix as one net; distributed trace resistance is modeled separately in SPICE.",
             "Endpoint interlayer connections are represented by plated through-hole endpoint pads rather than overlapping via-in-pad objects.",
             "This file has not yet been validated by KiCad DRC or a fabrication CAM tool.",
@@ -489,6 +583,7 @@ def write_kicad_pcb(
     *,
     board_thickness_mm: float = 1.6,
     copper_thickness_um: float = 35.0,
+    electrical_net_ties: bool = False,
 ) -> dict[str, Any]:
     """Write a native KiCad PCB board and its machine-readable report."""
     destination = Path(output_path)
@@ -496,6 +591,7 @@ def write_kicad_pcb(
     board_text, report = build_kicad_pcb(
         route_report, bus_report, board_thickness_mm=board_thickness_mm,
         copper_thickness_um=copper_thickness_um,
+        electrical_net_ties=electrical_net_ties,
     )
     destination.write_text(board_text, encoding="utf-8")
     report["board_file"] = destination.name

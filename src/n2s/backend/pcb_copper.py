@@ -646,6 +646,21 @@ def write_pcb_copper_prototype(
         routes, buses, destination / "crossbar.kicad_pcb",
         copper_thickness_um=float(design["copper_thickness_um"]),
     )
+    electrical_board = write_kicad_pcb(
+        routes, buses, destination / "electrical" / "crossbar_electrical.kicad_pcb",
+        copper_thickness_um=float(design["copper_thickness_um"]),
+        electrical_net_ties=True,
+    )
+    design["electrical_kicad_board_reference"] = {
+        "schema": electrical_board["schema"],
+        "board_file": "electrical/crossbar_electrical.kicad_pcb",
+        "footprint_count": electrical_board["footprint_count"],
+        "resistor_net_tie_count": electrical_board["resistor_net_tie_count"],
+        "track_segment_count": electrical_board["track_segment_count"],
+        "net_count": electrical_board["net_count"],
+        "net_names": electrical_board["net_names"],
+        "connectivity_model": electrical_board["connectivity_model"],
+    }
     design["kicad_board_reference"] = {
         "schema": kicad_board["schema"],
         "board_file": kicad_board["board_file"],

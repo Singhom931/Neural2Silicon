@@ -74,6 +74,31 @@ def test_kicad_export_contains_four_layer_board_and_all_copper_geometry():
     _assert_balanced_sexpressions(board)
 
 
+
+def test_electrical_net_tie_board_preserves_logical_nets_and_embeds_resistors():
+    routes, buses = _reports()
+    board, report = build_kicad_pcb(routes, buses, electrical_net_ties=True)
+
+    assert report["schema"] == "n2s.kicad-copper-board/v2"
+    assert report["net_count"] == 12
+    assert report["footprint_count"] == 32
+    assert report["resistor_net_tie_count"] == 32
+    assert report["plated_through_hole_endpoint_count"] == 64
+    assert report["resistor_track_segment_count"] == 0
+    assert report["bus_track_segment_count"] == 76
+    assert report["track_segment_count"] == 76
+    assert board.count('(footprint "N2S:CopperResistor_NetTie"') == 32
+    assert board.count('(net_tie_pad_groups "1,2")') == 32
+    assert board.count('(pad "1" thru_hole circle') == 32
+    assert board.count('(pad "2" thru_hole circle') == 32
+    assert '(net 1 "VIN_0")' in board
+    assert '(net 5 "SUM_P_0")' in board or any(f'(net {i} "SUM_P_0")' in board for i in range(1, 13))
+    assert '(net 12 "SUM_N_3")' in board or any(f'(net {i} "SUM_N_3")' in board for i in range(1, 13))
+    assert '(net 1 "COPPER_MATRIX")' not in board
+    assert report["validation"]["all_tracks_assigned_to_logical_nets"]
+    assert "finite distributed resistance remains defined by SPICE" in report["connectivity_model"]
+    _assert_balanced_sexpressions(board)
+
 def test_kicad_export_rejects_failed_bus_clearance():
     routes, buses = _reports()
     buses["validation"]["through_via_clearance_to_other_net_tracks"] = False
