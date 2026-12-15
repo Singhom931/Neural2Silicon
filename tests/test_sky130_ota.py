@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from n2s.backend.sky130_ota import generate_sky130_five_transistor_ota
+from n2s.backend.sky130_ota import generate_sky130_ota
 
 
 def _fake_pdk(root: Path) -> Path:
@@ -20,14 +20,14 @@ def test_sky130_ota_deck_uses_foundry_mos_primitives_and_three_analyses(tmp_path
     deck, report = generate_sky130_five_transistor_ota(pdk_root=tmp_path)
 
     assert f'.lib "{library.resolve()}" tt' in deck
-    assert deck.count("sky130_fd_pr__nfet_01v8") == 3
+    assert deck.count("sky130_fd_pr__nfet_01v8") == 4
     assert deck.count("sky130_fd_pr__pfet_01v8") == 2
-    assert "X_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8" in deck
+    assert "X_NBIAS vbias vbias 0 0 sky130_fd_pr__nfet_01v8" in deck\n    assert "X_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8" in deck\n    assert "X_BIAS_RES vdd vbias 0 sky130_fd_pr__res_high_po" in deck
     assert "ac dec 20 1 100Meg" in deck
     assert "tran 1n 10u" in deck
-    assert report["backend"] == "sky130_5t_ota"
+    assert report["backend"] == "sky130_ota_with_mos_bias_mirror"
     assert report["simulation_performed"] is False
-    assert report["biasing"]["implementation"] == "ideal_voltage_reference_to_tail_mosfet_gate"
+    assert report["biasing"]["implementation"] == "pdk_pplus_poly_resistor_and_diode_connected_nmos_current_mirror"
 
 
 def test_sky130_ota_rejects_invalid_corner_and_supply(tmp_path):
