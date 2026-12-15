@@ -173,6 +173,11 @@ def build_kicad_pcb(
     for route in route_report["routes"]:
         points = route["points_mm"]
         for start, end in zip(points, points[1:]):
+            # The centerline builder can retain duplicate vertices where a
+            # quantized serpentine run collapses to zero length. They are not
+            # copper geometry and must not become zero-length KiCad segments.
+            if math.dist(start, end) <= 1e-9:
+                continue
             tracks.append(_track_segment(
                 start, end, float(route["trace_width_mm"]), "F.Cu"
             ))
