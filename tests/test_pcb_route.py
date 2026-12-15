@@ -85,6 +85,9 @@ def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
     assert buses["validation"]["different_net_vias_have_minimum_clearance"]
     assert buses["validation"]["minimum_different_net_via_edge_clearance_mm"] >= 0.20 - 1e-8
     assert buses["validation"]["closest_different_net_via_pair"] is not None
+    assert buses["validation"]["different_net_drills_have_minimum_clearance"]
+    assert buses["validation"]["minimum_different_net_drill_edge_clearance_mm"] >= 0.25 - 1e-8
+    assert buses["validation"]["closest_different_net_drill_pair"] is not None
     def point_segment_distance(point, start, end):
         px, py = point
         ax, ay = start
@@ -133,6 +136,10 @@ def test_layered_bus_router_connects_every_pad_with_vias_and_checks_clearance():
                 first["diameter_mm"] + second["diameter_mm"]
             ) / 2.0
             assert copper_gap >= buses["clearance_mm"] - 1e-8
+            drill_gap = center_distance - (
+                first["drill_mm"] + second["drill_mm"]
+            ) / 2.0
+            assert drill_gap >= buses["drill_clearance_mm"] - 1e-8
 
     for via in buses["vias"]:
         assert via["diameter_mm"] > via["drill_mm"] > 0
