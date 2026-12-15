@@ -785,10 +785,17 @@ def write_pcb_copper_prototype(
     frontend_deck, frontend_report = generate_nonideal_frontend_spice_deck(design, vector)
     from .pcb_route import write_resistor_route_artifacts
     from .pcb_bus import build_bus_routes
+    from .pcb_network import build_bus_resistance_network
     from .pcb_kicad import write_kicad_pcb
 
     routes = write_resistor_route_artifacts(design, destination)
     buses = build_bus_routes(routes)
+    bus_network = build_bus_resistance_network(
+        buses, copper_thickness_um=float(design["copper_thickness_um"])
+    )
+    (destination / "bus_resistance_network.json").write_text(
+        json.dumps(bus_network, indent=2) + "\\n", encoding="utf-8"
+    )
     (destination / "bus_routes.json").write_text(
         json.dumps(buses, indent=2) + "\n", encoding="utf-8"
     )
@@ -829,6 +836,15 @@ def write_pcb_copper_prototype(
         "connectivity_status": routes["connectivity_status"],
         "manufacturing_status": routes["manufacturing_status"],
         "max_abs_centerline_length_error_mm": routes["validation"]["max_abs_centerline_length_error_mm"],
+    }
+    design["bus_resistance_network_reference"] = {
+        "schema": bus_network["schema"],
+        "node_count": bus_network["node_count"],
+        "element_count": bus_network["element_count"],
+        "bus_trace_element_count": bus_network["bus_trace_element_count"],
+        "via_element_count": bus_network["via_element_count"],
+        "stackup_assumption": bus_network["stackup_assumption"],
+        "validation": bus_network["validation"],
     }
     design["physical_bus_reference"] = {
         "schema": buses["schema"],
