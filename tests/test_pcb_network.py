@@ -55,6 +55,17 @@ def test_bus_network_rejects_invalid_stackup(bus_report):
         build_bus_resistance_network(bus_report, board_thickness_mm=0.5)
 
 
+@pytest.mark.parametrize("drill_mm", [0.0, -0.3, float("nan"), float("inf")])
+def test_bus_network_rejects_invalid_via_drill_geometry(bus_report, drill_mm):
+    malformed = {
+        **bus_report,
+        "vias": [dict(via) for via in bus_report["vias"]],
+    }
+    malformed["vias"][0]["drill_mm"] = drill_mm
+    with pytest.raises(ValueError, match="finished hole diameter"):
+        build_bus_resistance_network(malformed)
+
+
 def test_bus_aware_spice_connects_matrix_pads_to_physical_bus_network():
     from n2s.backend.pcb_network import generate_bus_aware_spice_deck
 
