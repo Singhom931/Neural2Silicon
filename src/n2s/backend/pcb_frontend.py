@@ -10,6 +10,7 @@ def generate_nonideal_frontend_spice_deck(
     input_driver_resistance_ohm: float = 0.01, opamp_open_loop_gain: float = 1e5,
     opamp_gain_bandwidth_hz: float = 10e6, opamp_output_resistance_ohm: float = 20.0,
     output_load_resistance_ohm: float = 10e3, feedback_capacitance_f: float = 1e-12,
+    ac_input_voltage_scale_v: float | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Generate a one-pole finite-Aol/GBW TIA deck; not a vendor model."""
     vector=np.asarray(input_vector,dtype=np.float64).reshape(-1)
@@ -25,11 +26,16 @@ def generate_nonideal_frontend_spice_deck(
     if vals["input_driver_resistance_ohm"]<0 or vals["opamp_output_resistance_ohm"]<0 or vals["feedback_capacitance_f"]<0:
         raise ValueError("Resistances and feedback capacitance cannot be negative.")
     if opamp_open_loop_gain<=1: raise ValueError("opamp_open_loop_gain must exceed unity.")
+    if ac_input_voltage_scale_v is not None and (not math.isfinite(float(ac_input_voltage_scale_v)) or ac_input_voltage_scale_v <= 0):
+        raise ValueError("ac_input_voltage_scale_v must be finite and positive when enabled.")
     fp=opamp_gain_bandwidth_hz/opamp_open_loop_gain
     rdom=1e6; cdom=1/(2*math.pi*fp*rdom); gm=opamp_open_loop_gain/rdom
     lines=["* N2S finite-gain analog front-end exploration deck.","* Generic one-pole op-amp TIA model; no vendor/stability qualification.",".option numdgt=12",".temp 20",""]
     for j,x in enumerate(vector):
-        lines.append(f"V_IN_{j} src_{j} 0 DC {input_voltage_scale_v*x:.12g}")
+        source = f"V_IN_{j} src_{j} 0 DC {input_voltage_scale_v*x:.12g}"
+        if ac_input_voltage_scale_v is not None:
+            source += f" AC {ac_input_voltage_scale_v*x:.12g}"
+        lines.append(source)
         lines.append(f"R_DRV_{j} src_{j} vin_{j} {input_driver_resistance_ohm:.12g}" if input_driver_resistance_ohm else f"V_LINK_{j} src_{j} vin_{j} DC 0")
     cells={(int(c["output_index"]),int(c["input_index"])):c for c in design["cells"]}
     if set(cells)!={(i,j) for i in range(rows) for j in range(cols)}: raise ValueError("Missing or duplicate matrix cells.")
@@ -45,7 +51,17 @@ def generate_nonideal_frontend_spice_deck(
     weights=np.asarray(design["reconstructed_weights_after_length_quantization"],dtype=np.float64)
     scale=float(design["conductance_scale_siemens_per_weight"])
     ref=transimpedance_ohm*input_voltage_scale_v*scale*(weights@vector)
-    lines += ["",".control","set noaskquit","op"]+[f"print v(out_diff_{i})" for i in range(rows)]+["quit",".endc",".end",""]
+    control_lines=["",".control","set noaskquit","op"]+[f"print v(out_diff_{i})" for i in range(rows)]
+    if ac_input_voltage_scale_v is not None:
+        control_lines.append("ac dec 100 1 100Meg")
+        for i in range(rows):
+            control_lines += [
+                f"let tia_mag_{i} = mag(v(out_diff_{i}))",
+                f"let tia_db_{i} = db(v(out_diff_{i}))",
+                f"wrdata tia_ac_response_{i}.csv frequency tia_mag_{i} tia_db_{i}",
+            ]
+    control_lines += ["quit",".endc",".end",""]
+    lines += control_lines
     return "\n".join(lines),{
         "schema":"n2s.pcb-copper-nonideal-frontend/v1","model":"single_pole_finite_gain_voltage_controlled_opamp",
         "matrix_shape":[rows,cols],"output_nodes":[f"out_diff_{i}" for i in range(rows)],
@@ -53,6 +69,14 @@ def generate_nonideal_frontend_spice_deck(
         "parameters":{**{k:float(v) for k,v in vals.items()},"dominant_pole_hz":fp,"dominant_node_resistance_ohm":rdom,"dominant_node_capacitance_f":cdom,"opamp_transconductance_siemens":gm},
         "included_effects":["finite source resistance","finite op-amp open-loop gain and GBW","op-amp output resistance","output load","feedback capacitance","geometry-derived copper resistance"],
         "omitted_effects":["vendor-specific behavior and verified phase margin","slew rate, rails and common-mode range","offset, bias current, noise, PSRR and CMRR","distributed parasitics and thermal/manufacturing variation"],
+        "ac_characterization": {
+            "enabled": ac_input_voltage_scale_v is not None,
+            "input_voltage_scale_v": None if ac_input_voltage_scale_v is None else float(ac_input_voltage_scale_v),
+            "frequency_range_hz": [1.0, 100e6] if ac_input_voltage_scale_v is not None else None,
+            "points_per_decade": 100 if ac_input_voltage_scale_v is not None else None,
+            "output_files": [f"tia_ac_response_{i}.csv" for i in range(rows)] if ac_input_voltage_scale_v is not None else [],
+            "scope": "small-signal end-to-end response for the supplied input vector; not a loop-gain or phase-margin measurement",
+        },
         "simulation_performed":False}
 
 
