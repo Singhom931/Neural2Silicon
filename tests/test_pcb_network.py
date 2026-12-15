@@ -279,3 +279,72 @@ def test_integrated_bus_driver_and_finite_gain_tia_converge_to_matrix_reference(
         * (reconstructed @ inputs)
     )
     np.testing.assert_allclose(actual, expected, rtol=2e-3, atol=2e-7)
+
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is required for integrated frontend simulation")
+def test_realistic_bus_parasitics_change_integrated_frontend_outputs(tmp_path):
+    from n2s.backend.pcb_network import (
+        build_bus_resistance_network,
+        generate_bus_aware_finite_gain_frontend_spice_deck,
+    )
+
+    weights = np.array([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64)
+    inputs = np.array([0.5, -0.25, 0.75, 1.0], dtype=np.float64)
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    buses = build_bus_routes(routes)
+    realistic_network = build_bus_resistance_network(buses)
+    near_ideal_network = build_bus_resistance_network(buses)
+    # Keep the same matrix, source and amplifier model in both simulations;
+    # only collapse bus/via resistance in the reference fixture.
+    for element in near_ideal_network["elements"]:
+        element["resistance_ohm"] *= 1e-9
+
+    common = {
+        "input_voltage_scale_v": 1e-3,
+        "input_driver_resistance_ohm": 0.01,
+        "transimpedance_ohm": 10.0,
+        "opamp_open_loop_gain": 1e5,
+        "opamp_gain_bandwidth_hz": 10e6,
+        "opamp_output_resistance_ohm": 20.0,
+        "output_load_resistance_ohm": 10e3,
+        "feedback_capacitance_f": 1e-12,
+    }
+
+    def simulate(network, filename):
+        deck, report = generate_bus_aware_finite_gain_frontend_spice_deck(
+            design, network, routes, inputs, **common
+        )
+        assert report["bus_network_resistor_count"] == 177
+        path = tmp_path / filename
+        path.write_text(deck, encoding="utf-8")
+        result = subprocess.run(
+            ["ngspice", "-b", path.name],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+        )
+        log = result.stdout + "\\n" + result.stderr
+        assert result.returncode == 0, log
+        matches = re.findall(
+            r"v\\(out_diff_(\\d+)\\)\\s*=\\s*([-+0-9.eE]+)",
+            log,
+            flags=re.IGNORECASE,
+        )
+        values = {int(row): float(value) for row, value in matches}
+        assert set(values) == set(range(weights.shape[0])), log
+        output = np.array([values[row] for row in range(weights.shape[0])])
+        assert np.all(np.isfinite(output))
+        return output
+
+    actual = simulate(realistic_network, "realistic_bus.cir")
+    reference = simulate(near_ideal_network, "near_ideal_bus.cir")
+    # A nonzero delta confirms the distributed copper/via network is active
+    # in the end-to-end model, rather than merely present in the netlist.
+    assert float(np.max(np.abs(actual - reference))) > 1e-12
