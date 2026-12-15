@@ -58,6 +58,7 @@ def build_bus_routes(
     via_diameter_mm: float = 1.00,
     via_drill_mm: float = 0.30,
     clearance_mm: float = 0.20,
+    drill_clearance_mm: float = 0.25,
 ) -> dict[str, Any]:
     """Connect all endpoint pads to column/row buses on three distinct layers."""
     for name, value in {
@@ -65,6 +66,7 @@ def build_bus_routes(
         "via_diameter_mm": via_diameter_mm,
         "via_drill_mm": via_drill_mm,
         "clearance_mm": clearance_mm,
+        "drill_clearance_mm": drill_clearance_mm,
     }.items():
         if not math.isfinite(float(value)) or value <= 0:
             raise ValueError(f"{name} must be finite and positive.")
@@ -208,6 +210,34 @@ def build_bus_routes(
             if edge_gap < clearance_mm - 1e-8:
                 via_pair_clearance_ok = False
 
+    drill_pair_clearance_ok = True
+    min_drill_drill_clearance = float("inf")
+    closest_drill_pair = None
+    for index, first in enumerate(vias):
+        ax, ay = map(float, first["center_mm"])
+        for second in vias[index + 1:]:
+            if first["net"] == second["net"]:
+                continue
+            bx, by = map(float, second["center_mm"])
+            center_distance = math.hypot(bx - ax, by - ay)
+            edge_gap = center_distance - (
+                float(first["drill_mm"]) + float(second["drill_mm"])
+            ) / 2.0
+            if edge_gap < min_drill_drill_clearance:
+                min_drill_drill_clearance = edge_gap
+                closest_drill_pair = {
+                    "via_a": first["via_id"],
+                    "via_b": second["via_id"],
+                    "net_a": first["net"],
+                    "net_b": second["net"],
+                    "center_distance_mm": center_distance,
+                    "edge_clearance_mm": edge_gap,
+                }
+            if edge_gap < drill_clearance_mm - 1e-8:
+                drill_pair_clearance_ok = False
+
+    if min_drill_drill_clearance == float("inf"):
+        min_drill_drill_clearance = None
     if min_via_via_clearance == float("inf"):
         min_via_via_clearance = None
     if min_track_clearance == float("inf"):
@@ -227,6 +257,7 @@ def build_bus_routes(
         },
         "bus_track_width_mm": bus_track_width_mm,
         "clearance_mm": clearance_mm,
+        "drill_clearance_mm": drill_clearance_mm,
         "via": {"type": "through_hole", "diameter_mm": via_diameter_mm, "drill_mm": via_drill_mm},
         "net_count": len(nets),
         "endpoint_via_count": len(vias),
@@ -239,17 +270,20 @@ def build_bus_routes(
             "different_nets_clear_on_same_copper_layer": same_layer_clearance_ok,
             "through_via_clearance_to_other_net_tracks": via_clearance_ok,
             "different_net_vias_have_minimum_clearance": via_pair_clearance_ok,
+            "different_net_drills_have_minimum_clearance": drill_pair_clearance_ok,
             "minimum_same_layer_track_edge_clearance_mm": min_track_clearance,
             "minimum_via_to_other_net_track_edge_clearance_mm": min_via_track_clearance,
             "minimum_different_net_via_edge_clearance_mm": min_via_via_clearance,
             "closest_different_net_via_pair": closest_via_pair,
+            "minimum_different_net_drill_edge_clearance_mm": min_drill_drill_clearance,
+            "closest_different_net_drill_pair": closest_drill_pair,
         },
         "connectivity_status": "logical_bus_centerlines_connect_each_endpoint_to_its_net_trunk",
         "manufacturing_status": "routing_centerlines_and_through_vias_only_not_kicad_drc",
         "limitations": [
             "All endpoint vias are modeled as through-hole vias; annular rings and drill clearances are simplified.",
             "Bus routes are orthogonal centerlines, not offset copper polygons.",
-            "Via clearance checks cover other-net bus centerlines and other-net via copper edges, but not full copper pours, solder mask, drill-to-drill rules or fabrication tolerances.",
+            "Via clearance checks cover other-net bus centerlines and via copper edges; drill-to-drill spacing is checked separately, but full copper pours, solder mask and fabrication tolerances remain outside this router.",
             "No KiCad board, DRC, Gerber or drill files are generated.",
         ],
     }
