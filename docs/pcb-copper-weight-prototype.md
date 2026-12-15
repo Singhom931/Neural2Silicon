@@ -56,7 +56,62 @@ The centerline router uses horizontal runs separated by trace-width-plus-clearan
 
 Copper has very low resistivity. The initial low-ohm encoding range is chosen to keep required trace lengths within a small cell; it implies low input voltages and appreciable currents. The analog front end must be designed for the selected conductance, voltage, current, and TIA feedback resistance. The original `matrix.spice` deck remains the ideal-bus baseline. The additional `matrix_with_bus_parasitics.spice` deck connects each matrix-trace resistor through its endpoint via and routed branch/trunk resistors to the input and differential-output buses. Its sources and virtual-ground clamps remain ideal, and its stackup/plating values are provisional. The additional `frontend.spice` deck uses a generic finite-gain, single-pole op-amp macromodel and includes source/output resistance, feedback capacitance and output loading. It still omits rails, slew rate, noise, input bias/offset, nonlinear behavior, vendor-specific compensation and verified stability margins.
 
-The next engineering milestone is to validate the distributed-bus deck against ngspice and then add an electrically explicit analog front end: input drivers, transimpedance amplifiers, output stages, supply rails, connectors and protection. Replace the generic one-pole op-amp model with vendor macromodels, then run AC, transient, noise, stability, current and thermal analyses. Only after circuit-level validation and board-house DFM should a physical prototype be ordered.
+## Current engineering status and remaining gates
+
+The distributed bus/via network is now exercised in CI with ngspice. The
+workflow checks all four output nodes, verifies convergence toward the ideal
+matrix when bus/via resistances are collapsed, and compares the distributed
+bus-only result with a generic finite-gain TIA result. Stackup, temperature,
+trace and bus resistance sensitivity cases are also generated and validated.
+KiCad DRC and Gerber/Excellon export run in CI for both board representations.
+
+These results establish reproducible software and CAD behavior for the
+prototype. They do not establish a qualified analog circuit or a
+manufacturable board. In particular:
+
+1. The bus-aware SPICE model still uses ideal input voltage sources and ideal
+   summing-node interfaces. The standalone generic TIA model uses a
+   single-pole behavioural amplifier. Neither is a vendor-qualified system.
+2. The vendor-op-amp harness currently emits operating-point, AC transfer and
+   pulse-transient analyses. It does not calculate loop gain or phase margin,
+   integrated output noise, supply/load corners or a complete thermal budget.
+3. No amplifier, input driver, ADC, supply rails, protection components or
+   connector scheme has been selected. Electrical requirements must be frozen
+   before component selection.
+4. The KiCad board uses logical net-ties for the copper resistor paths. These
+   represent connectivity for CAD review, not physical finite-resistance
+   elements. Use the distributed SPICE network for electrical predictions.
+5. Stackup and plating assumptions remain provisional. No field-solver
+   extraction, board-house DFM approval or physical measurement is available.
+
+### Next implementation sequence
+
+1. Extend the vendor-model harness and its automated result parser so a
+   supplied, documented macromodel can be characterized reproducibly. Add
+   explicit pass/fail checks for DC operating point, closed-loop AC response,
+   transient settling and output swing. Add a separate loop-stability
+   measurement only after its injection topology has been independently
+   validated against a known stable/unstable test circuit; do not infer phase
+   margin from the closed-loop transfer curve.
+2. Add realistic source/driver impedance and the distributed copper network
+   to the same electrical testbench, preserving the ideal-bus model as a
+   regression reference.
+3. Define the required input range, bandwidth/latency, output/ADC range,
+   resolution/noise budget, supply rails and power limits. Use those
+   requirements to select candidate components rather than assuming the
+   exploratory 0.1 mV / 100 ohm point is final.
+4. Add model-backed noise, load, supply, temperature and component-tolerance
+   analysis. Include thermal/current-density checks and documented limits.
+5. Complete graph-to-PCB mapping for activation and inter-layer interfaces.
+   A Linear-only board export is not a complete neural-network implementation.
+6. Confirm the stackup and fabrication rules with a board house, obtain DFM
+   feedback, then freeze Gerbers/drills for a prototype build.
+7. Measure the fabricated board and compare trace/bus resistance, transfer
+   function, noise, bandwidth and thermal behavior against the models.
+
+Do not order the current Gerber package as a production or validated
+prototype design. It is an experimental CAD artifact until the electrical,
+manufacturing and physical-measurement gates above are complete.
 
 ## Vendor op-amp characterization harness
 
