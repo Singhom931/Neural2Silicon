@@ -119,6 +119,29 @@ jobs:
           print("KiCad version:", report["kicad_version"])
           print("KiCad DRC passed: 0 violations / 0 unconnected items.")
           PY
+      - name: Export KiCad Gerber and drill files
+        run: |
+          mkdir -p artifacts/pcb-copper/generated/gerbers
+          mkdir -p artifacts/pcb-copper/generated/drill
+          kicad-cli pcb export gerbers \
+            --layers F.Cu,In1.Cu,In2.Cu,B.Cu,F.Mask,B.Mask,F.SilkS,B.SilkS,Edge.Cuts \
+            --output artifacts/pcb-copper/generated/gerbers \
+            artifacts/pcb-copper/generated/crossbar.kicad_pcb
+          kicad-cli pcb export drill \
+            --output artifacts/pcb-copper/generated/drill \
+            --format excellon --drill-origin absolute --generate-map --map-format gerber \
+            artifacts/pcb-copper/generated/crossbar.kicad_pcb
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("artifacts/pcb-copper/generated")
+          gerbers = sorted((root / "gerbers").glob("*.gbr"))
+          drills = sorted((root / "drill").glob("*.drl"))
+          assert len(gerbers) >= 9, [p.name for p in gerbers]
+          assert drills, [p.name for p in (root / "drill").iterdir()]
+          assert any("PTH" in p.name.upper() or "NPTH" in p.name.upper() or "DRILL" in p.name.upper() for p in drills)
+          print("Gerber files:", [p.name for p in gerbers])
+          print("Excellon drill files:", [p.name for p in drills])
+          PY
       - name: Generate and synthesize demo hardware
         run: |
           n2s demo --output artifacts/demo
