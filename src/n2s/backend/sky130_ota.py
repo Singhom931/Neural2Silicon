@@ -84,7 +84,7 @@ def generate_sky130_five_transistor_ota(
         ".temp 27",
         f"VDD vdd 0 DC {_number(vdd)}",
         f"VINP inp 0 DC {_number(vinp)} AC 0.5 SIN({_number(vinp)} 0.5m 100k)",
-        f"VINM inm 0 DC {_number(vinm)} AC 0 SIN({_number(vinm)} -0.5m 100k)",
+        f"VINM inm 0 DC {_number(vinm)} AC 0 SIN({_number(vinm)} 0.5m 100k 0 0 180)",
         f"VBIAS vbias 0 DC {_number(tail_bias_voltage)}",
         "",
         "* PMOS 1: diode-connected reference branch; PMOS 2: mirror output.",
