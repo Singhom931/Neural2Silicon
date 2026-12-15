@@ -110,8 +110,10 @@ jobs:
           import json
           from pathlib import Path
           report = json.loads(Path("artifacts/pcb-copper/generated/kicad_drc.json").read_text())
-          print("KiCad DRC report keys:", sorted(report))
-          print("KiCad DRC report:", json.dumps(report, indent=2)[:12000])
+          assert not report["unconnected_items"], report["unconnected_items"]
+          assert not report["violations"], report["violations"]
+          print("KiCad version:", report["kicad_version"])
+          print("KiCad DRC passed: 0 violations / 0 unconnected items.")
           PY
       - name: Generate and synthesize demo hardware
         run: |
