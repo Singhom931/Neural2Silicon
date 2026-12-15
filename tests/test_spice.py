@@ -316,3 +316,77 @@ def test_sky130_crossbar_rejects_layer_voltage_above_device_model_range(tmp_path
             pdk_root=tmp_path,
             v_ref=0.1,
         )
+
+
+def test_vendor_tia_ac_summary_reports_transimpedance_and_minus_3db_bandwidth():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_ac_response
+
+    frequency = np.array([1.0, 10.0, 100.0, 1_000.0, 10_000.0])
+    magnitude = np.array([1.0, 1.0, 1.0, 1 / np.sqrt(2), 0.1])
+    report = summarize_vendor_tia_ac_response(
+        frequency, magnitude, input_current_a=1e-6
+    )
+
+    assert report["schema"] == "n2s.vendor-tia-ac-summary/v1"
+    assert report["low_frequency_transimpedance_ohm"] == pytest.approx(1e6)
+    assert report["minus_3db_bandwidth_hz"] == pytest.approx(1_000.0)
+    assert report["peak_transimpedance_ohm"] == pytest.approx(1e6)
+    assert report["peaking_db"] == pytest.approx(0.0, abs=1e-9)
+    assert "not loop gain" in report["measurement_scope"]
+
+
+def test_vendor_tia_ac_summary_reports_missing_bandwidth_crossing():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_ac_response
+
+    report = summarize_vendor_tia_ac_response(
+        np.array([1.0, 10.0, 100.0]),
+        np.array([1.0, 0.95, 0.9]),
+        input_current_a=1e-6,
+    )
+    assert report["minus_3db_bandwidth_hz"] is None
+
+
+def test_vendor_tia_ac_summary_rejects_invalid_sweeps():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_ac_response
+
+    with pytest.raises(ValueError, match="strictly increasing"):
+        summarize_vendor_tia_ac_response(
+            np.array([1.0, 10.0, 10.0]),
+            np.array([1.0, 0.8, 0.5]),
+            input_current_a=1e-6,
+        )
+    with pytest.raises(ValueError, match="positive"):
+        summarize_vendor_tia_ac_response(
+            np.array([1.0, 10.0, 100.0]),
+            np.array([1.0, 0.8, 0.5]),
+            input_current_a=0,
+        )
+
+
+def test_vendor_tia_transient_summary_reports_overshoot_and_settling():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_transient_response
+
+    time = np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], dtype=np.float64) * 1e-6
+    voltage = np.array([0.0, -0.5, -1.1, -1.04, -1.01, -1.0, -1.0, -1.0, -1.0, -1.0])
+    report = summarize_vendor_tia_transient_response(time, voltage)
+
+    assert report["schema"] == "n2s.vendor-tia-transient-summary/v1"
+    assert report["final_output_voltage_v"] == pytest.approx(-1.0)
+    assert report["peak_absolute_output_voltage_v"] == pytest.approx(1.1)
+    assert report["overshoot_percent"] == pytest.approx(10.0)
+    assert report["settling_time_s"] == pytest.approx(3e-6)
+
+
+def test_vendor_tia_transient_summary_rejects_nonsettling_or_invalid_data():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_transient_response
+
+    with pytest.raises(ValueError, match="strictly increasing"):
+        summarize_vendor_tia_transient_response(
+            np.array([0.0, 1.0, 1.0]),
+            np.array([0.0, -0.5, -1.0]),
+        )
+    with pytest.raises(ValueError, match="non-zero"):
+        summarize_vendor_tia_transient_response(
+            np.array([0.0, 1.0, 2.0]),
+            np.zeros(3),
+        )
