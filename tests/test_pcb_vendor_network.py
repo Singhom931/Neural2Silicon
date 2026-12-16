@@ -941,11 +941,16 @@ def test_vendor_tia_feedback_topology_audit_rejects_mismatched_feedback_endpoint
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
         design, network, routes, np.ones(4), str(model), "TESTAMP"
     )
-    deck = deck.replace(
-        "R_FB_P_0 OUT_P_0 SUM_P_0 ",
-        "R_FB_P_0 OUT_P_0 SUM_P_1 ",
-        1,
+    lines = deck.splitlines()
+    feedback_index = next(
+        index for index, line in enumerate(lines)
+        if line.split()[:1] == ["R_FB_P_0"]
     )
+    feedback_tokens = lines[feedback_index].split()
+    assert len(feedback_tokens) == 4
+    feedback_tokens[2] = "BROKEN_SUM_NODE"
+    lines[feedback_index] = " ".join(feedback_tokens)
+    deck = "\\n".join(lines) + "\\n"
     with pytest.raises(ValueError, match="Feedback resistor endpoints"):
         audit_vendor_tia_feedback_topology(deck, report)
 
