@@ -271,3 +271,8 @@ The standard GitHub Actions workflow installs development, PyTorch and ONNX extr
 ## Safety
 
 Only load PyTorch checkpoints and Python model files from sources you trust. Python serialization can execute code during loading. Prefer state dictionaries with a separately defined model architecture.
+
+
+### SKY130 OTA/TIA qualification status
+
+The experimental transistor-level OTA and closed-loop TIA are separate from the PCB's generic behavioral amplifier. Their generator tests and synthetic ngspice smoke tests do not establish real-PDK behavior. Before treating either as a usable analog frontend, complete the evidence contract in [the SKY130 OTA/TIA validation plan](docs/sky130-ota-tia-validation-plan.md): exact PDK provenance, DC operating point, complex AC gain/phase, validated loop-gain injection, transient settling/overload, noise, and supply/process/temperature corners. The topology, bias mirror and default Rf/Cf values remain experimental until those checks pass against the exact installed SKY130 model revision.
