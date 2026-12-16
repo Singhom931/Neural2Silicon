@@ -452,7 +452,7 @@ def test_loop_gain_summary_reports_stable_single_pole_margins():
 
     assert report["schema"] == "n2s.loop-gain-margin-summary/v1"
     assert len(report["gain_crossovers"]) == 1
-    assert report["worst_phase_margin_deg"] == pytest.approx(95..7, abs=1.0)
+    assert report["worst_phase_margin_deg"] == pytest.approx(95.7, abs=1.0)
     assert report["phase_crossovers"] == []
     assert report["gain_crossover_in_measured_range"] is True
     assert "does not perform" in report["limitations"][0]
