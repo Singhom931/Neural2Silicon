@@ -1,5 +1,3 @@
-import hashlib
-
 from n2s.backend.sky130_provenance import sky130_pdk_provenance
 
 
@@ -67,3 +65,42 @@ def test_cli_persists_pdk_provenance_manifest(tmp_path):
     assert manifest["manifest_sha256"] == report["pdk_provenance"]["manifest_sha256"]
     assert report["pdk_provenance"]["file_count"] == 3
     assert report["pdk_provenance"]["manifest"] == str(manifest_path.resolve())
+
+
+
+def test_ota_cli_writes_pdk_provenance_with_report(tmp_path):
+    import json
+
+    from n2s.cli import _sky130_ota_spice
+
+    _make_pdk(tmp_path)
+    output = tmp_path / "ota-output"
+    result = _sky130_ota_spice(
+        str(tmp_path), str(output), "tt", 1.8, 0.9, 100_000.0, 1e-3,
+        0.5, 2.0, 2.0, 1.0, 2e-12, False,
+    )
+    report = json.loads((output / "sky130_ota_report.json").read_text(encoding="utf-8"))
+    manifest = json.loads((output / "sky130_pdk_provenance.json").read_text(encoding="utf-8"))
+
+    assert result == 0
+    assert report["pdk_provenance"]["manifest_sha256"] == manifest["manifest_sha256"]
+    assert report["pdk_provenance"]["file_count"] == 3
+
+
+def test_tia_cli_writes_pdk_provenance_with_report(tmp_path):
+    import json
+
+    from n2s.cli import _sky130_tia_spice
+
+    _make_pdk(tmp_path)
+    output = tmp_path / "tia-output"
+    result = _sky130_tia_spice(
+        str(tmp_path), str(output), "tt", 1.8, 0.9, 100_000.0,
+        100_000.0, 100e-15, 100e-9, 10e3, False,
+    )
+    report = json.loads((output / "sky130_tia_report.json").read_text(encoding="utf-8"))
+    manifest = json.loads((output / "sky130_pdk_provenance.json").read_text(encoding="utf-8"))
+
+    assert result == 0
+    assert report["pdk_provenance"]["manifest_sha256"] == manifest["manifest_sha256"]
+    assert report["pdk_provenance"]["file_count"] == 3
