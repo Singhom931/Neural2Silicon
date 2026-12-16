@@ -505,12 +505,11 @@ def audit_vendor_tia_feedback_topology(
     deck_text: str,
     deck_report: dict[str, Any],
 ) -> dict[str, Any]:
-    """Inventory the generated TIA feedback branches before loop-break design.
+    """Inventory feedback ports and reject ambiguous or malformed SPICE topology.
 
-    This is a structural netlist audit only. It identifies each op-amp output,
-    summing node, feedback R/C pair and output load, and records the shared
-    matrix/input-bus coupling context. It does not open a loop, inject a test
-    signal, infer a return-ratio matrix, or prove stability.
+    This audit deliberately accepts the generated deck's one-element-per-line
+    subset of SPICE. It rejects continuation syntax and duplicate references,
+    since silently skipping or overwriting either could produce a false map.
     """
     if not isinstance(deck_text, str) or not deck_text.strip():
         raise ValueError("deck_text must be a non-empty SPICE deck string.")
@@ -521,47 +520,113 @@ def audit_vendor_tia_feedback_topology(
     shape = deck_report.get("matrix_shape")
     if (
         not isinstance(shape, (list, tuple)) or len(shape) != 2
-        or any(not isinstance(value, int) or value <= 0 for value in shape)
+        or any(type(value) is not int or value <= 0 for value in shape)
     ):
         raise ValueError("deck_report matrix_shape must contain two positive integers.")
-    rows, _columns = shape
+    rows, columns = shape
     pin_order = deck_report.get("instance_pin_order")
-    if not isinstance(pin_order, list) or len(pin_order) != 5 or set(pin_order) != {
-        "inp", "inn", "vplus", "vminus", "out"
-    }:
+    roles = {"inp", "inn", "vplus", "vminus", "out"}
+    if not isinstance(pin_order, list) or len(pin_order) != 5 or set(pin_order) != roles:
         raise ValueError("deck_report has an invalid five-pin instance mapping.")
     parameters = deck_report.get("parameters", {})
     if not isinstance(parameters, dict):
         raise ValueError("deck_report parameters must be a mapping.")
     feedback_capacitance = parameters.get("feedback_capacitance_f")
-    if not isinstance(feedback_capacitance, (int, float)) or not math.isfinite(
-        float(feedback_capacitance)
-    ) or feedback_capacitance < 0:
+    if (
+        isinstance(feedback_capacitance, bool)
+        or not isinstance(feedback_capacitance, (int, float))
+        or not math.isfinite(float(feedback_capacitance))
+        or feedback_capacitance < 0
+    ):
         raise ValueError("deck_report feedback capacitance must be finite and non-negative.")
+    model_file = deck_report.get("model_file")
+    subcircuit_name = deck_report.get("subcircuit_name")
+    if not isinstance(model_file, str) or not model_file:
+        raise ValueError("deck_report must include the model_file used to generate the deck.")
+    if not isinstance(subcircuit_name, str) or not re.fullmatch(
+        r"[A-Za-z_][A-Za-z0-9_]*", subcircuit_name
+    ):
+        raise ValueError("deck_report must include a valid subcircuit_name.")
 
     devices: dict[str, list[str]] = {}
-    for raw_line in deck_text.splitlines():
+    for line_number, raw_line in enumerate(deck_text.splitlines(), start=1):
         line = raw_line.strip()
-        if not line or line.startswith("*") or line.startswith("+"):
+        if not line or line.startswith("*"):
             continue
+        if line.startswith("+"):
+            raise ValueError(
+                f"Unsupported SPICE continuation at line {line_number}; "
+                "the topology audit requires one element per line."
+            )
         tokens = line.split()
-        if tokens:
-            devices[tokens[0].casefold()] = tokens
+        reference = tokens[0].casefold()
+        if reference in devices:
+            raise ValueError(f"Duplicate SPICE device reference {tokens[0]!r} at line {line_number}.")
+        devices[reference] = tokens
+
+    includes = [tokens for tokens in devices.values() if tokens[0].casefold() == ".include"]
+    if len(includes) != 1 or len(includes[0]) != 2:
+        raise ValueError("SPICE deck must contain exactly one simple .include model directive.")
+    included_path = includes[0][1].strip('"')
+    if Path(included_path).as_posix() != Path(model_file).as_posix():
+        raise ValueError("SPICE model include does not match deck_report model_file.")
+
+    model_path = Path(model_file).expanduser()
+    if not model_path.is_file():
+        raise FileNotFoundError(f"Op-amp model file recorded in report does not exist: {model_path}")
+    declarations: list[tuple[str, str]] = []
+    for line_number, raw_line in enumerate(
+        model_path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1
+    ):
+        line = raw_line.split("$", 1)[0].strip()
+        if not line or line.startswith("*"):
+            continue
+        if line.startswith("+"):
+            if not declarations:
+                raise ValueError(
+                    f"Subcircuit continuation at model line {line_number} has no declaration."
+                )
+            name, pins = declarations[-1]
+            declarations[-1] = (name, f"{pins} {line[1:].strip()}")
+            continue
+        match = re.match(
+            r"^\.subckt\s+([A-Za-z_][A-Za-z0-9_]*)\s+(.+?)\s*$",
+            line,
+            re.IGNORECASE,
+        )
+        if match:
+            declarations.append((match.group(1), match.group(2)))
+    matching = [
+        pin_text for name, pin_text in declarations
+        if name.casefold() == subcircuit_name.casefold()
+    ]
+    if len(matching) != 1:
+        raise ValueError(f"Model must declare subcircuit {subcircuit_name!r} exactly once.")
+    model_pins = matching[0].split()
+    params_index = next(
+        (index for index, token in enumerate(model_pins) if token.casefold() == "params:"),
+        len(model_pins),
+    )
+    model_pins = model_pins[:params_index]
+    if len(model_pins) != 5 or len({pin.casefold() for pin in model_pins}) != 5:
+        raise ValueError("Audited amplifier model must declare exactly five distinct pins.")
+    expected_pin_map = {
+        role.casefold(): pin.casefold()
+        for role, pin in zip(pin_order, model_pins)
+    }
 
     loops = []
     for row in range(rows):
         for polarity in ("P", "N"):
             suffix = f"{polarity}_{row}"
-            instance_ref = f"XU_{suffix}".casefold()
-            resistor_ref = f"R_FB_{suffix}".casefold()
-            capacitor_ref = f"C_FB_{suffix}".casefold()
-            load_ref = f"R_LOAD_{suffix}".casefold()
-            instance = devices.get(instance_ref)
-            resistor = devices.get(resistor_ref)
-            load = devices.get(load_ref)
-            capacitor = devices.get(capacitor_ref)
+            instance = devices.get(f"xu_{suffix}".casefold())
+            resistor = devices.get(f"r_fb_{suffix}".casefold())
+            load = devices.get(f"r_load_{suffix}".casefold())
+            capacitor = devices.get(f"c_fb_{suffix}".casefold())
             if instance is None or resistor is None or load is None:
                 raise ValueError(f"Missing op-amp, feedback resistor or load for loop {suffix}.")
+            if len(instance) != 7 or instance[-1].casefold() != subcircuit_name.casefold():
+                raise ValueError(f"Op-amp instance model does not match loop {suffix}.")
             actual_nodes = {
                 "inp": "0",
                 "inn": f"SUM_{polarity}_{row}",
@@ -569,26 +634,32 @@ def audit_vendor_tia_feedback_topology(
                 "vminus": "VEE",
                 "out": f"OUT_{polarity}_{row}",
             }
-            expected_instance_nodes = [actual_nodes[pin] for pin in pin_order]
-            if len(instance) < 7 or [node.casefold() for node in instance[1:-1]] != [
+            expected_instance_nodes = [actual_nodes[role] for role in pin_order]
+            if [node.casefold() for node in instance[1:6]] != [
                 node.casefold() for node in expected_instance_nodes
             ]:
                 raise ValueError(f"Op-amp pin mapping does not match loop {suffix} topology.")
             output_node = actual_nodes["out"]
             summing_node = actual_nodes["inn"]
             expected_feedback_nodes = [output_node.casefold(), summing_node.casefold()]
-            if [node.casefold() for node in resistor[1:3]] != expected_feedback_nodes:
+            if len(resistor) != 4 or [node.casefold() for node in resistor[1:3]] != expected_feedback_nodes:
                 raise ValueError(f"Feedback resistor endpoints do not match loop {suffix}.")
-            if [node.casefold() for node in load[1:3]] != [output_node.casefold(), "0"]:
+            if len(load) != 4 or [node.casefold() for node in load[1:3]] != [
+                output_node.casefold(), "0"
+            ]:
                 raise ValueError(f"Output load endpoints do not match loop {suffix}.")
             if feedback_capacitance > 0:
-                if capacitor is None or [node.casefold() for node in capacitor[1:3]] != expected_feedback_nodes:
+                if capacitor is None or len(capacitor) != 4 or [
+                    node.casefold() for node in capacitor[1:3]
+                ] != expected_feedback_nodes:
                     raise ValueError(f"Feedback capacitor endpoints do not match loop {suffix}.")
             elif capacitor is not None:
                 raise ValueError(f"Unexpected feedback capacitor found for loop {suffix}.")
             loops.append({
                 "loop_id": suffix,
                 "opamp_instance": instance[0],
+                "opamp_model": instance[-1],
+                "model_pin_map": dict(expected_pin_map),
                 "opamp_output_node": output_node,
                 "summing_node": summing_node,
                 "feedback_resistor": resistor[0],
@@ -597,19 +668,19 @@ def audit_vendor_tia_feedback_topology(
                 "feedback_branch_is_parallel_rc": capacitor is not None,
             })
 
-    driver_refs = [
-        tokens[0] for tokens in devices.values()
-        if tokens[0].upper().startswith("R_DRV_")
-    ]
-    bus_refs = [
-        tokens[0] for tokens in devices.values()
-        if tokens[0].upper().startswith("RBUS_")
-    ]
+    driver_refs = [tokens[0] for tokens in devices.values() if tokens[0].upper().startswith("R_DRV_")]
+    bus_refs = [tokens[0] for tokens in devices.values() if tokens[0].upper().startswith("RBUS_")]
     return {
-        "schema": "n2s.vendor-tia-feedback-topology-audit/v1",
-        "matrix_shape": [rows, _columns],
+        "schema": "n2s.vendor-tia-feedback-topology-audit/v2",
+        "matrix_shape": [rows, columns],
         "loop_count": len(loops),
         "loops": loops,
+        "model": {
+            "file": model_file,
+            "subcircuit_name": subcircuit_name,
+            "declared_pin_order": model_pins,
+            "pin_role_mapping": expected_pin_map,
+        },
         "coupling_context": {
             "matrix_resistor_count": deck_report.get("matrix_resistor_count"),
             "bus_trace_resistor_count": deck_report.get("bus_trace_resistor_count"),
