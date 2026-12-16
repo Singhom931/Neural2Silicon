@@ -1,0 +1,117 @@
+import numpy as np
+import pytest
+
+from n2s.backend.pcb_bus import build_bus_routes
+from n2s.backend.pcb_copper import encode_fixed_weight_matrix
+from n2s.backend.pcb_network import build_bus_resistance_network
+from n2s.backend.pcb_route import build_resistor_routes
+from n2s.backend.pcb_vendor_network import (
+    generate_vendor_opamp_distributed_copper_tia_deck,
+)
+
+
+@pytest.fixture
+def prototype():
+    weights = np.array([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64)
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    buses = build_bus_routes(routes)
+    network = build_bus_resistance_network(buses)
+    return design, routes, network
+
+
+def test_vendor_tia_deck_connects_each_polarity_to_distributed_copper(tmp_path, prototype):
+    design, routes, network = prototype
+    model = tmp_path / "vendor.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n"
+        "E1 out 0 inp inn 1e5\n"
+        ".ends TESTAMP\n",
+        encoding="utf-8",
+    )
+
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, [0.5, -0.25, 0.75, 1.0],
+        str(model), "TESTAMP",
+    )
+
+    assert report["schema"] == "n2s.vendor-opamp-distributed-copper-tia/v1"
+    assert report["matrix_resistor_count"] == 32
+    assert report["bus_trace_resistor_count"] == 113
+    assert report["via_barrel_resistor_count"] == 64
+    assert report["vendor_tia_channel_count"] == 8
+    assert report["input_driver_resistor_count"] == 4
+    assert report["analyses"] == [
+        "operating_point", "closed_loop_ac_1hz_to_100mhz", "transient_pulse"
+    ]
+    assert f'.include "{model.resolve().as_posix()}"' in deck
+    assert "R_DRV_0 SRC_0 " in deck
+    assert "RVIA_" in deck and "RBUS_" in deck
+    assert "XU_P_0 0 " in deck and "XU_N_3 0 " in deck
+    assert "R_FB_P_0 " in deck and "C_FB_N_3 " in deck
+    assert "B_DIFF_0 OUT_DIFF_0 0" in deck
+    assert "ac dec 100 1 100Meg" in deck
+    assert "vendor_network_ac_response_3.csv" in deck
+    assert "vendor_network_transient_response_3.csv" in deck
+    assert report["simulation_performed"] is False
+    assert "phase margin" in " ".join(report["limitations"])
+
+
+def test_vendor_tia_deck_respects_explicit_nondefault_pin_order(tmp_path, prototype):
+    design, routes, network = prototype
+    model = tmp_path / "vendor.lib"
+    model.write_text(".subckt TESTAMP out vminus inn vplus inp\n.ends TESTAMP\n", encoding="utf-8")
+    deck, _ = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP",
+        instance_pin_order=("out", "vminus", "inn", "vplus", "inp"),
+    )
+    assert "XU_P_0 OUT_P_0 VEE " in deck
+    assert "OUT_P_0 VEE " in deck
+
+
+def test_vendor_tia_deck_rejects_missing_model(tmp_path, prototype):
+    design, routes, network = prototype
+    with pytest.raises(FileNotFoundError, match="model not found"):
+        generate_vendor_opamp_distributed_copper_tia_deck(
+            design, network, routes, np.ones(4),
+            str(tmp_path / "missing.lib"), "TESTAMP",
+        )
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"supply_negative_v": 0.0}, "must be negative"),
+        ({"feedback_resistance_ohm": 0.0}, "must be positive"),
+        ({"input_driver_resistance_ohm": -1.0}, "cannot be negative"),
+        ({"transient_period_s": 1e-6}, "must fit within its period"),
+    ],
+)
+def test_vendor_tia_deck_rejects_invalid_parameters(tmp_path, prototype, kwargs, message):
+    design, routes, network = prototype
+    model = tmp_path / "vendor.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        generate_vendor_opamp_distributed_copper_tia_deck(
+            design, network, routes, np.ones(4), str(model), "TESTAMP", **kwargs
+        )
+
+
+def test_vendor_tia_deck_rejects_missing_endpoint_via(tmp_path, prototype):
+    design, routes, network = prototype
+    model = tmp_path / "vendor.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
+    malformed = dict(network)
+    malformed["elements"] = [
+        element for element in network["elements"]
+        if not (element["kind"] == "via_barrel_segment" and element["node_a"] == "PAD:R0_C0_P_IN")
+    ]
+    with pytest.raises(ValueError, match="every matrix endpoint pad exactly once"):
+        generate_vendor_opamp_distributed_copper_tia_deck(
+            design, malformed, routes, np.ones(4), str(model), "TESTAMP"
+        )
