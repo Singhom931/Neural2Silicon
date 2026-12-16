@@ -425,6 +425,115 @@ def parse_ngspice_complex_ac_wrdata(
 
 
 
+def generate_tian_reference_decks(
+    *,
+    open_loop_gain: float = 10.0,
+    first_pole_hz: float = 1e3,
+    second_pole_hz: float = 1e4,
+    reference_voltage_v: float = 0.5,
+    start_frequency_hz: float = 1.0,
+    stop_frequency_hz: float = 1e7,
+    points_per_decade: int = 100,
+) -> dict[str, Any]:
+    """Generate a portable two-pole unity-feedback Tian reference pair.
+
+    The behavioral amplifier has the known open-loop response
+    A(s) = open_loop_gain / ((1+s/w1)*(1+s/w2)). The voltage-injection
+    and current-injection decks are otherwise identical and retain the
+    same DC feedback path. Their source orientations match the N2S/ADI
+    convention: the measured Tian quantities use -I(Vinj) and V(nfb).
+
+    This is a method-validation fixture, not a model of a physical op amp.
+    Positive gain gives a stable negative-feedback reference; negative gain
+    gives a deliberately positive-feedback unstable reference.
+    """
+    numeric = {
+        "open_loop_gain": open_loop_gain,
+        "first_pole_hz": first_pole_hz,
+        "second_pole_hz": second_pole_hz,
+        "reference_voltage_v": reference_voltage_v,
+        "start_frequency_hz": start_frequency_hz,
+        "stop_frequency_hz": stop_frequency_hz,
+    }
+    for name, value in numeric.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    if open_loop_gain == 0:
+        raise ValueError("open_loop_gain must be non-zero.")
+    if first_pole_hz <= 0 or second_pole_hz <= 0:
+        raise ValueError("Reference pole frequencies must be positive.")
+    if start_frequency_hz <= 0 or stop_frequency_hz <= start_frequency_hz:
+        raise ValueError("AC frequency limits must be positive and increasing.")
+    if not isinstance(points_per_decade, int) or points_per_decade < 10:
+        raise ValueError("points_per_decade must be an integer of at least 10.")
+
+    resistance_ohm = 1e3
+    first_capacitance_f = 1.0 / (2.0 * math.pi * resistance_ohm * first_pole_hz)
+    second_capacitance_f = 1.0 / (2.0 * math.pi * resistance_ohm * second_pole_hz)
+
+    def make_deck(source_mode: str) -> str:
+        voltage_ac = 1.0 if source_mode == "voltage" else 0.0
+        current_ac = 1.0 if source_mode == "current" else 0.0
+        output_file = (
+            "voltage_injection_ac.dat"
+            if source_mode == "voltage"
+            else "current_injection_ac.dat"
+        )
+        lines = [
+            "* N2S portable Tian dual-injection reference circuit.",
+            "* Behavioral two-pole amplifier; validation fixture only.",
+            f".param A0={open_loop_gain:.16g}",
+            f"VREF vin 0 DC {reference_voltage_v:.16g}",
+            "EAMP1 n1 0 vin nfb {A0}",
+            f"RPOLE1 n1 n1p {resistance_ohm:.16g}",
+            f"CPOLE1 n1p 0 {first_capacitance_f:.16g}",
+            "EAMP2 n2 0 n1p 0 1",
+            f"RPOLE2 n2 out {resistance_ohm:.16g}",
+            f"CPOLE2 out 0 {second_capacitance_f:.16g}",
+            f"Vinj nfb out DC 0 AC {voltage_ac:.1f}",
+            f"Iinj 0 nfb DC 0 AC {current_ac:.1f}",
+            ".control",
+            "set noaskquit",
+            "set wr_singlescale",
+            "op",
+            "ac dec {} {} {}".format(
+                points_per_decade, start_frequency_hz, stop_frequency_hz
+            ),
+            f"wrdata {output_file} i(Vinj) v(nfb)",
+            "quit",
+            ".endc",
+            ".end",
+            "",
+        ]
+        return "\n".join(lines)
+
+    return {
+        "schema": "n2s.tian-reference-decks/v1",
+        "open_loop_gain": float(open_loop_gain),
+        "first_pole_hz": float(first_pole_hz),
+        "second_pole_hz": float(second_pole_hz),
+        "reference_voltage_v": float(reference_voltage_v),
+        "expected_return_ratio": (
+            "A0 / ((1 + s/(2*pi*first_pole_hz)) * "
+            "(1 + s/(2*pi*second_pole_hz)))"
+        ),
+        "voltage_injection_deck": make_deck("voltage"),
+        "current_injection_deck": make_deck("current"),
+        "measurement_mapping": {
+            "A": "-I(Vinj) from current-injection run",
+            "B": "-I(Vinj) from voltage-injection run",
+            "C": "V(nfb) from current-injection run",
+            "D": "V(nfb) from voltage-injection run",
+        },
+        "scope": (
+            "Portable behavioral two-pole reference for validating ngspice "
+            "phasor extraction, source-current orientation and Tian algebra; "
+            "not a vendor amplifier or physical circuit model."
+        ),
+        "simulation_performed": False,
+    }
+
+
 def run_tian_dual_injection_analysis(
     voltage_injection_deck_path: str | Path,
     current_injection_deck_path: str | Path,

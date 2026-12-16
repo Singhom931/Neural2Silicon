@@ -441,6 +441,49 @@ def test_parse_ngspice_complex_ac_wrdata_rejects_missing_file(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+@pytest.mark.parametrize("gain", [10.0, -10.0])
+def test_ngspice_tian_dual_injection_recovers_two_pole_reference(tmp_path, gain):
+    from n2s.backend.pcb_frontend import (
+        generate_tian_reference_decks,
+        run_tian_dual_injection_analysis,
+    )
+
+    reference = generate_tian_reference_decks(
+        open_loop_gain=gain,
+        first_pole_hz=1e3,
+        second_pole_hz=1e4,
+        start_frequency_hz=10.0,
+        stop_frequency_hz=1e7,
+        points_per_decade=50,
+    )
+    voltage_deck = tmp_path / "voltage_reference.cir"
+    current_deck = tmp_path / "current_reference.cir"
+    voltage_deck.write_text(reference["voltage_injection_deck"], encoding="utf-8")
+    current_deck.write_text(reference["current_injection_deck"], encoding="utf-8")
+
+    result = run_tian_dual_injection_analysis(
+        voltage_deck, current_deck, tmp_path / "tian_analysis"
+    )
+    frequency = np.asarray(result["frequency_hz"], dtype=np.float64)
+    measured = (
+        np.asarray(result["return_ratio_real"], dtype=np.float64)
+        + 1j * np.asarray(result["return_ratio_imag"], dtype=np.float64)
+    )
+    s = 2j * np.pi * frequency
+    expected = gain / (
+        (1.0 + s / (2.0 * np.pi * 1e3))
+        * (1.0 + s / (2.0 * np.pi * 1e4))
+    )
+    np.testing.assert_allclose(measured, expected, rtol=2e-4, atol=2e-7)
+    assert result["measurement_mapping"]["A"] == "-I(Vi2) from current-injection run"
+    assert result["measurement_mapping"]["B"] == "-I(Vi1) from voltage-injection run"
+    assert result["measurement_mapping"]["C"] == "V(X2) from current-injection run"
+    assert result["measurement_mapping"]["D"] == "V(X1) from voltage-injection run"
+    assert result["input_decks"]["voltage_injection"]["sha256"]
+    assert result["input_decks"]["current_injection"]["sha256"]
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
 def test_ngspice_wrdata_complex_ac_parser_with_real_simulation(tmp_path):
     from n2s.backend.pcb_frontend import parse_ngspice_complex_ac_wrdata
 
