@@ -105,6 +105,32 @@ def test_vendor_tia_deck_rejects_invalid_parameters(tmp_path, prototype, kwargs,
         )
 
 
+def test_vendor_tia_deck_rejects_duplicate_matrix_cell(tmp_path, prototype):
+    design, routes, network = prototype
+    malformed = dict(design)
+    malformed["cells"] = list(design["cells"]) + [dict(design["cells"][0])]
+    model = tmp_path / "vendor.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Missing or duplicate matrix cells"):
+        generate_vendor_opamp_distributed_copper_tia_deck(
+            malformed, network, routes, np.ones(4), str(model), "TESTAMP"
+        )
+
+
+def test_vendor_tia_deck_rejects_duplicate_bus_trunk(tmp_path, prototype):
+    design, routes, network = prototype
+    malformed = dict(network)
+    malformed["elements"] = list(network["elements"])
+    trunk = next(element for element in network["elements"] if element.get("role") == "trunk")
+    malformed["elements"].append(dict(trunk))
+    model = tmp_path / "vendor.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="exactly the expected input and output trunks"):
+        generate_vendor_opamp_distributed_copper_tia_deck(
+            design, malformed, routes, np.ones(4), str(model), "TESTAMP"
+        )
+
+
 def test_vendor_tia_deck_rejects_missing_endpoint_via(tmp_path, prototype):
     design, routes, network = prototype
     model = tmp_path / "vendor.lib"

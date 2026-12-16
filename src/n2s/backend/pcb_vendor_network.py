@@ -155,15 +155,17 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
     if transient_step_s >= transient_stop_s or transient_delay_s >= transient_stop_s:
         raise ValueError("Transient step and delay must be smaller than stop time.")
 
-    trunk_node: dict[str, str] = {}
-    for element in bus_network["elements"]:
-        if element.get("role") == "trunk":
-            trunk_node.setdefault(element["net"], element["node_a"])
+    trunk_elements = [
+        element for element in bus_network["elements"]
+        if element.get("role") == "trunk"
+    ]
+    trunk_nets = [element["net"] for element in trunk_elements]
+    trunk_node = {element["net"]: element["node_a"] for element in trunk_elements}
     expected_nets = {
         *(f"VIN_{col}" for col in range(columns)),
         *(f"SUM_{pol}_{row}" for row in range(rows) for pol in ("P", "N")),
     }
-    if set(trunk_node) != expected_nets:
+    if len(trunk_nets) != len(set(trunk_nets)) or set(trunk_nets) != expected_nets:
         raise ValueError("Bus network does not contain exactly the expected input and output trunks.")
 
     expected_pads = {
@@ -180,11 +182,13 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
     if len(modeled_pad_list) != len(set(modeled_pad_list)) or expected_pads != set(modeled_pad_list):
         raise ValueError("Bus via network must connect every matrix endpoint pad exactly once.")
 
+    cell_entries = design["cells"]
     cells = {
         (int(cell["output_index"]), int(cell["input_index"])): cell
-        for cell in design["cells"]
+        for cell in cell_entries
     }
-    if set(cells) != {(row, col) for row in range(rows) for col in range(columns)}:
+    expected_cells = {(row, col) for row in range(rows) for col in range(columns)}
+    if len(cells) != len(cell_entries) or set(cells) != expected_cells:
         raise ValueError("Missing or duplicate matrix cells.")
 
     lines = [
