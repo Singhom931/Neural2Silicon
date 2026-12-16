@@ -91,6 +91,8 @@ def test_ota_cli_writes_pdk_provenance_with_report(tmp_path):
     assert report["pdk_provenance"]["manifest_sha256"] == manifest["manifest_sha256"]
     assert report["pdk_provenance"]["file_count"] == 3
     assert report["deck_sha256"] == hashlib.sha256((output / "sky130_ota.cir").read_bytes()).hexdigest()
+    assert report["qualification"]["status"] == "incomplete"
+    assert "validated loop-gain stability measurements" in report["qualification"]["required_evidence_missing"]
 
 
 def test_tia_cli_writes_pdk_provenance_with_report(tmp_path):
@@ -112,3 +114,5 @@ def test_tia_cli_writes_pdk_provenance_with_report(tmp_path):
     assert report["pdk_provenance"]["manifest_sha256"] == manifest["manifest_sha256"]
     assert report["pdk_provenance"]["file_count"] == 3
     assert report["deck_sha256"] == hashlib.sha256((output / "sky130_tia.cir").read_bytes()).hexdigest()
+    assert report["qualification"]["status"] == "incomplete"
+    assert "validated loop-gain stability measurements" in report["qualification"]["required_evidence_missing"]
