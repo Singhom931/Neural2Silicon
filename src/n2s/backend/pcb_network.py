@@ -64,8 +64,49 @@ def build_bus_resistance_network(
     # Index branch-to-trunk junctions so each shared trunk is split exactly
     # where a branch joins it; a shared trunk is never duplicated per branch.
     by_net: dict[str, list[dict[str, Any]]] = {}
+    branch_by_id: dict[str, dict[str, Any]] = {}
     for segment in bus_report["segments"]:
         by_net.setdefault(segment["net"], []).append(segment)
+        if segment.get("role") == "branch":
+            segment_id = segment.get("segment_id")
+            if not isinstance(segment_id, str) or segment_id in branch_by_id:
+                raise ValueError("Bus branch segment identifiers must be unique non-empty strings.")
+            branch_by_id[segment_id] = segment
+
+    seen_via_ids: set[str] = set()
+    seen_pad_ids: set[str] = set()
+    for via in bus_report["vias"]:
+        via_id = via.get("via_id")
+        pad_id = via.get("pad_id")
+        net = via.get("net")
+        route_id = via.get("route_id")
+        if not all(isinstance(value, str) and value for value in (via_id, pad_id, net, route_id)):
+            raise ValueError("Each bus via must identify a via, pad, net and resistor route.")
+        if via_id in seen_via_ids or pad_id in seen_pad_ids:
+            raise ValueError("Bus via identifiers and endpoint pad identifiers must be unique.")
+        seen_via_ids.add(via_id)
+        seen_pad_ids.add(pad_id)
+        branch_id = f"{net}_{route_id}_BRANCH"
+        branch = branch_by_id.get(branch_id)
+        if branch is None:
+            raise ValueError(f"Via {via_id} has no matching endpoint bus branch.")
+        if via.get("target_bus_layer") != branch.get("layer"):
+            raise ValueError(f"Via {via_id} target layer does not match its endpoint branch.")
+        center = via.get("center_mm")
+        start = branch.get("start_mm")
+        if not isinstance(center, (list, tuple)) or len(center) != 2:
+            raise ValueError(f"Via {via_id} must have a two-dimensional center.")
+        if not isinstance(start, (list, tuple)) or len(start) != 2:
+            raise ValueError(f"Branch {branch_id} must have a two-dimensional start point.")
+        try:
+            cx, cy = map(float, center)
+            sx, sy = map(float, start)
+        except (TypeError, ValueError):
+            raise ValueError(f"Via {via_id} and its branch must have numeric coordinates.") from None
+        if not all(math.isfinite(value) for value in (cx, cy, sx, sy)):
+            raise ValueError(f"Via {via_id} and its branch coordinates must be finite.")
+        if math.hypot(cx - sx, cy - sy) > 1e-7:
+            raise ValueError(f"Via {via_id} center does not coincide with its endpoint branch.")
 
     for net, segments in by_net.items():
         trunks = [segment for segment in segments if segment["role"] == "trunk"]
