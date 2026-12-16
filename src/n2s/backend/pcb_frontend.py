@@ -461,6 +461,9 @@ def run_tian_dual_injection_analysis(
     current_data_filename = validate_filename(current_data_filename, "current_data_filename")
     if len(voltage_vector_names) != 2 or len(current_vector_names) != 2:
         raise ValueError("Each Tian injection table must name exactly two vectors.")
+    all_vector_names = tuple(voltage_vector_names) + tuple(current_vector_names)
+    if any(not isinstance(name, str) or not name.strip() for name in all_vector_names):
+        raise ValueError("Tian vector names must be non-empty strings.")
     if len(set(voltage_vector_names)) != 2 or len(set(current_vector_names)) != 2:
         raise ValueError("Vector names within each injection table must be unique.")
 
@@ -525,6 +528,16 @@ def run_tian_dual_injection_analysis(
             "B": "-I(Vi1) from voltage-injection run",
             "C": "V(X2) from current-injection run",
             "D": "V(X1) from voltage-injection run",
+        },
+        "measurement_files": {
+            "voltage_injection": {
+                "filename": voltage_data_filename,
+                "vectors": list(voltage_vector_names),
+            },
+            "current_injection": {
+                "filename": current_data_filename,
+                "vectors": list(current_vector_names),
+            },
         },
         "measurement_scope": (
             "paired simulation orchestration and Tian algebra only; caller must validate "
