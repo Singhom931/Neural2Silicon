@@ -1,3 +1,5 @@
+import shutil
+
 import numpy as np
 import pytest
 
@@ -5,6 +7,7 @@ from n2s.backend.pcb_bus import build_bus_routes
 from n2s.backend.pcb_copper import encode_fixed_weight_matrix
 from n2s.backend.pcb_network import build_bus_resistance_network
 from n2s.backend.pcb_route import build_resistor_routes
+from n2s.backend.spice import run_ngspice
 from n2s.backend.pcb_vendor_network import (
     generate_vendor_opamp_distributed_copper_tia_deck,
 )
@@ -115,3 +118,34 @@ def test_vendor_tia_deck_rejects_missing_endpoint_via(tmp_path, prototype):
         generate_vendor_opamp_distributed_copper_tia_deck(
             design, malformed, routes, np.ones(4), str(model), "TESTAMP"
         )
+
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_vendor_tia_deck_executes_with_synthetic_amplifier(tmp_path, prototype):
+    design, routes, network = prototype
+    model = tmp_path / "synthetic_opamp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n"
+        "E1 out 0 inp inn 1e5\\n"
+        ".ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, [0.5, -0.25, 0.75, 1.0],
+        str(model), "TESTAMP",
+    )
+    deck_path = tmp_path / "vendor_network.cir"
+    deck_path.write_text(deck, encoding="utf-8")
+
+    simulation = run_ngspice(deck_path, tmp_path)
+
+    assert simulation["simulation_performed"] is True
+    assert simulation["all_output_voltages_parsed"] is True
+    assert set(simulation["output_voltages"]) == set(report["output_nodes"])
+    for filename in report["outputs"]["ac"] + report["outputs"]["transient"]:
+        output = tmp_path / filename
+        assert output.is_file()
+        assert output.stat().st_size > 0
+    log = (tmp_path / "ngspice.log").read_text(encoding="utf-8")
+    assert "No. of Data Rows" in log
