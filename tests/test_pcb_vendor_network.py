@@ -73,7 +73,7 @@ def test_vendor_tia_deck_connects_each_polarity_to_distributed_copper(tmp_path, 
 def test_vendor_tia_deck_scales_copper_resistance_for_temperature_corner(tmp_path, prototype):
     design, routes, network = prototype
     model = tmp_path / "vendor_temperature.lib"
-    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
     reference_c = float(network["stackup_assumption"]["temperature_c"])
     hot_c = reference_c + 40.0
     nominal_deck, nominal_report = generate_vendor_opamp_distributed_copper_tia_deck(
