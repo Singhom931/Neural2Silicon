@@ -86,7 +86,21 @@ def test_vendor_tia_deck_scales_copper_resistance_for_temperature_corner(tmp_pat
     assert nominal_report["parameters"]["copper_temperature_factor"] == pytest.approx(1.0)
     assert hot_report["parameters"]["copper_temperature_factor"] == pytest.approx(expected_factor)
     assert f".temp {hot_c:.12g}" in hot_deck
-    assert "RBUS_" in nominal_deck and "RBUS_" in hot_deck
+    def resistor_value(deck, reference):
+        line = next(line for line in deck.splitlines() if line.split() and line.split()[0] == reference)
+        return float(line.split()[-1])
+
+    for element in network["elements"]:
+        reference = element["reference"]
+        assert resistor_value(nominal_deck, reference) == pytest.approx(element["resistance_ohm"])
+        assert resistor_value(hot_deck, reference) == pytest.approx(element["resistance_ohm"] * expected_factor)
+    for row in range(int(design["matrix_shape"][0])):
+        for col in range(int(design["matrix_shape"][1])):
+            for polarity in ("P", "N"):
+                reference = f"R_{polarity}_{row}_{col}"
+                assert resistor_value(hot_deck, reference) == pytest.approx(
+                    resistor_value(nominal_deck, reference) * expected_factor
+                )
     assert nominal_deck != hot_deck
 
 def test_vendor_tia_deck_respects_explicit_nondefault_pin_order(tmp_path, prototype):
@@ -117,6 +131,8 @@ def test_vendor_tia_deck_rejects_missing_model(tmp_path, prototype):
         ({"feedback_resistance_ohm": 0.0}, "must be positive"),
         ({"input_driver_resistance_ohm": -1.0}, "cannot be negative"),
         ({"transient_period_s": 1e-6}, "must fit within its period"),
+        ({"copper_tempco_per_c": -0.001}, "cannot be negative"),
+        ({"temperature_c": float("nan")}, "temperature_c must be finite"),
     ],
 )
 def test_vendor_tia_deck_rejects_invalid_parameters(tmp_path, prototype, kwargs, message):
