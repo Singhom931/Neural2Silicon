@@ -99,7 +99,30 @@ The following evidence is required before prototype fabrication approval:
 
 Each result must record tool/version, input files and hashes, parameter values, pass/fail limits, and generated artifact paths.
 
-## 7. Release gates
+## 7. Loop-gain reference-method provenance
+
+The current software implementation uses the Tian measurement convention documented by Analog Devices' dual-injection example:
+
+- Voltage-injection run: measure `I(Vi1)` and `V(X1)`.
+- Current-injection run: measure `I(Vi2)` and `V(X2)`.
+- Map `A = -I(Vi2)`, `B = -I(Vi1)`, `C = V(X2)`, and `D = V(X1)` before applying the Tian equation.
+
+A separate public ngspice/Xschem example from Johannes Kepler University demonstrates Tian analysis on a MOSFET-diode feedback loop. Its current probes are oriented differently and its reported expressions therefore use a different current-sign convention. Do not copy its raw current signs into the N2S implementation without translating probe orientation and verifying them against simulator output.
+
+References:
+- Analog Devices, *Dual-Injection Done Right: Tian's Loop Gain Method in LTspice, Part 6*: https://ez.analog.com/ez-blogs/b/engineerzone-spotlight/posts/dual-injection-done-right-tian-s-loop-gain-method-in-ltspice-part-6-of-7
+- JKU, *Analog Circuit Design*, MOSFET-diode loop-gain example and Xschem testbench: https://github.com/iic-jku/analog-circuit-design/blob/main/xschem/mosfet_diode_loopgain.sch
+
+The existing N2S paired-runner tests use mocked phasors; the separate real-ngspice RC test validates complex AC export and voltage-source current orientation for that RC circuit only. Neither is a real Tian injection validation. The next reference-harness milestone must therefore:
+1. Reproduce a documented single-loop reference topology in two independently biased copies or equivalent independent runs.
+2. Keep the DC operating point and the loading at the injection break unchanged between voltage and current injection.
+3. Record the actual source/probe orientation and verify the signs from ngspice AC results.
+4. Recover the analytically known return ratio over the sweep for both a stable and an unstable reference case.
+5. Cross-check the result against an independent loop-gain calculation or characteristic equation before applying it to the distributed-copper TIA.
+
+Until those checks pass, the paired-runner output is experimental analysis data, not a qualified phase-margin or stability result.
+
+## 8. Release gates
 
 - [ ] Requirements in sections 1–4 completed and approved.
 - [ ] Exact candidate components selected from documented requirements.
