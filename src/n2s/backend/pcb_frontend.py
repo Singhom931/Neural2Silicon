@@ -375,12 +375,6 @@ def summarize_loop_gain_response(
     method that preserves the circuit's DC bias and loading. This function
     does not generate an injection circuit and does not infer loop gain from
     the closed-loop TIA transfer function.
-
-    Gain crossover(s) are interpolated in log-frequency against 0 dB.
-    Phase is unwrapped before interpolation. Phase margin uses the conventional
-    negative-feedback characteristic 1 + L(s) = 0. Gain margin is evaluated
-    at every sampled -180 degree phase crossing (including equivalent
-    unwrapped crossings). Multiple crossings are retained rather than hidden.
     """
     frequency = np.asarray(frequency_hz, dtype=np.float64).reshape(-1)
     ratio = np.asarray(return_ratio, dtype=np.complex128).reshape(-1)
@@ -398,28 +392,30 @@ def summarize_loop_gain_response(
     phase_deg = np.unwrap(np.angle(ratio)) * (180.0 / math.pi)
     log_frequency = np.log10(frequency)
 
-    def interpolate(index: int, y: np.ndarray, target: float) -> tuple[float, float]:
-        y0, y1 = float(y[index]), float(y[index + 1])
+    def crossing(index: int, crossing_values: np.ndarray, target: float,
+                 reported_values: np.ndarray) -> tuple[float, float]:
+        """Interpolate the crossing axis and the reported value at that point."""
+        y0 = float(crossing_values[index])
+        y1 = float(crossing_values[index + 1])
         fraction = 0.0 if y1 == y0 else (target - y0) / (y1 - y0)
-        x = log_frequency[index] + fraction * (log_frequency[index + 1] - log_frequency[index])
-        return float(10.0 ** x), float(y0 + fraction * (y1 - y0))
+        log_f = log_frequency[index] + fraction * (log_frequency[index + 1] - log_frequency[index])
+        reported = float(reported_values[index] + fraction * (reported_values[index + 1] - reported_values[index]))
+        return float(10.0 ** log_f), reported
 
     gain_crossovers = []
     for index in range(frequency.size - 1):
-        y0, y1 = magnitude_db[index], magnitude_db[index + 1]
+        y0, y1 = float(magnitude_db[index]), float(magnitude_db[index + 1])
         if y0 == 0.0:
-            gain_crossovers.append({
-                "frequency_hz": float(frequency[index]),
-                "phase_deg": float(phase_deg[index]),
-                "phase_margin_deg": 180.0 + float(phase_deg[index]),
-            })
+            f_cross, phase = float(frequency[index]), float(phase_deg[index])
         elif y0 * y1 < 0.0 or y1 == 0.0:
-            crossover_hz, phase = interpolate(index, phase_deg, 0.0)
-            gain_crossovers.append({
-                "frequency_hz": crossover_hz,
-                "phase_deg": phase,
-                "phase_margin_deg": 180.0 + phase,
-            })
+            f_cross, phase = crossing(index, magnitude_db, 0.0, phase_deg)
+        else:
+            continue
+        gain_crossovers.append({
+            "frequency_hz": f_cross,
+            "phase_deg": phase,
+            "phase_margin_deg": 180.0 + phase,
+        })
 
     phase_crossovers = []
     low_phase = math.floor((float(np.min(phase_deg)) + 180.0) / 360.0) - 1
@@ -429,13 +425,13 @@ def summarize_loop_gain_response(
         for index in range(frequency.size - 1):
             p0, p1 = float(phase_deg[index]), float(phase_deg[index + 1])
             if p0 == target:
-                crossover_hz, gain_db = float(frequency[index]), float(magnitude_db[index])
+                f_cross, gain_db = float(frequency[index]), float(magnitude_db[index])
             elif (p0 - target) * (p1 - target) < 0.0 or p1 == target:
-                crossover_hz, gain_db = interpolate(index, magnitude_db, target)
+                f_cross, gain_db = crossing(index, phase_deg, target, magnitude_db)
             else:
                 continue
             phase_crossovers.append({
-                "frequency_hz": crossover_hz,
+                "frequency_hz": f_cross,
                 "phase_deg": float(target),
                 "gain_db": gain_db,
                 "gain_margin_db": -gain_db,
@@ -465,4 +461,3 @@ def summarize_loop_gain_response(
             "The result is not a stability signoff or substitute for validation against known circuits.",
         ],
     }
-
