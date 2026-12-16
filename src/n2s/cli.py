@@ -407,6 +407,22 @@ def _write_sky130_provenance(pdk_root: str, destination: Path, deck_path: Path, 
         "file_count": manifest["file_count"],
         "schema": manifest["schema"],
     }
+    report["qualification"] = {
+        "status": "incomplete",
+        "reason": (
+            "Deck generation and simulator execution do not establish electrical "
+            "qualification; required measurements and acceptance limits are not "
+            "yet complete."
+        ),
+        "required_evidence_missing": [
+            "validated DC operating-point measurements",
+            "complex AC gain/transimpedance and phase response",
+            "validated loop-gain stability measurements",
+            "transient settling, slew-rate and overload measurements",
+            "input- and output-referred noise measurements",
+            "documented PVT-corner results and acceptance limits",
+        ],
+    }
 
 
 
