@@ -96,6 +96,10 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         raise ValueError(
             f"Subcircuit {subcircuit_name!r} must declare exactly five signal/supply pins."
         )
+    if len({pin.casefold() for pin in declared_pins}) != 5:
+        raise ValueError(
+            f"Subcircuit {subcircuit_name!r} must declare five distinct pins."
+        )
 
     numeric = {
         "input_voltage_scale_v": input_voltage_scale_v,
