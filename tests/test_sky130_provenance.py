@@ -58,7 +58,7 @@ def test_cli_persists_pdk_provenance_manifest(tmp_path):
     output = tmp_path / "artifacts"
     output.mkdir()
     report = {}
-    _write_sky130_provenance(str(tmp_path), output, report)
+    _write_sky130_provenance(str(tmp_path), output, output / "test.cir", report)
 
     manifest_path = output / "sky130_pdk_provenance.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
