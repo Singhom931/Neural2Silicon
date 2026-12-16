@@ -141,3 +141,23 @@ right-half-plane poles, or declare closed-loop stability. For NDF analysis,
 it can support the contour-winding step only after the sequential loop
 measurements and stable all-loops-nulled base have been independently
 established.
+
+
+## Sequential paired-run orchestration
+
+`run_sequential_multi_loop_tian_analysis()` now accepts an ordered list of
+loop experiments. Each entry supplies the two Tian decks and an explicit
+`neutralized_loops` list. The helper checks that this list exactly matches
+the previously measured loop names, runs each voltage/current pair in a
+separate output directory, checks that every loop uses the same AC frequency
+grid, and composes the extracted ratios with the NDF helper.
+
+The order check prevents a common bookkeeping error, but the neutralization
+metadata is caller-asserted: the function does not parse SPICE topology or
+prove that a deck actually neutralizes the earlier active sources while
+preserving the remaining loops. The report therefore marks topology and
+all-loops-nulled base stability as `not_verified`. The actual decks still
+require circuit-level review and a stable-base proof before interpreting an
+NDF Nyquist result as a stability conclusion. CI's orchestration test uses
+controlled return-ratio fixtures; it validates ordering, run separation and
+NDF composition, not a coupled physical TIA.
