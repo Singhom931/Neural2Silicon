@@ -87,10 +87,11 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
             f"Model must declare subcircuit {subcircuit_name!r} exactly once."
         )
     declared_pins = matching_declarations[0].split()
-    if declared_pins and declared_pins[0].casefold() == "params:":
-        declared_pins = []
-    else:
-        declared_pins = declared_pins[:declared_pins.index("params:")] if "params:" in declared_pins else declared_pins
+    params_index = next(
+        (index for index, token in enumerate(declared_pins) if token.casefold() == "params:"),
+        len(declared_pins),
+    )
+    declared_pins = declared_pins[:params_index]
     if len(declared_pins) != 5:
         raise ValueError(
             f"Subcircuit {subcircuit_name!r} must declare exactly five signal/supply pins."
