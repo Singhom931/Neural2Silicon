@@ -1104,3 +1104,96 @@ def run_sequential_multi_loop_tian_analysis(
     report["report_path"] = str(report_path)
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
+
+
+
+def decompose_two_loop_return_ratio_matrix(
+    frequency_hz: np.ndarray,
+    return_ratio_matrix: np.ndarray,
+    *,
+    loop_names: tuple[str, str] = ("loop_1", "loop_2"),
+    elimination_order: tuple[str, str] | None = None,
+) -> dict[str, Any]:
+    """Schur-decompose a coupled 2x2 return-ratio matrix into sequential loops.
+
+    The matrix convention is det(I + L(s)) for the closed-loop return
+    difference. For an order (i, j), the sequential factors are
+        RR_i = L_ii
+        RR_j = L_jj - L_ji * L_ij / (1 + L_ii)
+    so (1 + RR_i) * (1 + RR_j) = det(I + L).
+
+    This is an analytical matrix decomposition, not a SPICE measurement.
+    It assumes the supplied matrix is the correctly derived return-ratio
+    matrix for the actual loop breakpoints. A singular first-loop pivot is
+    rejected; no circuit topology, stable-base condition or Nyquist contour
+    is inferred.
+    """
+    frequency = np.asarray(frequency_hz, dtype=np.float64).reshape(-1)
+    matrix = np.asarray(return_ratio_matrix, dtype=np.complex128)
+    if frequency.size < 2 or not np.all(np.isfinite(frequency)):
+        raise ValueError("Coupled-loop analysis requires at least two finite frequency samples.")
+    if np.any(frequency <= 0.0) or np.any(np.diff(frequency) <= 0.0):
+        raise ValueError("Coupled-loop frequencies must be positive and strictly increasing.")
+    if matrix.shape != (frequency.size, 2, 2):
+        raise ValueError("return_ratio_matrix must have shape (frequency_samples, 2, 2).")
+    if not np.all(np.isfinite(matrix.real)) or not np.all(np.isfinite(matrix.imag)):
+        raise ValueError("Return-ratio matrix samples must be finite.")
+    if (
+        not isinstance(loop_names, tuple)
+        or len(loop_names) != 2
+        or any(not isinstance(name, str) or not name.strip() for name in loop_names)
+        or loop_names[0] == loop_names[1]
+    ):
+        raise ValueError("loop_names must contain two distinct non-empty names.")
+    order = loop_names if elimination_order is None else elimination_order
+    if (
+        not isinstance(order, tuple)
+        or len(order) != 2
+        or set(order) != set(loop_names)
+    ):
+        raise ValueError("elimination_order must be a permutation of loop_names.")
+
+    first = loop_names.index(order[0])
+    second = loop_names.index(order[1])
+    pivot = 1.0 + matrix[:, first, first]
+    scale = np.maximum(1.0, np.abs(matrix[:, first, first]))
+    singular = np.abs(pivot) <= 32.0 * np.finfo(np.float64).eps * scale
+    if np.any(singular):
+        raise ValueError("Sequential matrix decomposition has a singular first-loop pivot.")
+    first_ratio = matrix[:, first, first]
+    second_ratio = (
+        matrix[:, second, second]
+        - matrix[:, second, first] * matrix[:, first, second] / pivot
+    )
+    sequential = {
+        order[0]: first_ratio,
+        order[1]: second_ratio,
+    }
+    ndf = calculate_normalized_determinant_function(frequency, sequential)
+    determinant = np.linalg.det(
+        np.eye(2, dtype=np.complex128)[None, :, :] + matrix
+    )
+    ndf_values = (
+        np.asarray(ndf["normalized_determinant_real"], dtype=np.float64)
+        + 1j * np.asarray(ndf["normalized_determinant_imag"], dtype=np.float64)
+    )
+    residual = ndf_values - determinant
+    if not np.all(np.isfinite(determinant.real)) or not np.all(np.isfinite(determinant.imag)):
+        raise ValueError("Coupled return-difference determinant produced non-finite values.")
+    return {
+        "schema": "n2s.two-loop-return-ratio-matrix-decomposition/v1",
+        "loop_names": list(loop_names),
+        "loop_elimination_order": list(order),
+        "sequential_return_ratios": ndf["sequential_return_ratios"],
+        "normalized_determinant_real": ndf["normalized_determinant_real"],
+        "normalized_determinant_imag": ndf["normalized_determinant_imag"],
+        "matrix_return_difference_determinant_real": determinant.real.tolist(),
+        "matrix_return_difference_determinant_imag": determinant.imag.tolist(),
+        "maximum_determinant_identity_error": float(np.max(np.abs(residual))),
+        "determinant_identity": "product_i(1 + sequential_RR_i) == det(I + L)",
+        "measurement_scope": (
+            "analytical Schur decomposition of a caller-supplied 2x2 return-ratio "
+            "matrix; not a circuit extraction, topology validation, stable-base "
+            "proof, Nyquist analysis or hardware stability qualification"
+        ),
+    }

@@ -161,3 +161,24 @@ require circuit-level review and a stable-base proof before interpreting an
 NDF Nyquist result as a stability conclusion. CI's orchestration test uses
 controlled return-ratio fixtures; it validates ordering, run separation and
 NDF composition, not a coupled physical TIA.
+
+
+## Coupled two-loop matrix reference
+
+`decompose_two_loop_return_ratio_matrix()` adds an analytical cross-check
+for a coupled two-loop return-ratio matrix (L(s)). Under the convention
+that the return difference is (det(I+L)), eliminating loop (i) first
+gives
+
+[
+RR_i=L_{ii},qquad
+RR_j=L_{jj}-\frac{L_{ji}L_{ij}}{1+L_{ii}}.
+]
+
+The product of the two sequential factors must equal (det(I+L)).
+A non-zero off-diagonal coupling fixture checks this identity for both
+elimination orders; the individual sequential ratios change with order,
+while the determinant/NDF is invariant. This is a matrix-algebra reference,
+not an ngspice coupled-circuit extraction. It checks the Schur-complement
+bookkeeping needed for a future coupled SPICE fixture, but does not validate
+how a physical circuit's return-ratio matrix is obtained.

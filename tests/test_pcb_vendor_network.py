@@ -782,3 +782,57 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_invalid_order(
 
     with pytest.raises(ValueError, match=message):
         run_sequential_multi_loop_tian_analysis(experiments, tmp_path / "invalid")
+
+
+
+def test_two_loop_return_ratio_matrix_schur_decomposition_matches_determinant():
+    from n2s.backend.pcb_frontend import decompose_two_loop_return_ratio_matrix
+
+    frequency = np.logspace(1, 6, 101)
+    s = 2j * np.pi * frequency
+    matrix = np.zeros((frequency.size, 2, 2), dtype=np.complex128)
+    matrix[:, 0, 0] = 2.0 / (1.0 + s / (2.0 * np.pi * 1e3))
+    matrix[:, 1, 1] = 1.5 / (1.0 + s / (2.0 * np.pi * 2e4))
+    matrix[:, 0, 1] = 0.35 / (1.0 + s / (2.0 * np.pi * 5e3))
+    matrix[:, 1, 0] = -0.2 / (1.0 + s / (2.0 * np.pi * 8e3))
+
+    first_then_second = decompose_two_loop_return_ratio_matrix(
+        frequency, matrix, loop_names=("input_bus", "feedback")
+    )
+    second_then_first = decompose_two_loop_return_ratio_matrix(
+        frequency,
+        matrix,
+        loop_names=("input_bus", "feedback"),
+        elimination_order=("feedback", "input_bus"),
+    )
+
+    assert first_then_second["loop_elimination_order"] == ["input_bus", "feedback"]
+    assert second_then_first["loop_elimination_order"] == ["feedback", "input_bus"]
+    assert first_then_second["maximum_determinant_identity_error"] < 1e-12
+    assert second_then_first["maximum_determinant_identity_error"] < 1e-12
+    first_ndf = (
+        np.asarray(first_then_second["normalized_determinant_real"])
+        + 1j * np.asarray(first_then_second["normalized_determinant_imag"])
+    )
+    second_ndf = (
+        np.asarray(second_then_first["normalized_determinant_real"])
+        + 1j * np.asarray(second_then_first["normalized_determinant_imag"])
+    )
+    np.testing.assert_allclose(first_ndf, second_ndf, rtol=1e-12, atol=1e-12)
+
+
+def test_two_loop_return_ratio_matrix_rejects_invalid_or_singular_inputs():
+    from n2s.backend.pcb_frontend import decompose_two_loop_return_ratio_matrix
+
+    frequency = np.array([10.0, 100.0, 1000.0])
+    valid = np.zeros((3, 2, 2), dtype=np.complex128)
+    with pytest.raises(ValueError, match="shape"):
+        decompose_two_loop_return_ratio_matrix(frequency, np.zeros((3, 2)))
+    with pytest.raises(ValueError, match="permutation"):
+        decompose_two_loop_return_ratio_matrix(
+            frequency, valid, elimination_order=("loop_1", "loop_1")
+        )
+    singular = valid.copy()
+    singular[:, 0, 0] = -1.0
+    with pytest.raises(ValueError, match="singular first-loop pivot"):
+        decompose_two_loop_return_ratio_matrix(frequency, singular)
