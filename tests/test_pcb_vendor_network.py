@@ -341,3 +341,57 @@ def test_tian_return_ratio_rejects_singular_measurement_combination():
             frequency, zeros, np.ones(3, dtype=np.complex128),
             zeros, zeros,
         )
+
+
+def test_parse_ngspice_complex_ac_wrdata_reads_multiple_phasors(tmp_path):
+    from n2s.backend.pcb_frontend import parse_ngspice_complex_ac_wrdata
+
+    data = tmp_path / "tian_measurements.dat"
+    data.write_text(
+        "* frequency, then real/imaginary pairs\n"
+        "1  1.0  0.5  -2.0  0.25\n"
+        "10 0.5 -0.25 3.0 -1.5\n"
+        "100 0.0 1.0 4.0 2.0\n",
+        encoding="utf-8",
+    )
+    parsed = parse_ngspice_complex_ac_wrdata(
+        data, vector_names=("i_voltage", "v_current")
+    )
+    assert parsed["schema"] == "n2s.ngspice-complex-ac-data/v1"
+    np.testing.assert_array_equal(parsed["frequency_hz"], [1.0, 10.0, 100.0])
+    np.testing.assert_array_equal(
+        parsed["phasors"]["i_voltage"], [1.0 + 0.5j, 0.5 - 0.25j, 1.0j]
+    )
+    np.testing.assert_array_equal(
+        parsed["phasors"]["v_current"], [-2.0 + 0.25j, 3.0 - 1.5j, 4.0 + 2.0j]
+    )
+
+
+@pytest.mark.parametrize(
+    ("contents", "names", "message"),
+    [
+        ("1 1 0 2\n10 2 0 3\n", ("a",), "exactly 3 columns"),
+        ("1 1 0\n1 2 0\n", ("a",), "strictly increasing"),
+        ("0 1 0\n10 2 0\n", ("a",), "positive"),
+        ("1 1 nan\n10 2 0\n", ("a",), "NaN or infinite"),
+        ("1 1 0 2 0\n10 2 0 3 0\n", ("a", "a"), "unique"),
+    ],
+)
+def test_parse_ngspice_complex_ac_wrdata_rejects_invalid_tables(
+    tmp_path, contents, names, message
+):
+    from n2s.backend.pcb_frontend import parse_ngspice_complex_ac_wrdata
+
+    data = tmp_path / "invalid_ac.dat"
+    data.write_text(contents, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        parse_ngspice_complex_ac_wrdata(data, vector_names=names)
+
+
+def test_parse_ngspice_complex_ac_wrdata_rejects_missing_file(tmp_path):
+    from n2s.backend.pcb_frontend import parse_ngspice_complex_ac_wrdata
+
+    with pytest.raises(FileNotFoundError, match="does not exist"):
+        parse_ngspice_complex_ac_wrdata(
+            tmp_path / "missing.dat", vector_names=("voltage",)
+        )

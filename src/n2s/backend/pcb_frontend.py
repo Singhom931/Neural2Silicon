@@ -365,6 +365,65 @@ def summarize_vendor_tia_transient_response(
         "measurement_scope": "closed-loop step response; does not establish loop gain or phase margin",
     }
 
+
+def parse_ngspice_complex_ac_wrdata(
+    file_path: str | Path,
+    *,
+    vector_names: tuple[str, ...],
+) -> dict[str, Any]:
+    """Parse an ngspice wrdata AC table into complex phasor vectors.
+
+    The accepted table layout is one frequency column followed by a real/imaginary
+    column pair for each requested vector, in the same order as vector_names.
+    This is intentionally strict: callers must arrange their deck's wrdata
+    command to emit that layout rather than relying on guessed column offsets.
+    The function parses data only; it does not run ngspice or establish that the
+    supplied vectors are the correct Tian injection measurements.
+    """
+    path = Path(file_path).expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"ngspice AC data file does not exist: {path}")
+    if not isinstance(vector_names, tuple) or not vector_names:
+        raise ValueError("vector_names must be a non-empty tuple of unique names.")
+    if any(not isinstance(name, str) or not name.strip() for name in vector_names):
+        raise ValueError("vector_names must contain non-empty strings.")
+    if len(set(vector_names)) != len(vector_names):
+        raise ValueError("vector_names must be unique.")
+    try:
+        table = np.loadtxt(path, dtype=np.float64, comments=("#", "*"), ndmin=2)
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Could not parse numeric ngspice AC data in {path}.") from exc
+    expected_columns = 1 + 2 * len(vector_names)
+    if table.ndim != 2 or table.shape[0] < 2 or table.shape[1] != expected_columns:
+        raise ValueError(
+            f"ngspice AC table must contain at least two rows and exactly "
+            f"{expected_columns} columns (frequency plus real/imaginary pairs)."
+        )
+    if not np.all(np.isfinite(table)):
+        raise ValueError("ngspice AC table contains NaN or infinite values.")
+    frequency = table[:, 0].copy()
+    if np.any(frequency <= 0.0) or np.any(np.diff(frequency) <= 0.0):
+        raise ValueError("ngspice AC frequencies must be positive and strictly increasing.")
+    vectors: dict[str, list[complex]] = {}
+    for index, name in enumerate(vector_names):
+        real_column = 1 + 2 * index
+        imaginary_column = real_column + 1
+        vectors[name] = (table[:, real_column] + 1j * table[:, imaginary_column]).astype(np.complex128).tolist()
+    return {
+        "schema": "n2s.ngspice-complex-ac-data/v1",
+        "frequency_hz": frequency.tolist(),
+        "phasors": vectors,
+        "vector_names": list(vector_names),
+        "sample_count": int(frequency.size),
+        "source_file": str(path),
+        "column_layout": "frequency_hz, then real/imaginary pairs in vector_names order",
+        "measurement_scope": (
+            "numeric AC data parsing only; vector identity, injection topology, "
+            "source-current sign convention and loop-isolation validity are caller responsibilities"
+        ),
+    }
+
+
 def tian_return_ratio_from_measurements(
     frequency_hz: np.ndarray,
     voltage_injection_current_a: np.ndarray,
