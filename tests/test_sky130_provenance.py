@@ -69,6 +69,7 @@ def test_cli_persists_pdk_provenance_manifest(tmp_path):
 
 
 def test_ota_cli_writes_pdk_provenance_with_report(tmp_path):
+    import hashlib
     import json
 
     from n2s.cli import _sky130_ota_spice
@@ -85,9 +86,11 @@ def test_ota_cli_writes_pdk_provenance_with_report(tmp_path):
     assert result == 0
     assert report["pdk_provenance"]["manifest_sha256"] == manifest["manifest_sha256"]
     assert report["pdk_provenance"]["file_count"] == 3
+    assert report["deck_sha256"] == hashlib.sha256((output / "sky130_ota.cir").read_bytes()).hexdigest()
 
 
 def test_tia_cli_writes_pdk_provenance_with_report(tmp_path):
+    import hashlib
     import json
 
     from n2s.cli import _sky130_tia_spice
@@ -104,3 +107,4 @@ def test_tia_cli_writes_pdk_provenance_with_report(tmp_path):
     assert result == 0
     assert report["pdk_provenance"]["manifest_sha256"] == manifest["manifest_sha256"]
     assert report["pdk_provenance"]["file_count"] == 3
+    assert report["deck_sha256"] == hashlib.sha256((output / "sky130_tia.cir").read_bytes()).hexdigest()
