@@ -182,3 +182,32 @@ while the determinant/NDF is invariant. This is a matrix-algebra reference,
 not an ngspice coupled-circuit extraction. It checks the Schur-complement
 bookkeeping needed for a future coupled SPICE fixture, but does not validate
 how a physical circuit's return-ratio matrix is obtained.
+
+
+## ngspice coupled two-port matrix reference
+
+`generate_coupled_two_loop_reference_decks()` creates two independent
+basis-excitation decks for an abstract 2x2 return map. Each deck applies a
+unit AC signal to one injection port and zero AC signal to the other. Four
+gain/RC branches implement the known frequency-dependent matrix entries, and
+two behavioral summing sources produce the returned signals. The runner
+executes both decks, parses both complex outputs, places them into the two
+columns of L(jw), and compares every complex matrix sample against the
+analytical gain/pole definition. It then runs the existing Schur/determinant
+identity check on the ngspice-extracted matrix.
+
+The reference intentionally includes non-zero off-diagonal terms in both
+directions. It therefore exercises actual simulator-based cross-coupled
+phasor extraction, not merely a diagonal or scalar loop. The report records
+the two excitation runs, measured and expected complex matrices, maximum
+absolute error, and determinant-identity residual.
+
+This closes a narrow software-method gate: independent two-port excitation,
+complex ngspice export/parsing, matrix assembly and Schur bookkeeping are
+checked together on a controlled linear circuit. It does **not** establish
+that the same injection sources can be placed into the distributed-copper
+TIA without changing its operating point or topology. It is not a physical
+op-amp model, does not prove an all-loops-nulled base stable, and does not
+perform a Nyquist stability conclusion. The TIA still needs a circuit-specific
+derivation of its loop breakpoints, source/probe orientations, sequential
+neutralization and base-network stability.

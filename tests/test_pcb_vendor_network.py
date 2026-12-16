@@ -836,3 +836,65 @@ def test_two_loop_return_ratio_matrix_rejects_invalid_or_singular_inputs():
     singular[:, 0, 0] = -1.0
     with pytest.raises(ValueError, match="singular first-loop pivot"):
         decompose_two_loop_return_ratio_matrix(frequency, singular)
+
+
+
+def test_generate_coupled_two_loop_reference_decks_uses_two_basis_excitations():
+    from n2s.backend.pcb_frontend import generate_coupled_two_loop_reference_decks
+
+    reference = generate_coupled_two_loop_reference_decks()
+    assert reference["schema"] == "n2s.coupled-two-loop-reference-decks/v1"
+    assert len(reference["decks"]) == 2
+    assert "VTEST_1 inj_1 0 DC 0 AC 1" in reference["decks"][0]
+    assert "VTEST_2 inj_2 0 DC 0 AC 0" in reference["decks"][0]
+    assert "VTEST_1 inj_1 0 DC 0 AC 0" in reference["decks"][1]
+    assert "VTEST_2 inj_2 0 DC 0 AC 1" in reference["decks"][1]
+    assert "EGAIN_1_2" in reference["decks"][0]
+    assert "EGAIN_2_1" in reference["decks"][1]
+    assert reference["simulation_performed"] is False
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"matrix_gains": ((1.0, 2.0),)}, "finite 2x2"),
+        ({"pole_frequencies_hz": ((1.0, 2.0), (3.0, 0.0))}, "positive finite 2x2"),
+        ({"start_frequency_hz": 0.0}, "positive and increasing"),
+        ({"points_per_decade": 2}, "at least 10"),
+    ],
+)
+def test_generate_coupled_two_loop_reference_decks_rejects_invalid_parameters(kwargs, message):
+    from n2s.backend.pcb_frontend import generate_coupled_two_loop_reference_decks
+
+    with pytest.raises(ValueError, match=message):
+        generate_coupled_two_loop_reference_decks(**kwargs)
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_ngspice_coupled_two_loop_reference_recovers_full_complex_matrix(tmp_path):
+    from n2s.backend.pcb_frontend import (
+        generate_coupled_two_loop_reference_decks,
+        run_coupled_two_loop_reference_analysis,
+    )
+
+    reference = generate_coupled_two_loop_reference_decks(
+        matrix_gains=((2.0, 0.35), (-0.2, 1.5)),
+        pole_frequencies_hz=((1e3, 5e3), (8e3, 2e4)),
+        start_frequency_hz=10.0,
+        stop_frequency_hz=1e6,
+        points_per_decade=30,
+    )
+    result = run_coupled_two_loop_reference_analysis(
+        reference, tmp_path / "coupled_reference"
+    )
+    assert result["reference_match"] is True
+    assert result["simulation_performed"] is True
+    assert result["matrix_shape"] == [121, 2, 2]
+    assert result["maximum_absolute_matrix_error"] < 2e-7
+    assert result["schur_decomposition"]["maximum_determinant_identity_error"] < 1e-12
+    measured_real = np.asarray(result["measured_matrix_real"])
+    measured_imag = np.asarray(result["measured_matrix_imag"])
+    measured = measured_real + 1j * measured_imag
+    assert np.max(np.abs(measured[:, 0, 1])) > 0.1
+    assert np.max(np.abs(measured[:, 1, 0])) > 0.05
+    assert (tmp_path / "coupled_reference" / "coupled_two_loop_reference_report.json").is_file()
