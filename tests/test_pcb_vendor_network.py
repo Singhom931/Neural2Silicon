@@ -149,3 +149,24 @@ def test_vendor_tia_deck_executes_with_synthetic_amplifier(tmp_path, prototype):
         assert output.stat().st_size > 0
     log = (tmp_path / "ngspice.log").read_text(encoding="utf-8")
     assert "No. of Data Rows" in log
+
+
+@pytest.mark.parametrize(
+    ("subcircuit_name", "model_text", "message"),
+    [
+        ("9TESTAMP", ".subckt 9TESTAMP a b c d e\n.ends 9TESTAMP\n", "simple SPICE identifier"),
+        ("TESTAMP", ".subckt OTHER a b c d e\n.ends OTHER\n", "declare subcircuit"),
+        ("TESTAMP", ".subckt TESTAMP a b c d\n.ends TESTAMP\n", "exactly five"),
+        ("TESTAMP", ".subckt TESTAMP a b c d e\n.subckt testamp a b c d e\n.ends testamp\n", "exactly once"),
+    ],
+)
+def test_vendor_tia_deck_rejects_invalid_subcircuit_declaration(
+    tmp_path, prototype, subcircuit_name, model_text, message
+):
+    design, routes, network = prototype
+    model = tmp_path / "invalid_vendor.lib"
+    model.write_text(model_text, encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        generate_vendor_opamp_distributed_copper_tia_deck(
+            design, network, routes, np.ones(4), str(model), subcircuit_name
+        )
