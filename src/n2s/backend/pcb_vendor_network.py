@@ -74,11 +74,25 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
     if any(char in model_include for char in ('"', "\n", "\r")):
         raise ValueError("Model path cannot contain quotes or line breaks.")
     model_text = model_path.read_text(encoding="utf-8", errors="replace")
-    declarations = [
-        match.group(1, 2)
-        for line in model_text.splitlines()
-        if (match := re.match(r"^\s*\.subckt\s+(\S+)\s*(.*?)\s*$", line, re.IGNORECASE))
-    ]
+    declarations = []
+    model_lines = model_text.splitlines()
+    line_index = 0
+    while line_index < len(model_lines):
+        line = model_lines[line_index].lstrip()
+        line_index += 1
+        if not line or line.startswith("*") or not re.match(r"\.subckt\s+", line, re.IGNORECASE):
+            continue
+        declaration = line.split("$", 1)[0].strip()
+        while line_index < len(model_lines):
+            continuation = model_lines[line_index].lstrip()
+            if not continuation.startswith("+"):
+                break
+            line_index += 1
+            continuation = continuation[1:].split("$", 1)[0].strip()
+            declaration = f"{declaration} {continuation}".strip()
+        tokens = declaration.split()
+        if len(tokens) >= 2:
+            declarations.append((tokens[1], " ".join(tokens[2:])))
     matching_declarations = [
         pins for name, pins in declarations if name.casefold() == subcircuit_name.casefold()
     ]

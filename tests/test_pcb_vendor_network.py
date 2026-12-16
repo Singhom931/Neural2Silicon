@@ -172,6 +172,24 @@ def test_vendor_tia_deck_rejects_invalid_subcircuit_declaration(
         )
 
 
+def test_vendor_tia_deck_accepts_continued_subcircuit_pin_declaration(tmp_path, prototype):
+    design, routes, network = prototype
+    model = tmp_path / "continued_vendor.lib"
+    model.write_text(
+        "* model header\n"
+        ".subckt TESTAMP inp inn $ first signal pins\n"
+        "+ vplus vminus out\n"
+        "E1 out 0 inp inn 1e5\n"
+        ".ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    assert "XU_P_0 0 " in deck
+    assert report["vendor_tia_channel_count"] == 8
+
+
 def test_vendor_tia_deck_rejects_duplicate_declared_pins(tmp_path, prototype):
     design, routes, network = prototype
     model = tmp_path / "duplicate_pins.lib"
