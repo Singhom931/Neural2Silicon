@@ -735,6 +735,69 @@ def tian_return_ratio_from_measurements(
     return result
 
 
+def calculate_normalized_determinant_function(
+    frequency_hz: np.ndarray,
+    sequential_return_ratios: dict[str, np.ndarray],
+) -> dict[str, Any]:
+    """Combine sequentially extracted multi-loop return ratios into an NDF.
+
+    The mapping must be supplied in the exact loop-elimination order used by
+    the circuit analysis. Each R_i must be measured after the previously
+    listed active loop sources have been neutralized, with all remaining
+    active loops and the intended terminations retained. Then
+        NDF = product_i (1 + R_i)
+        RR_total = NDF - 1
+
+    This is algebraic post-processing only. It does not generate or validate
+    the sequential unilateralization/injection experiments, and stability
+    interpretation additionally requires a stable all-loops-nulled base
+    network and correct Nyquist encirclement accounting.
+    """
+    frequency = np.asarray(frequency_hz, dtype=np.float64).reshape(-1)
+    if frequency.size < 2 or not np.all(np.isfinite(frequency)):
+        raise ValueError("Multi-loop analysis requires at least two finite frequency samples.")
+    if np.any(frequency <= 0.0) or np.any(np.diff(frequency) <= 0.0):
+        raise ValueError("Multi-loop frequencies must be positive and strictly increasing.")
+    if not isinstance(sequential_return_ratios, dict) or not sequential_return_ratios:
+        raise ValueError("sequential_return_ratios must be a non-empty ordered mapping.")
+    ndf = np.ones(frequency.size, dtype=np.complex128)
+    measurements: list[dict[str, Any]] = []
+    for name, values in sequential_return_ratios.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Every sequential loop must have a non-empty name.")
+        ratio = np.asarray(values, dtype=np.complex128).reshape(-1)
+        if ratio.size != frequency.size:
+            raise ValueError(f"Return-ratio samples for {name} must match the frequency grid.")
+        if not np.all(np.isfinite(ratio.real)) or not np.all(np.isfinite(ratio.imag)):
+            raise ValueError(f"Return-ratio samples for {name} must be finite.")
+        ndf *= 1.0 + ratio
+        measurements.append({
+            "name": name,
+            "return_ratio_real": ratio.real.tolist(),
+            "return_ratio_imag": ratio.imag.tolist(),
+        })
+    total = ndf - 1.0
+    if not np.all(np.isfinite(ndf.real)) or not np.all(np.isfinite(ndf.imag)):
+        raise ValueError("Normalized determinant calculation produced non-finite values.")
+    return {
+        "schema": "n2s.normalized-determinant-function/v1",
+        "frequency_hz": frequency.tolist(),
+        "loop_elimination_order": [item["name"] for item in measurements],
+        "sequential_return_ratios": measurements,
+        "normalized_determinant_real": ndf.real.tolist(),
+        "normalized_determinant_imag": ndf.imag.tolist(),
+        "total_return_ratio_real": total.real.tolist(),
+        "total_return_ratio_imag": total.imag.tolist(),
+        "formula": "NDF = product_i(1 + RR_i); total_return_ratio = NDF - 1",
+        "measurement_scope": (
+            "ordered sequential-return-ratio algebra only; each RR_i must be "
+            "measured after earlier loops are neutralized; no injection topology "
+            "or stable passive-base condition is verified here"
+        ),
+        "simulation_performed": False,
+    }
+
+
 def summarize_loop_gain_response(
     frequency_hz: np.ndarray,
     return_ratio: np.ndarray,

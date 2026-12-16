@@ -99,3 +99,27 @@ stability qualification.
 
 The reference deck is a software validation fixture only; it is not a
 recommended op-amp model or hardware design.
+
+
+## Sequential multi-loop return-ratio algebra
+
+The first extension toward the coupled TIA is the normalized determinant
+function (NDF) composition helper,
+`calculate_normalized_determinant_function()`. Given ordered sequential
+return ratios, it computes
+
+\[
+\mathrm{NDF}(s)=\prod_{i=1}^{N}(1+RR_i(s)),\qquad
+RR_{\mathrm{total}}(s)=\mathrm{NDF}(s)-1.
+\]
+
+The order is meaningful: each `RR_i` must be extracted after neutralizing
+the previously handled active loop sources while retaining the remaining
+loops and their terminations. The helper only performs the algebra and keeps
+the supplied order in its report. It does not build these experiments, prove
+the all-loops-nulled network is stable, or perform Nyquist encirclement
+counting. In particular, individual loop margins are not a substitute for
+the overall NDF/total-return-ratio assessment. This follows the sequential
+multi-loop decomposition described in the circuit-based NDF literature
+(see <https://doi.org/10.1049/cds2.12050>).
+

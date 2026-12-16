@@ -343,6 +343,51 @@ def test_vendor_tia_corner_decks_execute_in_isolated_directories(tmp_path, proto
     assert (tmp_path / "runs" / "loaded" / "ngspice.log").is_file()
 
 
+def test_normalized_determinant_function_combines_sequential_return_ratios():
+    from n2s.backend.pcb_frontend import calculate_normalized_determinant_function
+
+    frequency = np.logspace(1, 5, 17)
+    s = 2j * np.pi * frequency
+    rr_first = 2.0 / (1.0 + s / 1e3)
+    rr_second = -0.2 / (1.0 + s / 2e4)
+    result = calculate_normalized_determinant_function(
+        frequency,
+        {"input_feedback": rr_first, "output_feedback": rr_second},
+    )
+    ndf = np.asarray(result["normalized_determinant_real"]) + 1j * np.asarray(
+        result["normalized_determinant_imag"]
+    )
+    total = np.asarray(result["total_return_ratio_real"]) + 1j * np.asarray(
+        result["total_return_ratio_imag"]
+    )
+    np.testing.assert_allclose(ndf, (1.0 + rr_first) * (1.0 + rr_second))
+    np.testing.assert_allclose(total, ndf - 1.0)
+    assert result["loop_elimination_order"] == ["input_feedback", "output_feedback"]
+    assert result["simulation_performed"] is False
+    assert "earlier loops are neutralized" in result["measurement_scope"]
+
+
+@pytest.mark.parametrize(
+    ("frequency", "loops", "message"),
+    [
+        ([10.0], {"loop": [0.1]}, "at least two"),
+        ([10.0, 10.0], {"loop": [0.1, 0.2]}, "strictly increasing"),
+        ([10.0, 100.0], {}, "non-empty"),
+        ([10.0, 100.0], {"loop": [0.1]}, "match the frequency"),
+        ([10.0, 100.0], {"loop": [0.1, complex(float("nan"), 0.0)]}, "finite"),
+    ],
+)
+def test_normalized_determinant_function_rejects_invalid_inputs(
+    frequency, loops, message
+):
+    from n2s.backend.pcb_frontend import calculate_normalized_determinant_function
+
+    with pytest.raises(ValueError, match=message):
+        calculate_normalized_determinant_function(
+            np.asarray(frequency, dtype=np.float64), loops
+        )
+
+
 def test_tian_return_ratio_recovers_known_stable_and_unstable_reference_loops():
     from n2s.backend.pcb_frontend import tian_return_ratio_from_measurements
 
