@@ -25,12 +25,20 @@ def test_sky130_ota_deck_uses_foundry_devices_and_three_analyses(tmp_path):
     assert "X_NBIAS vbias vbias 0 0 sky130_fd_pr__nfet_01v8" in deck
     assert "X_NTAIL tail vbias 0 0 sky130_fd_pr__nfet_01v8" in deck
     assert "X_BIAS_RES vdd vbias 0 sky130_fd_pr__res_high_po" in deck
-    assert "ac dec 20 1 100Meg" in deck
+    assert "ac dec 40 1 100Meg" in deck
+    assert "AC 0.5 0" in deck
+    assert "AC 0.5 180" in deck
+    assert "let gain_real = real(v(out))" in deck
+    assert "let gain_imag = imag(v(out))" in deck
+    assert "wrdata ota_ac.dat frequency gain_real gain_imag" in deck
+    assert "set wr_singlescale" in deck
     assert "tran 1n 10u" in deck
     assert report["backend"] == "sky130_ota_with_mos_bias_mirror"
     assert report["transistor_count"] == 6
     assert report["resistor_count"] == 1
     assert report["simulation_performed"] is False
+    assert report["ac_excitation"]["type"] == "differential"
+    assert report["ac_excitation"]["differential_ac_v"] == 1.0
     assert report["biasing"]["implementation"] == (
         "pdk_pplus_poly_resistor_and_diode_connected_nmos_current_mirror"
     )
