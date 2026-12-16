@@ -31,6 +31,7 @@ def test_sky130_ota_deck_uses_foundry_devices_and_three_analyses(tmp_path):
     assert "let gain_real = real(v(out))" in deck
     assert "let gain_imag = imag(v(out))" in deck
     assert "wrdata ota_ac.dat frequency gain_real gain_imag" in deck
+    assert "set wr_singlescale" in deck
     assert "tran 1n 10u" in deck
     assert report["backend"] == "sky130_ota_with_mos_bias_mirror"
     assert report["transistor_count"] == 6
