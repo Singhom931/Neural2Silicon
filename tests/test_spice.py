@@ -435,7 +435,7 @@ def test_standalone_vendor_tia_report_records_exact_model_provenance(tmp_path):
     from n2s.backend.pcb_frontend import generate_vendor_opamp_tia_characterization_deck
 
     model = tmp_path / "vendor.lib"
-    model.write_bytes(b".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n")
+    model.write_bytes(b".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n")
     _deck, report = generate_vendor_opamp_tia_characterization_deck(
         str(model), "TESTAMP"
     )
