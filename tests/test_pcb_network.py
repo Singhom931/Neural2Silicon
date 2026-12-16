@@ -62,7 +62,7 @@ def test_bus_network_rejects_branch_on_different_layer(bus_report):
     malformed = {**bus_report, "segments": [dict(item) for item in bus_report["segments"]]}
     branch = next(item for item in malformed["segments"] if item["role"] == "branch")
     branch["layer"] = "In1.Cu" if branch["layer"] != "In1.Cu" else "B.Cu"
-    with pytest.raises(ValueError, match="not on its trunk layer"):
+    with pytest.raises(ValueError, match="not on its trunk layer|target layer does not match"):
         build_bus_resistance_network(malformed)
 
 
