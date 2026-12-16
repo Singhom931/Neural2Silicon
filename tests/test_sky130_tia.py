@@ -29,6 +29,7 @@ def test_sky130_tia_generates_closed_loop_feedback_and_analyses(tmp_path):
     assert "let transimpedance_real = real(v(out))" in deck
     assert "let transimpedance_imag = imag(v(out))" in deck
     assert "wrdata tia_ac.dat frequency transimpedance_real transimpedance_imag" in deck
+    assert "set wr_singlescale" in deck
     assert "tran 1n 100u" in deck
     assert report["backend"] == "sky130_closed_loop_tia"
     assert report["feedback"]["resistance_ohm"] == 100_000.0
