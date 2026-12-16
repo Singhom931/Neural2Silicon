@@ -230,3 +230,42 @@ def test_vendor_tia_deck_rejects_duplicate_declared_pins(tmp_path, prototype):
         generate_vendor_opamp_distributed_copper_tia_deck(
             design, network, routes, np.ones(4), str(model), "TESTAMP"
         )
+
+
+def test_vendor_tia_corner_decks_generate_independent_parameter_cases(tmp_path, prototype):
+    from n2s.backend.pcb_vendor_network import generate_vendor_tia_corner_decks
+    design, routes, network = prototype
+    model = tmp_path / "vendor.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
+    result = generate_vendor_tia_corner_decks(
+        design, network, routes, np.ones(4), str(model), "TESTAMP",
+        [
+            {"name": "nominal", "overrides": {}},
+            {"name": "low_gain", "overrides": {"feedback_resistance_ohm": 80.0, "feedback_capacitance_f": 1.5e-12}},
+            {"name": "heavy_load", "overrides": {"output_load_resistance_ohm": 5e3, "differential_load_resistance_ohm": 5e3}},
+        ], base_parameters={"supply_positive_v": 2.0, "supply_negative_v": -2.0},
+    )
+    assert result["schema"] == "n2s.vendor-tia-parameter-corners/v1"
+    assert result["corner_count"] == 3 and result["simulation_performed"] is False
+    by_name = {item["name"]: item for item in result["corners"]}
+    assert by_name["nominal"]["parameters"]["supply_positive_v"] == 2.0
+    assert by_name["low_gain"]["parameters"]["feedback_resistance_ohm"] == 80.0
+    assert by_name["heavy_load"]["parameters"]["output_load_resistance_ohm"] == 5e3
+    assert by_name["nominal"]["deck"] != by_name["low_gain"]["deck"]
+
+
+@pytest.mark.parametrize(("cases", "base", "message"), [
+    ([], None, "non-empty"),
+    ([{"name": "bad name", "overrides": {}}], None, "simple unique name"),
+    ([{"name": "same"}, {"name": "same"}], None, "Duplicate corner"),
+    ([{"name": "unknown", "overrides": {"temperature_c": 80.0}}], None, "unsupported parameters"),
+    ([{"name": "ok", "overrides": {"not_a_parameter": 1.0}}], None, "unsupported parameters"),
+    ([{"name": "ok"}], {"model_file": "override.lib"}, "Unsupported base"),
+])
+def test_vendor_tia_corner_decks_reject_invalid_corner_definitions(tmp_path, prototype, cases, base, message):
+    from n2s.backend.pcb_vendor_network import generate_vendor_tia_corner_decks
+    design, routes, network = prototype
+    model = tmp_path / "vendor.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        generate_vendor_tia_corner_decks(design, network, routes, np.ones(4), str(model), "TESTAMP", cases, base_parameters=base)

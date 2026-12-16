@@ -361,3 +361,62 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         ],
         "simulation_performed": False,
     }
+
+
+def generate_vendor_tia_corner_decks(
+    design: dict[str, Any], bus_network: dict[str, Any], route_report: dict[str, Any],
+    input_vector: list[float] | tuple[float, ...] | np.ndarray, model_file: str,
+    subcircuit_name: str, corner_cases: list[dict[str, Any]], *,
+    base_parameters: dict[str, Any] | None = None,
+    instance_pin_order: tuple[str, ...] = ("inp", "inn", "vplus", "vminus", "out"),
+) -> dict[str, Any]:
+    """Generate independent vendor-TIA decks for caller-defined parameter corners.
+
+    Each corner has a unique simple identifier and an overrides mapping.
+    Only electrical parameters explicitly supported by the deck generator are
+    accepted. This creates decks; it does not run ngspice or qualify stability.
+    """
+    allowed = {
+        "input_voltage_scale_v", "input_driver_resistance_ohm",
+        "supply_positive_v", "supply_negative_v", "feedback_resistance_ohm",
+        "feedback_capacitance_f", "output_load_resistance_ohm",
+        "differential_load_resistance_ohm", "ac_input_voltage_scale_v",
+        "transient_peak_input_scale_v", "transient_delay_s",
+        "transient_rise_time_s", "transient_fall_time_s", "transient_width_s",
+        "transient_period_s", "transient_stop_s", "transient_step_s",
+    }
+    if not isinstance(corner_cases, list) or not corner_cases:
+        raise ValueError("corner_cases must be a non-empty list.")
+    common = dict(base_parameters or {})
+    unknown_common = set(common) - allowed
+    if unknown_common:
+        raise ValueError(f"Unsupported base corner parameters: {sorted(unknown_common)}.")
+    if not isinstance(instance_pin_order, tuple):
+        raise ValueError("instance_pin_order must be a tuple.")
+    seen: set[str] = set()
+    generated = []
+    for index, corner in enumerate(corner_cases):
+        if not isinstance(corner, dict):
+            raise ValueError(f"Corner at index {index} must be a mapping.")
+        name, overrides = corner.get("name"), corner.get("overrides", {})
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,47}", name):
+            raise ValueError(f"Corner at index {index} needs a simple unique name.")
+        if name in seen:
+            raise ValueError(f"Duplicate corner name: {name}.")
+        seen.add(name)
+        if not isinstance(overrides, dict):
+            raise ValueError(f"Corner {name} overrides must be a mapping.")
+        unknown = set(overrides) - allowed
+        if unknown:
+            raise ValueError(f"Corner {name} has unsupported parameters: {sorted(unknown)}.")
+        deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+            design, bus_network, route_report, input_vector, model_file, subcircuit_name,
+            instance_pin_order=instance_pin_order, **{**common, **overrides},
+        )
+        generated.append({"name": name, "parameters": report["parameters"], "deck": deck, "report": report})
+    return {
+        "schema": "n2s.vendor-tia-parameter-corners/v1",
+        "corner_count": len(generated), "simulation_performed": False,
+        "interpretation": "Independent deck generation only; execute and analyze each deck with the intended vendor model.",
+        "corners": generated,
+    }

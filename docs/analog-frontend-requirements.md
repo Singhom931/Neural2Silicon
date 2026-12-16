@@ -165,3 +165,19 @@ range cannot be inferred, and multiple crossings require full Nyquist/context
 interpretation. No phase-margin claim should be made from the synthetic
 closed-loop AC tests or this post-processor alone.
 
+
+
+## Caller-defined vendor TIA parameter-corner deck generation
+
+The helper generate_vendor_tia_corner_decks() creates a separate integrated
+distributed-copper/vendor-amplifier SPICE deck for each explicitly named
+parameter corner. Common settings can be supplied once, with per-corner
+overrides for input scale, driver resistance, supply rails, feedback resistance
+and capacitance, and output loads. Unsupported fields and duplicate/invalid
+corner identifiers are rejected.
+
+This is deck generation, not automated corner qualification. The caller must
+choose physically justified values from component datasheets, vendor model
+guidance and the intended operating environment, then execute and analyze each
+deck. Temperature, process-model corners and PCB geometry are not swept
+automatically. Closed-loop AC response does not establish loop stability.
