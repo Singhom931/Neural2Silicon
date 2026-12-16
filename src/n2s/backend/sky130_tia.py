@@ -109,6 +109,7 @@ def generate_sky130_tia(
         "",
         ".control",
         "set noaskquit",
+        "set wr_singlescale",
         "op",
         "print v(out)",
         "print v(inm)",
