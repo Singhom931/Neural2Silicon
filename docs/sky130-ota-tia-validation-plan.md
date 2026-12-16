@@ -7,7 +7,7 @@ This document is a validation plan and evidence contract. It does not claim that
 ## Required validation stages
 
 1. **Deck provenance and PDK completeness**
-   - Record the exact SKY130A PDK revision and model-library path. Generate a deterministic model-input fingerprint with `sky130_pdk_provenance(pdk_root)` from `n2s.backend.sky130_provenance`; retain its JSON output with every simulation. The manifest hashes the top-level ngspice library and all files under `libs.ref/sky130_fd_pr/spice` and explicitly documents that scope.
+   - Record the exact SKY130A PDK revision and model-library path. Generate a deterministic model-input fingerprint with `sky130_pdk_provenance(pdk_root)` from `n2s.backend.sky130_provenance`; the `sky130-ota-spice` and `sky130-tia-spice` CLI commands now save `sky130_pdk_provenance.json` beside the deck and include its path, file count and manifest hash in their report. The manifest hashes the top-level ngspice library and all files under `libs.ref/sky130_fd_pr/spice` and explicitly documents that scope.
    - Confirm that the selected corner exists in the supplied model library and that every referenced subcircuit is resolved by ngspice.
    - Do not accept synthetic stubs as a foundry-model run.
 
@@ -56,7 +56,7 @@ A result may be marked `passed` only when every required criterion is present an
 
 ## Next execution
 
-Use the exact PDK root on the engineering machine. Save the provenance manifest before simulation (for example, `python -c "import json; from n2s.backend.sky130_provenance import sky130_pdk_provenance; print(json.dumps(sky130_pdk_provenance('<PDK_ROOT>'), indent=2))" > output/sky130-pdk-provenance.json`):
+Use the exact PDK root on the engineering machine. Each CLI command automatically saves the provenance manifest with its output artifacts:
 ```sh
 n2s sky130-ota-spice --pdk-root <PDK_ROOT> --corner tt --simulate --output output/sky130-ota-tt
 n2s sky130-tia-spice --pdk-root <PDK_ROOT> --corner tt --simulate --output output/sky130-tia-tt
