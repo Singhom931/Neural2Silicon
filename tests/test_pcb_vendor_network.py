@@ -170,3 +170,16 @@ def test_vendor_tia_deck_rejects_invalid_subcircuit_declaration(
         generate_vendor_opamp_distributed_copper_tia_deck(
             design, network, routes, np.ones(4), str(model), subcircuit_name
         )
+
+
+def test_vendor_tia_deck_rejects_duplicate_declared_pins(tmp_path, prototype):
+    design, routes, network = prototype
+    model = tmp_path / "duplicate_pins.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inp vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="five distinct pins"):
+        generate_vendor_opamp_distributed_copper_tia_deck(
+            design, network, routes, np.ones(4), str(model), "TESTAMP"
+        )
