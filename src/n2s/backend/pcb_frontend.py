@@ -394,49 +394,71 @@ def summarize_loop_gain_response(
 
     def crossing(index: int, crossing_values: np.ndarray, target: float,
                  reported_values: np.ndarray) -> tuple[float, float]:
-        """Interpolate the crossing axis and the reported value at that point."""
+        """Interpolate the crossing axis and reported value at that point."""
         y0 = float(crossing_values[index])
         y1 = float(crossing_values[index + 1])
-        fraction = 0.0 if y1 == y0 else (target - y0) / (y1 - y0)
+        fraction = (target - y0) / (y1 - y0)
         log_f = log_frequency[index] + fraction * (log_frequency[index + 1] - log_frequency[index])
         reported = float(reported_values[index] + fraction * (reported_values[index + 1] - reported_values[index]))
         return float(10.0 ** log_f), reported
 
-    gain_crossovers = []
+    def unique_crossings(items: list[dict[str, float]]) -> list[dict[str, float]]:
+        """Collapse a sample-exact crossing also seen by an adjacent interval."""
+        items.sort(key=lambda item: item["frequency_hz"])
+        unique: list[dict[str, float]] = []
+        for item in items:
+            if unique and math.isclose(item["frequency_hz"], unique[-1]["frequency_hz"], rel_tol=1e-12, abs_tol=0.0):
+                continue
+            unique.append(item)
+        return unique
+
+    gain_crossovers: list[dict[str, float]] = []
+    for index, value in enumerate(magnitude_db):
+        if value == 0.0:
+            phase = float(phase_deg[index])
+            gain_crossovers.append({
+                "frequency_hz": float(frequency[index]),
+                "phase_deg": phase,
+                "phase_margin_deg": 180.0 + phase,
+            })
     for index in range(frequency.size - 1):
         y0, y1 = float(magnitude_db[index]), float(magnitude_db[index + 1])
-        if y0 == 0.0:
-            f_cross, phase = float(frequency[index]), float(phase_deg[index])
-        elif y0 * y1 < 0.0 or y1 == 0.0:
+        if y0 * y1 < 0.0:
             f_cross, phase = crossing(index, magnitude_db, 0.0, phase_deg)
-        else:
-            continue
-        gain_crossovers.append({
-            "frequency_hz": f_cross,
-            "phase_deg": phase,
-            "phase_margin_deg": 180.0 + phase,
-        })
+            gain_crossovers.append({
+                "frequency_hz": f_cross,
+                "phase_deg": phase,
+                "phase_margin_deg": 180.0 + phase,
+            })
+    gain_crossovers = unique_crossings(gain_crossovers)
 
-    phase_crossovers = []
+    phase_crossovers: list[dict[str, float]] = []
     low_phase = math.floor((float(np.min(phase_deg)) + 180.0) / 360.0) - 1
     high_phase = math.ceil((float(np.max(phase_deg)) + 180.0) / 360.0) + 1
     targets = [-180.0 + 360.0 * k for k in range(low_phase, high_phase + 1)]
     for target in targets:
+        for index, value in enumerate(phase_deg):
+            if float(value) == target:
+                gain_db = float(magnitude_db[index])
+                phase_crossovers.append({
+                    "frequency_hz": float(frequency[index]),
+                    "phase_deg": float(target),
+                    "gain_db": gain_db,
+                    "gain_margin_db": -gain_db,
+                    "gain_margin_ratio": float(10.0 ** (-gain_db / 20.0)),
+                })
         for index in range(frequency.size - 1):
             p0, p1 = float(phase_deg[index]), float(phase_deg[index + 1])
-            if p0 == target:
-                f_cross, gain_db = float(frequency[index]), float(magnitude_db[index])
-            elif (p0 - target) * (p1 - target) < 0.0 or p1 == target:
+            if (p0 - target) * (p1 - target) < 0.0:
                 f_cross, gain_db = crossing(index, phase_deg, target, magnitude_db)
-            else:
-                continue
-            phase_crossovers.append({
-                "frequency_hz": f_cross,
-                "phase_deg": float(target),
-                "gain_db": gain_db,
-                "gain_margin_db": -gain_db,
-                "gain_margin_ratio": float(10.0 ** (-gain_db / 20.0)),
-            })
+                phase_crossovers.append({
+                    "frequency_hz": f_cross,
+                    "phase_deg": float(target),
+                    "gain_db": gain_db,
+                    "gain_margin_db": -gain_db,
+                    "gain_margin_ratio": float(10.0 ** (-gain_db / 20.0)),
+                })
+    phase_crossovers = unique_crossings(phase_crossovers)
 
     phase_margins = [item["phase_margin_deg"] for item in gain_crossovers]
     gain_margins = [item["gain_margin_db"] for item in phase_crossovers]

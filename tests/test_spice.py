@@ -474,6 +474,26 @@ def test_loop_gain_summary_detects_negative_phase_margin():
     assert report["worst_gain_margin_db"] < 0.0
 
 
+def test_loop_gain_summary_does_not_duplicate_exact_sample_crossovers():
+    from n2s.backend.pcb_frontend import summarize_loop_gain_response
+
+    frequency = np.array([1.0, 10.0, 100.0])
+    # Both 0 dB and -180 degrees occur exactly at the middle sample.
+    return_ratio = np.array([
+        2.0 * np.exp(1j * np.deg2rad(-90.0)),
+        1.0 * np.exp(1j * np.deg2rad(-180.0)),
+        0.5 * np.exp(1j * np.deg2rad(-270.0)),
+    ])
+    report = summarize_loop_gain_response(frequency, return_ratio)
+
+    assert len(report["gain_crossovers"]) == 1
+    assert report["gain_crossovers"][0]["frequency_hz"] == pytest.approx(10.0)
+    assert report["gain_crossovers"][0]["phase_margin_deg"] == pytest.approx(0.0)
+    assert len(report["phase_crossovers"]) == 1
+    assert report["phase_crossovers"][0]["frequency_hz"] == pytest.approx(10.0)
+    assert report["phase_crossovers"][0]["gain_margin_db"] == pytest.approx(0.0)
+
+
 @pytest.mark.parametrize(
     ("frequency", "return_ratio", "message"),
     [
