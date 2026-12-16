@@ -388,6 +388,44 @@ def test_normalized_determinant_function_rejects_invalid_inputs(
         )
 
 
+
+def test_count_nyquist_encirclements_reports_orientation_and_multiple_turns():
+    from n2s.backend.pcb_frontend import count_nyquist_encirclements
+
+    theta = np.linspace(0.0, 2.0 * np.pi, 257)
+    ccw = 2.0 * np.exp(1j * theta)
+    cw = 2.0 * np.exp(-1j * theta)
+    twice = 2.0 * np.exp(2j * theta)
+    assert count_nyquist_encirclements(ccw)["winding_number_ccw_positive"] == 1
+    assert count_nyquist_encirclements(cw)["winding_number_ccw_positive"] == -1
+    assert count_nyquist_encirclements(twice)["counterclockwise_encirclements"] == 2
+    assert count_nyquist_encirclements(ccw + 3.0)["winding_number_ccw_positive"] == 0
+
+
+@pytest.mark.parametrize(
+    ("contour", "message"),
+    [
+        ([1 + 0j, 1 + 1j, -1 + 1j], "explicitly closed"),
+        ([1 + 0j, 1 + 1j, -1 + 0j, 1 + 0j], "touches or approaches the origin"),
+        ([1 + 0j, 1 + 1j, -1 - 1j, 1 + 0j], "segment touches or approaches the origin"),
+        ([1 + 0j, complex(float("nan"), 0), 1 + 0j, 1 + 0j], "finite"),
+    ],
+)
+def test_count_nyquist_encirclements_rejects_invalid_contours(contour, message):
+    from n2s.backend.pcb_frontend import count_nyquist_encirclements
+
+    with pytest.raises(ValueError, match=message):
+        count_nyquist_encirclements(np.asarray(contour, dtype=np.complex128))
+
+
+def test_count_nyquist_encirclements_rejects_invalid_origin_tolerance():
+    from n2s.backend.pcb_frontend import count_nyquist_encirclements
+
+    contour = np.array([1 + 0j, 1 + 1j, -1 + 1j, -1 + 0j, 1 + 0j])
+    with pytest.raises(ValueError, match="origin_tolerance"):
+        count_nyquist_encirclements(contour, origin_tolerance=0.0)
+
+
 def test_tian_return_ratio_recovers_known_stable_and_unstable_reference_loops():
     from n2s.backend.pcb_frontend import tian_return_ratio_from_measurements
 

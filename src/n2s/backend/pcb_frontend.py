@@ -798,6 +798,65 @@ def calculate_normalized_determinant_function(
     }
 
 
+
+def count_nyquist_encirclements(
+    contour: np.ndarray,
+    *,
+    origin_tolerance: float = 1e-12,
+) -> dict[str, Any]:
+    """Count the winding of an explicitly closed complex contour around zero.
+
+    The caller must supply the complete, correctly oriented Nyquist contour,
+    including its closure. This geometric helper does not construct the
+    negative-frequency branch, infer endpoint closures, check open-loop RHP
+    poles, or determine closed-loop stability.
+    """
+    points = np.asarray(contour, dtype=np.complex128).reshape(-1)
+    if points.size < 4:
+        raise ValueError("Nyquist contour requires at least four complex samples.")
+    if not np.all(np.isfinite(points.real)) or not np.all(np.isfinite(points.imag)):
+        raise ValueError("Nyquist contour samples must be finite.")
+    if not math.isfinite(float(origin_tolerance)) or origin_tolerance <= 0:
+        raise ValueError("origin_tolerance must be finite and positive.")
+    if abs(points[0] - points[-1]) > origin_tolerance:
+        raise ValueError("Nyquist contour must be explicitly closed (first and last samples must match).")
+    if np.any(np.abs(points) <= origin_tolerance):
+        raise ValueError("Nyquist contour touches or approaches the origin within origin_tolerance.")
+
+    # Reject line segments that pass through the origin even when neither
+    # endpoint sample is itself close to zero.
+    starts = points[:-1]
+    deltas = points[1:] - starts
+    lengths_squared = np.abs(deltas) ** 2
+    projection = np.zeros_like(lengths_squared, dtype=np.float64)
+    nonzero = lengths_squared > 0.0
+    projection[nonzero] = -np.real(np.conjugate(starts[nonzero]) * deltas[nonzero]) / lengths_squared[nonzero]
+    projection = np.clip(projection, 0.0, 1.0)
+    closest = starts + projection * deltas
+    if np.any(np.abs(closest) <= origin_tolerance):
+        raise ValueError("A Nyquist contour segment touches or approaches the origin within origin_tolerance.")
+
+    phase_steps = np.angle(points[1:] * np.conjugate(points[:-1]))
+    winding = float(np.sum(phase_steps) / (2.0 * math.pi))
+    integer_winding = int(round(winding))
+    if abs(winding - integer_winding) > 1e-6:
+        raise ValueError("Closed-contour winding is numerically ambiguous; increase contour precision.")
+    return {
+        "schema": "n2s.nyquist-encirclement-count/v1",
+        "winding_number_ccw_positive": integer_winding,
+        "counterclockwise_encirclements": max(integer_winding, 0),
+        "clockwise_encirclements": max(-integer_winding, 0),
+        "sample_count": int(points.size),
+        "maximum_phase_step_deg": float(np.max(np.abs(phase_steps)) * 180.0 / math.pi),
+        "origin_tolerance": float(origin_tolerance),
+        "measurement_scope": (
+            "geometric winding count for the caller-supplied explicitly closed contour only; "
+            "does not construct a Nyquist contour, count open-loop right-half-plane poles, "
+            "or establish closed-loop stability"
+        ),
+    }
+
+
 def summarize_loop_gain_response(
     frequency_hz: np.ndarray,
     return_ratio: np.ndarray,

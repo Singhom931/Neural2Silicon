@@ -123,3 +123,21 @@ the overall NDF/total-return-ratio assessment. This follows the sequential
 multi-loop decomposition described in the circuit-based NDF literature
 (see <https://doi.org/10.1049/cds2.12050>).
 
+
+
+## Explicit-contour Nyquist winding helper
+
+The next small utility, `count_nyquist_encirclements()`, counts the winding
+number of a caller-supplied, explicitly closed complex contour around the
+origin. Positive winding is counterclockwise; negative winding is clockwise.
+It rejects open contours and sampled or linearly interpolated segments that
+touch the origin. CI exercises clockwise, counterclockwise, multiple-turn,
+zero-winding, and invalid-contour cases.
+
+This is intentionally only a geometric primitive. The caller must construct
+the complete Nyquist contour with correct orientation and endpoint closure.
+The helper does not infer the negative-frequency branch, count open-loop
+right-half-plane poles, or declare closed-loop stability. For NDF analysis,
+it can support the contour-winding step only after the sequential loop
+measurements and stable all-loops-nulled base have been independently
+established.
