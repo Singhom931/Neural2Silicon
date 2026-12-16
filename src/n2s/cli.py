@@ -397,7 +397,7 @@ def _write_sky130_provenance(pdk_root: str, destination: Path, report: dict) -> 
     manifest = sky130_pdk_provenance(pdk_root)
     manifest_path = destination / "sky130_pdk_provenance.json"
     manifest_path.write_text(
-        json.dumps(manifest, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
     report["pdk_provenance"] = {
         "manifest": str(manifest_path.resolve()),
