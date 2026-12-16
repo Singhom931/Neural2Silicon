@@ -46,6 +46,8 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
     transient_period_s: float = 10e-6,
     transient_stop_s: float = 50e-6,
     transient_step_s: float = 10e-9,
+    temperature_c: float | None = None,
+    copper_tempco_per_c: float = 0.00393,
 ) -> tuple[str, dict[str, Any]]:
     """Build one vendor-model TIA per polarity/row around routed copper.
 
@@ -137,6 +139,7 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         "transient_period_s": transient_period_s,
         "transient_stop_s": transient_stop_s,
         "transient_step_s": transient_step_s,
+        "copper_tempco_per_c": copper_tempco_per_c,
     }
     for name, value in numeric.items():
         if not math.isfinite(float(value)):
@@ -154,10 +157,22 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         raise ValueError("Driver resistance, feedback capacitance and transient delay cannot be negative.")
     if supply_negative_v >= 0 or supply_negative_v >= supply_positive_v:
         raise ValueError("supply_negative_v must be negative and below the positive rail.")
+    if copper_tempco_per_c < 0:
+        raise ValueError("copper_tempco_per_c cannot be negative.")
     if transient_width_s + transient_rise_time_s + transient_fall_time_s >= transient_period_s:
         raise ValueError("Transient pulse width and edges must fit within its period.")
     if transient_step_s >= transient_stop_s or transient_delay_s >= transient_stop_s:
         raise ValueError("Transient step and delay must be smaller than stop time.")
+
+    reference_temperature_c = float(bus_network["stackup_assumption"]["temperature_c"])
+    if not math.isfinite(reference_temperature_c):
+        raise ValueError("Bus stackup reference temperature must be finite.")
+    simulation_temperature_c = reference_temperature_c if temperature_c is None else float(temperature_c)
+    if not math.isfinite(simulation_temperature_c):
+        raise ValueError("temperature_c must be finite.")
+    copper_temperature_factor = 1.0 + copper_tempco_per_c * (simulation_temperature_c - reference_temperature_c)
+    if copper_temperature_factor <= 0:
+        raise ValueError("Temperature and copper tempco produce a non-positive resistance scale.")
 
     trunk_elements = [
         element for element in bus_network["elements"]
@@ -236,7 +251,7 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         "* Closed-loop AC/transient response only; no loop-gain or phase-margin claim.",
         f'.include "{model_include}"',
         ".option numdgt=12",
-        f".temp {float(bus_network['stackup_assumption']['temperature_c']):.12g}",
+        f".temp {simulation_temperature_c:.12g}",
         f"VCC VCC 0 DC {supply_positive_v:.12g}",
         f"VEE VEE 0 DC {supply_negative_v:.12g}",
         "",
@@ -264,6 +279,7 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         resistance = float(element["resistance_ohm"])
         if not math.isfinite(resistance) or resistance <= 0:
             raise ValueError("Bus network contains a non-positive or non-finite resistance.")
+        resistance *= copper_temperature_factor
         lines.append(
             f"{element['reference']} {_spice_safe_node(element['node_a'])} "
             f"{_spice_safe_node(element['node_b'])} {resistance:.12g}"
@@ -277,6 +293,7 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
                 resistance = float(cell[polarity]["actual_resistance_ohm"])
                 if not math.isfinite(resistance) or resistance <= 0:
                     raise ValueError(f"Invalid matrix resistance for {route_id}.")
+                resistance *= copper_temperature_factor
                 lines.append(
                     f"R_{prefix}_{row}_{col} "
                     f"{_spice_safe_node('PAD:' + route_id + '_IN')} "
@@ -341,7 +358,12 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         "input_driver_resistor_count": columns if input_driver_resistance_ohm else 0,
         "vendor_tia_channel_count": 2 * rows,
         "output_nodes": [f"OUT_DIFF_{row}" for row in range(rows)],
-        "parameters": {name: float(value) for name, value in numeric.items()},
+        "parameters": {
+            **{name: float(value) for name, value in numeric.items()},
+            "temperature_c": simulation_temperature_c,
+            "reference_temperature_c": reference_temperature_c,
+            "copper_temperature_factor": copper_temperature_factor,
+        },
         "analyses": ["operating_point", "closed_loop_ac_1hz_to_100mhz", "transient_pulse"],
         "outputs": {
             "ac": [f"vendor_network_ac_response_{row}.csv" for row in range(rows)],
@@ -361,6 +383,7 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
             "Closed-loop AC and transient response do not establish loop gain, phase margin or stability.",
             "Noise, corners, thermal behavior, field-solver parasitics and physical board measurements are not included.",
             "The bus stackup and via plating values remain provisional geometry assumptions.",
+            "Copper temperature scaling uses a linear coefficient; it does not model self-heating or thermal gradients.",
         ],
         "simulation_performed": False,
     }
@@ -384,6 +407,7 @@ def generate_vendor_tia_corner_decks(
         "supply_positive_v", "supply_negative_v", "feedback_resistance_ohm",
         "feedback_capacitance_f", "output_load_resistance_ohm",
         "differential_load_resistance_ohm", "ac_input_voltage_scale_v",
+        "temperature_c", "copper_tempco_per_c",
         "transient_peak_input_scale_v", "transient_delay_s",
         "transient_rise_time_s", "transient_fall_time_s", "transient_width_s",
         "transient_period_s", "transient_stop_s", "transient_step_s",
