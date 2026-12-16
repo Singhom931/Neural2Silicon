@@ -975,3 +975,132 @@ def summarize_loop_gain_response(
             "The result is not a stability signoff or substitute for validation against known circuits.",
         ],
     }
+
+
+
+def run_sequential_multi_loop_tian_analysis(
+    loop_experiments: list[dict[str, Any]],
+    output_dir: str | Path,
+) -> dict[str, Any]:
+    """Execute ordered paired Tian runs and compose their multi-loop NDF.
+
+    Each experiment must contain:
+      - loop_name: unique non-empty identifier;
+      - voltage_injection_deck_path and current_injection_deck_path;
+      - neutralized_loops: exact ordered names of all earlier loops.
+
+    The explicit sequence metadata prevents accidentally treating independent
+    loop measurements as a sequential NDF decomposition. It is still caller-
+    asserted metadata: this function cannot inspect a deck's topology to prove
+    that earlier loop sources were actually neutralized, that remaining loops
+    stayed active, or that the all-loops-nulled base network is stable.
+    """
+    import json
+
+    if not isinstance(loop_experiments, list) or not loop_experiments:
+        raise ValueError("loop_experiments must be a non-empty ordered list.")
+
+    required = {
+        "loop_name",
+        "voltage_injection_deck_path",
+        "current_injection_deck_path",
+        "neutralized_loops",
+    }
+    names: list[str] = []
+    for index, experiment in enumerate(loop_experiments):
+        if not isinstance(experiment, dict):
+            raise ValueError(f"Loop experiment {index} must be a mapping.")
+        missing = required.difference(experiment)
+        if missing:
+            raise ValueError(
+                f"Loop experiment {index} is missing required fields: {', '.join(sorted(missing))}."
+            )
+        name = experiment["loop_name"]
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"Loop experiment {index} loop_name must be non-empty.")
+        if name in names:
+            raise ValueError(f"Duplicate sequential loop name: {name}.")
+        neutralized = experiment["neutralized_loops"]
+        if not isinstance(neutralized, list) or neutralized != names:
+            raise ValueError(
+                f"Loop {name} must declare neutralized_loops exactly as the preceding order: {names}."
+            )
+        names.append(name)
+
+    destination = Path(output_dir).expanduser().resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    frequency: np.ndarray | None = None
+    ratios: dict[str, np.ndarray] = {}
+    loop_reports: list[dict[str, Any]] = []
+
+    for index, experiment in enumerate(loop_experiments, start=1):
+        name = experiment["loop_name"]
+        result = run_tian_dual_injection_analysis(
+            experiment["voltage_injection_deck_path"],
+            experiment["current_injection_deck_path"],
+            destination / f"loop_{index:03d}",
+            voltage_data_filename=experiment.get(
+                "voltage_data_filename", "voltage_injection_ac.dat"
+            ),
+            current_data_filename=experiment.get(
+                "current_data_filename", "current_injection_ac.dat"
+            ),
+            voltage_vector_names=tuple(
+                experiment.get("voltage_vector_names", ("i_vi1", "v_x1"))
+            ),
+            current_vector_names=tuple(
+                experiment.get("current_vector_names", ("i_vi2", "v_x2"))
+            ),
+        )
+        measured_frequency = np.asarray(result.get("frequency_hz", []), dtype=np.float64)
+        real = np.asarray(result.get("return_ratio_real", []), dtype=np.float64)
+        imag = np.asarray(result.get("return_ratio_imag", []), dtype=np.float64)
+        if (
+            measured_frequency.size < 2
+            or real.shape != measured_frequency.shape
+            or imag.shape != measured_frequency.shape
+            or not np.all(np.isfinite(measured_frequency))
+            or not np.all(np.isfinite(real))
+            or not np.all(np.isfinite(imag))
+        ):
+            raise ValueError(f"Loop {name} returned malformed frequency or return-ratio samples.")
+        if frequency is None:
+            frequency = measured_frequency
+        elif frequency.shape != measured_frequency.shape or not np.allclose(
+            frequency, measured_frequency, rtol=1e-10, atol=0.0
+        ):
+            raise ValueError(
+                f"Sequential loop {name} frequency grid does not match the preceding measurements."
+            )
+        ratios[name] = real + 1j * imag
+        loop_reports.append({
+            "loop_name": name,
+            "neutralized_loops_before_measurement": list(experiment["neutralized_loops"]),
+            "experiment_metadata_is_caller_asserted": True,
+            "analysis": result,
+        })
+
+    assert frequency is not None
+    ndf = calculate_normalized_determinant_function(frequency, ratios)
+    report = {
+        "schema": "n2s.sequential-multi-loop-tian-analysis/v1",
+        "loop_elimination_order": names,
+        "loop_experiments": loop_reports,
+        "normalized_determinant_analysis": ndf,
+        "all_loops_nulled_base_stability": "not_verified",
+        "topology_and_neutralization": (
+            "not_verified; neutralized_loops metadata is caller-asserted and "
+            "the supplied decks must be independently reviewed"
+        ),
+        "simulation_performed": True,
+        "measurement_scope": (
+            "ordered paired Tian ngspice simulations and NDF algebra; this helper "
+            "does not prove loop unilateralization, preservation of remaining-loop "
+            "terminations, a stable all-loops-nulled base, complete Nyquist contour "
+            "coverage, or closed-loop stability"
+        ),
+    }
+    report_path = destination / "sequential_multi_loop_tian_report.json"
+    report["report_path"] = str(report_path)
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report

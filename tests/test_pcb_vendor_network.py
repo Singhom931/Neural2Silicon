@@ -700,3 +700,85 @@ def test_run_tian_dual_injection_analysis_rejects_empty_vector_names(tmp_path):
             tmp_path / "analysis",
             voltage_vector_names=("", "v_x1"),
         )
+
+
+
+def test_run_sequential_multi_loop_tian_analysis_orders_and_composes_runs(tmp_path, monkeypatch):
+    from n2s.backend import pcb_frontend
+
+    frequency = np.array([10.0, 100.0, 1000.0])
+    calls = []
+
+    def fake_run(voltage_path, current_path, output_dir, **kwargs):
+        calls.append((Path(voltage_path).name, Path(current_path).name, Path(output_dir).name))
+        ratio = np.array([0.1 + 0.2j, 0.2 + 0.1j, 0.3 + 0.0j])
+        if Path(voltage_path).stem.startswith("second"):
+            ratio = np.array([0.4 + 0.1j, 0.1 + 0.3j, 0.2 + 0.2j])
+        return {
+            "frequency_hz": frequency.tolist(),
+            "return_ratio_real": ratio.real.tolist(),
+            "return_ratio_imag": ratio.imag.tolist(),
+        }
+
+    monkeypatch.setattr(pcb_frontend, "run_tian_dual_injection_analysis", fake_run)
+    experiments = [
+        {
+            "loop_name": "input_bus",
+            "voltage_injection_deck_path": "first_voltage.cir",
+            "current_injection_deck_path": "first_current.cir",
+            "neutralized_loops": [],
+        },
+        {
+            "loop_name": "feedback",
+            "voltage_injection_deck_path": "second_voltage.cir",
+            "current_injection_deck_path": "second_current.cir",
+            "neutralized_loops": ["input_bus"],
+        },
+    ]
+
+    report = pcb_frontend.run_sequential_multi_loop_tian_analysis(
+        experiments, tmp_path / "sequential"
+    )
+
+    assert report["schema"] == "n2s.sequential-multi-loop-tian-analysis/v1"
+    assert report["loop_elimination_order"] == ["input_bus", "feedback"]
+    assert calls == [
+        ("first_voltage.cir", "first_current.cir", "loop_001"),
+        ("second_voltage.cir", "second_current.cir", "loop_002"),
+    ]
+    assert report["all_loops_nulled_base_stability"] == "not_verified"
+    assert report["loop_experiments"][1]["neutralized_loops_before_measurement"] == ["input_bus"]
+    assert (tmp_path / "sequential" / "sequential_multi_loop_tian_report.json").is_file()
+
+
+@pytest.mark.parametrize(
+    ("experiments", "message"),
+    [
+        ([], "non-empty ordered list"),
+        ([{"loop_name": "loop1"}], "missing required fields"),
+        (
+            [
+                {
+                    "loop_name": "loop1",
+                    "voltage_injection_deck_path": "v1.cir",
+                    "current_injection_deck_path": "i1.cir",
+                    "neutralized_loops": [],
+                },
+                {
+                    "loop_name": "loop2",
+                    "voltage_injection_deck_path": "v2.cir",
+                    "current_injection_deck_path": "i2.cir",
+                    "neutralized_loops": [],
+                },
+            ],
+            "neutralized_loops exactly",
+        ),
+    ],
+)
+def test_run_sequential_multi_loop_tian_analysis_rejects_invalid_order(
+    tmp_path, experiments, message
+):
+    from n2s.backend.pcb_frontend import run_sequential_multi_loop_tian_analysis
+
+    with pytest.raises(ValueError, match=message):
+        run_sequential_multi_loop_tian_analysis(experiments, tmp_path / "invalid")
