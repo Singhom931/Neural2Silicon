@@ -82,6 +82,25 @@ def test_bus_network_rejects_branch_with_wrong_orientation(bus_report):
         build_bus_resistance_network(malformed)
 
 
+@pytest.mark.parametrize("mutation", ["offset", "layer", "duplicate_pad"])
+def test_bus_network_rejects_via_not_matching_endpoint_branch(bus_report, mutation):
+    malformed = {
+        **bus_report,
+        "segments": [dict(item) for item in bus_report["segments"]],
+        "vias": [dict(item) for item in bus_report["vias"]],
+    }
+    via = malformed["vias"][0]
+    if mutation == "offset":
+        via["center_mm"] = [via["center_mm"][0] + 0.25, via["center_mm"][1]]
+    elif mutation == "layer":
+        via["target_bus_layer"] = "In1.Cu" if via["target_bus_layer"] != "In1.Cu" else "B.Cu"
+    else:
+        malformed["vias"][1]["pad_id"] = via["pad_id"]
+    with pytest.raises(ValueError, match="Via|pad identifiers"):
+        build_bus_resistance_network(malformed)
+
+
+
 def test_bus_network_rejects_invalid_stackup(bus_report):
     with pytest.raises(ValueError, match="stackup"):
         build_bus_resistance_network(bus_report, board_thickness_mm=0.5)
