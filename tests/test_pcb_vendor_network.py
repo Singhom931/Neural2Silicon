@@ -310,15 +310,34 @@ def test_tian_return_ratio_recovers_known_stable_and_unstable_reference_loops():
     for gain, expected_stable in ((10.0, True), (-10.0, False)):
         p1, p2 = 1e3, 1e4
         expected = gain / ((1.0 + s / p1) * (1.0 + s / p2))
-        a = -expected / (1.0 + expected)
+        # Build non-zero synthetic A/B/C/D phasors, solving for A so
+        # the Tian equation returns the known reference return ratio.
+        b = np.full(expected.shape, 0.03 + 0.02j, dtype=np.complex128)
+        c = np.full(expected.shape, 0.4 - 0.1j, dtype=np.complex128)
+        d = np.full(expected.shape, 0.2 + 0.05j, dtype=np.complex128)
+        u = expected / (1.0 + expected)
+        a = (u + 2.0 * b * c - d) / (2.0 * d - 1.0)
         recovered = tian_return_ratio_from_measurements(
             frequency,
-            np.zeros_like(expected),       # -B
-            np.zeros_like(expected),       # D
-            -a,                            # -A
-            np.zeros_like(expected),       # C
+            -b,       # B = -I(Vi1), voltage-injection run
+            d,        # D = V(X1), voltage-injection run
+            -a,       # A = -I(Vi2), current-injection run
+            c,        # C = V(X2), current-injection run
         )
         np.testing.assert_allclose(recovered, expected, rtol=2e-12, atol=2e-12)
         # Independent characteristic-polynomial check for the reference model.
         roots = np.roots([1.0, p1 + p2, p1 * p2 * (1.0 + gain)])
         assert bool(np.all(np.real(roots) < 0.0)) is expected_stable
+
+
+def test_tian_return_ratio_rejects_singular_measurement_combination():
+    from n2s.backend.pcb_frontend import tian_return_ratio_from_measurements
+
+    frequency = np.array([10.0, 100.0, 1000.0])
+    zeros = np.zeros(3, dtype=np.complex128)
+    # A=0, B=C=0, D=1 makes the Tian denominator exactly zero.
+    with pytest.raises(ValueError, match="singular"):
+        tian_return_ratio_from_measurements(
+            frequency, zeros, np.ones(3, dtype=np.complex128),
+            zeros, zeros,
+        )
