@@ -485,6 +485,10 @@ def test_run_tian_dual_injection_analysis_pairs_runs_and_recovers_ratio(tmp_path
         atol=2e-12,
     )
     assert result["measurement_mapping"]["A"] == "-I(Vi2) from current-injection run"
+    assert result["input_decks"]["voltage_injection"]["sha256"] == hashlib.sha256(
+        voltage_deck.read_bytes()
+    ).hexdigest()
+    assert result["input_decks"]["current_injection"]["size_bytes"] == current_deck.stat().st_size
     assert (tmp_path / "analysis" / "tian_loop_gain_report.json").is_file()
 
 

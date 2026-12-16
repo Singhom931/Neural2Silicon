@@ -467,14 +467,33 @@ def run_tian_dual_injection_analysis(
     if len(set(voltage_vector_names)) != 2 or len(set(current_vector_names)) != 2:
         raise ValueError("Vector names within each injection table must be unique.")
 
+    voltage_deck = Path(voltage_injection_deck_path).expanduser().resolve()
+    current_deck = Path(current_injection_deck_path).expanduser().resolve()
+    if not voltage_deck.is_file():
+        raise FileNotFoundError(f"Voltage-injection SPICE deck does not exist: {voltage_deck}")
+    if not current_deck.is_file():
+        raise FileNotFoundError(f"Current-injection SPICE deck does not exist: {current_deck}")
+    input_decks = {
+        "voltage_injection": {
+            "path": str(voltage_deck),
+            "size_bytes": voltage_deck.stat().st_size,
+            "sha256": hashlib.sha256(voltage_deck.read_bytes()).hexdigest(),
+        },
+        "current_injection": {
+            "path": str(current_deck),
+            "size_bytes": current_deck.stat().st_size,
+            "sha256": hashlib.sha256(current_deck.read_bytes()).hexdigest(),
+        },
+    }
+
     destination = Path(output_dir).expanduser().resolve()
     voltage_dir = destination / "voltage_injection"
     current_dir = destination / "current_injection"
     voltage_dir.mkdir(parents=True, exist_ok=True)
     current_dir.mkdir(parents=True, exist_ok=True)
 
-    voltage_run = run_ngspice(voltage_injection_deck_path, voltage_dir)
-    current_run = run_ngspice(current_injection_deck_path, current_dir)
+    voltage_run = run_ngspice(voltage_deck, voltage_dir)
+    current_run = run_ngspice(current_deck, current_dir)
     if voltage_run.get("exit_code") != 0 or current_run.get("exit_code") != 0:
         raise RuntimeError("Both Tian injection ngspice runs must complete successfully.")
 
@@ -517,6 +536,7 @@ def run_tian_dual_injection_analysis(
         "schema": "n2s.tian-dual-injection-analysis/v1",
         "voltage_injection_run": voltage_run,
         "current_injection_run": current_run,
+        "input_decks": input_decks,
         "frequency_hz": frequency.tolist(),
         "return_ratio_real": return_ratio.real.tolist(),
         "return_ratio_imag": return_ratio.imag.tolist(),
