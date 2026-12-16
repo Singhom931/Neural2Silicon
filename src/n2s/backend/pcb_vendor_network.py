@@ -77,7 +77,7 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
     declarations = [
         match.group(1, 2)
         for line in model_text.splitlines()
-        if (match := re.match(r"^\\s*\\.subckt\\s+(\\S+)\\s*(.*?)\\s*$", line, re.IGNORECASE))
+        if (match := re.match(r"^\s*\.subckt\s+(\S+)\s*(.*?)\s*$", line, re.IGNORECASE))
     ]
     matching_declarations = [
         pins for name, pins in declarations if name.casefold() == subcircuit_name.casefold()
