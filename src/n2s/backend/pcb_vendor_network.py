@@ -7,6 +7,7 @@ operating limits must be checked against its datasheet.
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from typing import Any
 
@@ -60,7 +61,7 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         raise ValueError("input_vector must contain one finite value per matrix column.")
     if bus_network.get("schema") != "n2s.pcb-copper-bus-resistance-network/v1":
         raise ValueError("Unsupported bus resistance network schema.")
-    if not subcircuit_name or not subcircuit_name.replace("_", "").isalnum():
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", subcircuit_name):
         raise ValueError("subcircuit_name must be a simple SPICE identifier.")
     allowed_pins = {"inp", "inn", "vplus", "vminus", "out"}
     if len(instance_pin_order) != 5 or set(instance_pin_order) != allowed_pins:
@@ -72,6 +73,28 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
     model_include = model_path.as_posix()
     if any(char in model_include for char in ('"', "\n", "\r")):
         raise ValueError("Model path cannot contain quotes or line breaks.")
+    model_text = model_path.read_text(encoding="utf-8", errors="replace")
+    declarations = [
+        match.group(1, 2)
+        for line in model_text.splitlines()
+        if (match := re.match(r"^\\s*\\.subckt\\s+(\\S+)\\s*(.*?)\\s*$", line, re.IGNORECASE))
+    ]
+    matching_declarations = [
+        pins for name, pins in declarations if name.casefold() == subcircuit_name.casefold()
+    ]
+    if len(matching_declarations) != 1:
+        raise ValueError(
+            f"Model must declare subcircuit {subcircuit_name!r} exactly once."
+        )
+    declared_pins = matching_declarations[0].split()
+    if declared_pins and declared_pins[0].casefold() == "params:":
+        declared_pins = []
+    else:
+        declared_pins = declared_pins[:declared_pins.index("params:")] if "params:" in declared_pins else declared_pins
+    if len(declared_pins) != 5:
+        raise ValueError(
+            f"Subcircuit {subcircuit_name!r} must declare exactly five signal/supply pins."
+        )
 
     numeric = {
         "input_voltage_scale_v": input_voltage_scale_v,
@@ -145,14 +168,6 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
     if set(cells) != {(row, col) for row in range(rows) for col in range(columns)}:
         raise ValueError("Missing or duplicate matrix cells.")
 
-    pin_nodes = {
-        "inp": "0",
-        "inn": None,
-        "vplus": "VCC",
-        "vminus": "VEE",
-        "out": None,
-    }
-    ordered_nodes: list[str] = []
     lines = [
         "* N2S vendor op-amp + distributed PCB copper TIA characterization.",
         "* Verify model pin order, supply range and operating limits against its datasheet.",
