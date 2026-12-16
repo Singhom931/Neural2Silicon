@@ -395,3 +395,41 @@ def test_parse_ngspice_complex_ac_wrdata_rejects_missing_file(tmp_path):
         parse_ngspice_complex_ac_wrdata(
             tmp_path / "missing.dat", vector_names=("voltage",)
         )
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_ngspice_wrdata_complex_ac_parser_with_real_simulation(tmp_path):
+    from n2s.backend.pcb_frontend import parse_ngspice_complex_ac_wrdata
+
+    deck = tmp_path / "rc_ac.cir"
+    data = tmp_path / "rc_ac.dat"
+    deck.write_text(
+        "* RC low-pass AC phasor export fixture\n"
+        "VIN in 0 AC 1\n"
+        "R1 in out 1k\n"
+        "C1 out 0 1u\n"
+        ".control\n"
+        "set noaskquit\n"
+        "set wr_singlescale\n"
+        "ac dec 10 1 1Meg\n"
+        f"wrdata {data.as_posix()} v(out) i(VIN)\n"
+        "quit\n"
+        ".endc\n"
+        ".end\n",
+        encoding="utf-8",
+    )
+    simulation = run_ngspice(deck, tmp_path)
+    assert simulation["exit_code"] == 0
+    assert data.is_file() and data.stat().st_size > 0
+    parsed = parse_ngspice_complex_ac_wrdata(
+        data, vector_names=("v_out", "i_vin")
+    )
+    frequency = np.asarray(parsed["frequency_hz"], dtype=np.float64)
+    voltage = np.asarray(parsed["phasors"]["v_out"], dtype=np.complex128)
+    current = np.asarray(parsed["phasors"]["i_vin"], dtype=np.complex128)
+    assert frequency.size > 20
+    assert np.all(np.isfinite(voltage.real)) and np.all(np.isfinite(voltage.imag))
+    assert np.all(np.isfinite(current.real)) and np.all(np.isfinite(current.imag))
+    # A passive RC low-pass has decreasing gain and increasingly negative phase.
+    assert abs(voltage[-1]) < abs(voltage[0])
+    assert np.angle(voltage[-1]) < np.angle(voltage[0])
