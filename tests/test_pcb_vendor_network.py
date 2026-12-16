@@ -269,3 +269,32 @@ def test_vendor_tia_corner_decks_reject_invalid_corner_definitions(tmp_path, pro
     model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
     with pytest.raises(ValueError, match=message):
         generate_vendor_tia_corner_decks(design, network, routes, np.ones(4), str(model), "TESTAMP", cases, base_parameters=base)
+
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_vendor_tia_corner_decks_execute_in_isolated_directories(tmp_path, prototype):
+    from n2s.backend.pcb_vendor_network import (
+        generate_vendor_tia_corner_decks, simulate_vendor_tia_corner_decks,
+    )
+    design, routes, network = prototype
+    model = tmp_path / "synthetic_opamp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n"
+        "E1 out 0 inp inn 1e5\\n"
+        ".ends TESTAMP\\n", encoding="utf-8",
+    )
+    generated = generate_vendor_tia_corner_decks(
+        design, network, routes, np.ones(4), str(model), "TESTAMP",
+        [{"name": "nominal"}, {"name": "loaded", "overrides": {"output_load_resistance_ohm": 5e3}}],
+    )
+    result = simulate_vendor_tia_corner_decks(generated, tmp_path / "runs")
+    assert result["schema"] == "n2s.vendor-tia-corner-simulation/v1"
+    assert result["corner_count"] == 2 and result["simulation_performed"] is True
+    for corner in result["results"]:
+        assert corner["simulation"]["exit_code"] == 0
+        assert corner["simulation"]["all_output_voltages_parsed"] is True
+        assert len(corner["artifacts"]) == 8
+        assert all(item["size_bytes"] > 0 for item in corner["artifacts"])
+    assert (tmp_path / "runs" / "nominal" / "ngspice.log").is_file()
+    assert (tmp_path / "runs" / "loaded" / "ngspice.log").is_file()
