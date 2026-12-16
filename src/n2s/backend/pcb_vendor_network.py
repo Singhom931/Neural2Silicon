@@ -6,6 +6,7 @@ operating limits must be checked against its datasheet.
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from pathlib import Path
@@ -325,6 +326,8 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
     return "\n".join(lines), {
         "schema": "n2s.vendor-opamp-distributed-copper-tia/v1",
         "model_file": str(model_path),
+        "model_sha256": hashlib.sha256(model_path.read_bytes()).hexdigest(),
+        "model_size_bytes": model_path.stat().st_size,
         "subcircuit_name": subcircuit_name,
         "instance_pin_order": list(instance_pin_order),
         "matrix_shape": [rows, columns],
