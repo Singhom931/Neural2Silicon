@@ -430,6 +430,10 @@ def test_ngspice_wrdata_complex_ac_parser_with_real_simulation(tmp_path):
     assert frequency.size > 20
     assert np.all(np.isfinite(voltage.real)) and np.all(np.isfinite(voltage.imag))
     assert np.all(np.isfinite(current.real)) and np.all(np.isfinite(current.imag))
-    # A passive RC low-pass has decreasing gain and increasingly negative phase.
-    assert abs(voltage[-1]) < abs(voltage[0])
-    assert np.angle(voltage[-1]) < np.angle(voltage[0])
+    # Compare every complex sample against the analytical RC response. This
+    # checks both magnitude/phase parsing and ngspice's voltage-source current
+    # orientation, rather than merely checking qualitative trends.
+    expected_voltage = 1.0 / (1.0 + 1j * 2.0 * np.pi * frequency * 1e-3)
+    expected_source_current = -(1.0 - expected_voltage) / 1e3
+    np.testing.assert_allclose(voltage, expected_voltage, rtol=2e-5, atol=1e-9)
+    np.testing.assert_allclose(current, expected_source_current, rtol=2e-5, atol=1e-9)
