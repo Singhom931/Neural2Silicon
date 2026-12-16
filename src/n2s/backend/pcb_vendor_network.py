@@ -653,23 +653,28 @@ def audit_vendor_tia_feedback_topology(
                 raise ValueError(f"Missing op-amp, feedback resistor or load for loop {suffix}.")
             if len(instance) != 7 or instance[-1].casefold() != subcircuit_name.casefold():
                 raise ValueError(f"Op-amp instance model does not match loop {suffix}.")
+            # The summing-node SPICE identifier is generated from the routed
+            # bus-network node and is not necessarily the logical SUM_* label.
+            # Derive the two feedback endpoints first, then verify the op-amp's
+            # role-ordered instance pins against those electrical connections.
+            if len(resistor) != 4:
+                raise ValueError(f"Feedback resistor endpoints do not match loop {suffix}.")
+            output_node, summing_node = resistor[1:3]
+            if output_node.casefold() != f"out_{polarity}_{row}".casefold():
+                raise ValueError(f"Feedback resistor endpoints do not match loop {suffix}.")
             actual_nodes = {
                 "inp": "0",
-                "inn": f"SUM_{polarity}_{row}",
+                "inn": summing_node,
                 "vplus": "VCC",
                 "vminus": "VEE",
-                "out": f"OUT_{polarity}_{row}",
+                "out": output_node,
             }
             expected_instance_nodes = [actual_nodes[role] for role in pin_order]
             if [node.casefold() for node in instance[1:6]] != [
                 node.casefold() for node in expected_instance_nodes
             ]:
                 raise ValueError(f"Op-amp pin mapping does not match loop {suffix} topology.")
-            output_node = actual_nodes["out"]
-            summing_node = actual_nodes["inn"]
             expected_feedback_nodes = [output_node.casefold(), summing_node.casefold()]
-            if len(resistor) != 4 or [node.casefold() for node in resistor[1:3]] != expected_feedback_nodes:
-                raise ValueError(f"Feedback resistor endpoints do not match loop {suffix}.")
             if len(load) != 4 or [node.casefold() for node in load[1:3]] != [
                 output_node.casefold(), "0"
             ]:
