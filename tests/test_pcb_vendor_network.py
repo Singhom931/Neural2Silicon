@@ -69,6 +69,26 @@ def test_vendor_tia_deck_connects_each_polarity_to_distributed_copper(tmp_path, 
     assert "phase margin" in " ".join(report["limitations"])
 
 
+
+def test_vendor_tia_deck_scales_copper_resistance_for_temperature_corner(tmp_path, prototype):
+    design, routes, network = prototype
+    model = tmp_path / "vendor_temperature.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    reference_c = float(network["stackup_assumption"]["temperature_c"])
+    hot_c = reference_c + 40.0
+    nominal_deck, nominal_report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    hot_deck, hot_report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP", temperature_c=hot_c
+    )
+    expected_factor = 1.0 + 0.00393 * 40.0
+    assert nominal_report["parameters"]["copper_temperature_factor"] == pytest.approx(1.0)
+    assert hot_report["parameters"]["copper_temperature_factor"] == pytest.approx(expected_factor)
+    assert f".temp {hot_c:.12g}" in hot_deck
+    assert "RBUS_" in nominal_deck and "RBUS_" in hot_deck
+    assert nominal_deck != hot_deck
+
 def test_vendor_tia_deck_respects_explicit_nondefault_pin_order(tmp_path, prototype):
     design, routes, network = prototype
     model = tmp_path / "vendor.lib"
@@ -244,14 +264,20 @@ def test_vendor_tia_corner_decks_generate_independent_parameter_cases(tmp_path, 
             {"name": "nominal", "overrides": {}},
             {"name": "low_gain", "overrides": {"feedback_resistance_ohm": 80.0, "feedback_capacitance_f": 1.5e-12}},
             {"name": "heavy_load", "overrides": {"output_load_resistance_ohm": 5e3, "differential_load_resistance_ohm": 5e3}},
+            {"name": "hot", "overrides": {"temperature_c": 80.0}},
         ], base_parameters={"supply_positive_v": 2.0, "supply_negative_v": -2.0},
     )
     assert result["schema"] == "n2s.vendor-tia-parameter-corners/v1"
-    assert result["corner_count"] == 3 and result["simulation_performed"] is False
+    assert result["corner_count"] == 4 and result["simulation_performed"] is False
     by_name = {item["name"]: item for item in result["corners"]}
     assert by_name["nominal"]["parameters"]["supply_positive_v"] == 2.0
     assert by_name["low_gain"]["parameters"]["feedback_resistance_ohm"] == 80.0
     assert by_name["heavy_load"]["parameters"]["output_load_resistance_ohm"] == 5e3
+    hot = by_name["hot"]
+    assert hot["parameters"]["temperature_c"] == 80.0
+    assert hot["parameters"]["copper_temperature_factor"] > 1.0
+    assert ".temp 80" in hot["deck"]
+    assert hot["deck"] != by_name["nominal"]["deck"]
     assert by_name["nominal"]["deck"] != by_name["low_gain"]["deck"]
 
 
@@ -259,7 +285,7 @@ def test_vendor_tia_corner_decks_generate_independent_parameter_cases(tmp_path, 
     ([], None, "non-empty"),
     ([{"name": "bad name", "overrides": {}}], None, "simple unique name"),
     ([{"name": "same"}, {"name": "same"}], None, "Duplicate corner"),
-    ([{"name": "unknown", "overrides": {"temperature_c": 80.0}}], None, "unsupported parameters"),
+    ([{"name": "unknown", "overrides": {"not_a_supported_temperature": 80.0}}], None, "unsupported parameters"),
     ([{"name": "ok", "overrides": {"not_a_parameter": 1.0}}], None, "unsupported parameters"),
     ([{"name": "ok"}], {"model_file": "override.lib"}, "Unsupported base"),
 ])
