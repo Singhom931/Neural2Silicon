@@ -126,9 +126,9 @@ def test_vendor_tia_deck_executes_with_synthetic_amplifier(tmp_path, prototype):
     design, routes, network = prototype
     model = tmp_path / "synthetic_opamp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n"
-        "E1 out 0 inp inn 1e5\\n"
-        ".ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n"
+        "E1 out 0 inp inn 1e5\n"
+        ".ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
