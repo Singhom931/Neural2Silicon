@@ -298,3 +298,27 @@ def test_vendor_tia_corner_decks_execute_in_isolated_directories(tmp_path, proto
         assert all(item["size_bytes"] > 0 for item in corner["artifacts"])
     assert (tmp_path / "runs" / "nominal" / "ngspice.log").is_file()
     assert (tmp_path / "runs" / "loaded" / "ngspice.log").is_file()
+
+
+def test_tian_return_ratio_recovers_known_stable_and_unstable_reference_loops():
+    from n2s.backend.pcb_frontend import tian_return_ratio_from_measurements
+
+    frequency = np.logspace(0, 7, 401)
+    s = 2j * np.pi * frequency
+    # For 1 + T(s) = 0, positive K gives a stable second-order
+    # characteristic polynomial; K < -1 gives one right-half-plane pole.
+    for gain, expected_stable in ((10.0, True), (-10.0, False)):
+        p1, p2 = 1e3, 1e4
+        expected = gain / ((1.0 + s / p1) * (1.0 + s / p2))
+        a = -expected / (1.0 + expected)
+        recovered = tian_return_ratio_from_measurements(
+            frequency,
+            np.zeros_like(expected),       # -B
+            np.zeros_like(expected),       # D
+            -a,                            # -A
+            np.zeros_like(expected),       # C
+        )
+        np.testing.assert_allclose(recovered, expected, rtol=2e-12, atol=2e-12)
+        # Independent characteristic-polynomial check for the reference model.
+        roots = np.roots([1.0, p1 + p2, p1 * p2 * (1.0 + gain)])
+        assert bool(np.all(np.real(roots) < 0.0)) is expected_stable

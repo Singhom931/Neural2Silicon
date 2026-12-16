@@ -365,6 +365,60 @@ def summarize_vendor_tia_transient_response(
         "measurement_scope": "closed-loop step response; does not establish loop gain or phase margin",
     }
 
+def tian_return_ratio_from_measurements(
+    frequency_hz: np.ndarray,
+    voltage_injection_current_a: np.ndarray,
+    voltage_injection_voltage_v: np.ndarray,
+    current_injection_current_a: np.ndarray,
+    current_injection_voltage_v: np.ndarray,
+) -> np.ndarray:
+    """Recover Tian's true return ratio from the two AC injection runs.
+
+    The arguments are complex AC phasors from two otherwise-identical,
+    DC-biased copies of the same single-loop circuit:
+      A = -I(Vi2), B = -I(Vi1), C = V(X2), D = V(X1)
+    using the source directions and probe-node convention in the N2S
+    Tian testbench.  The returned ratio is
+      T = (2*(A*D - B*C) - A + D) /
+          (2*(B*C - A*D) + A - D + 1).
+
+    This function only combines measured phasors. It does not create the
+    injection testbench, prove that the chosen point isolates one loop, or
+    validate simulator sign conventions. Validate those independently.
+    """
+    frequency = np.asarray(frequency_hz, dtype=np.float64).reshape(-1)
+    current_v = np.asarray(voltage_injection_current_a, dtype=np.complex128).reshape(-1)
+    voltage_v = np.asarray(voltage_injection_voltage_v, dtype=np.complex128).reshape(-1)
+    current_i = np.asarray(current_injection_current_a, dtype=np.complex128).reshape(-1)
+    voltage_i = np.asarray(current_injection_voltage_v, dtype=np.complex128).reshape(-1)
+    arrays = (current_v, voltage_v, current_i, voltage_i)
+    if frequency.size == 0 or any(values.size != frequency.size for values in arrays):
+        raise ValueError("Tian measurements require non-empty matching frequency and phasor arrays.")
+    if not np.all(np.isfinite(frequency)) or np.any(frequency <= 0) or np.any(np.diff(frequency) <= 0):
+        raise ValueError("Tian frequencies must be finite, positive and strictly increasing.")
+    if any(not np.all(np.isfinite(values.real)) or not np.all(np.isfinite(values.imag)) for values in arrays):
+        raise ValueError("Tian injection phasors must be finite.")
+    # Map the explicit source-current/node-voltage measurements to Tian A-D.
+    a = -current_i
+    b = -current_v
+    c = voltage_i
+    d = voltage_v
+    numerator = 2.0 * (a * d - b * c) - a + d
+    denominator = 2.0 * (b * c - a * d) + a - d + 1.0
+    scale = np.maximum.reduce((
+        np.ones(frequency.size),
+        np.abs(2.0 * (b * c - a * d)),
+        np.abs(a), np.abs(d),
+    ))
+    singular = np.abs(denominator) <= 32.0 * np.finfo(np.float64).eps * scale
+    if np.any(singular):
+        raise ValueError("Tian measurement combination is singular at one or more frequencies.")
+    result = numerator / denominator
+    if not np.all(np.isfinite(result.real)) or not np.all(np.isfinite(result.imag)):
+        raise ValueError("Tian return-ratio calculation produced non-finite values.")
+    return result
+
+
 def summarize_loop_gain_response(
     frequency_hz: np.ndarray,
     return_ratio: np.ndarray,
