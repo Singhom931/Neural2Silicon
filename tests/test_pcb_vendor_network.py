@@ -125,7 +125,7 @@ def test_vendor_tia_deck_rejects_duplicate_bus_trunk(tmp_path, prototype):
     malformed["elements"].append(dict(trunk))
     model = tmp_path / "vendor.lib"
     model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="exactly the expected input and output trunks"):
+    with pytest.raises(ValueError, match="duplicate trunk elements"):
         generate_vendor_opamp_distributed_copper_tia_deck(
             design, malformed, routes, np.ones(4), str(model), "TESTAMP"
         )
