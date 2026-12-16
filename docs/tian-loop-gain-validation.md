@@ -1,0 +1,101 @@
+# Tian dual-injection reference validation
+
+## Purpose
+
+This note records the scope and evidence for the portable ngspice Tian reference
+fixture. It separates validation of the measurement pipeline from qualification
+of the distributed-copper TIA.
+
+## Reference circuit
+
+`generate_tian_reference_decks()` creates two matched copies of a behavioral
+two-pole amplifier in unity feedback:
+
+\[
+A(s)=\frac{A_0}{(1+s/\omega_1)(1+s/\omega_2)}
+\]
+
+The voltage-injection deck drives the series voltage source with 1 V AC and
+sets the parallel current source to 0 A AC. The current-injection deck sets
+the voltage source to 0 V AC and drives the current source with 1 A AC.
+Both sources have zero DC value in both decks, so the DC circuit and feedback
+connection are unchanged between runs.
+
+The source orientation is chosen to match the Tian measurement mapping used by
+the N2S extraction function:
+
+- A = -I(Vinj) from the current-injection run.
+- B = -I(Vinj) from the voltage-injection run.
+- C = V(nfb) from the current-injection run.
+- D = V(nfb) from the voltage-injection run.
+
+The sign of ngspice voltage-source current is orientation-dependent. The
+mapping above is therefore part of the fixture contract, not a universal
+assumption for arbitrary decks. If a source or ammeter is reversed, its
+measurement mapping must be changed and independently checked.
+
+## Analytical expected result
+
+The fixture's intended return ratio is the behavioral amplifier open-loop
+transfer A(s) above. The stable reference uses positive A0. Its negative
+feedback characteristic equation is
+
+\[
+(1+s/\omega_1)(1+s/\omega_2)+A_0=0.
+\]
+
+For positive A0, the second-order polynomial has positive coefficients and
+stable poles. The deliberately unstable reference uses negative A0 with
+magnitude greater than one, making the constant term negative and producing
+one right-half-plane pole. Tests independently calculate the expected complex
+return ratio at every ngspice frequency sample and compare it with the
+recovered Tian result for both cases.
+
+## What CI establishes
+
+CI #571 on commit `359939843e3f5a183a39bc3c5f8e64db0cd07250` passed all
+474 Python tests and the complete project workflow. The new tests execute both
+reference decks with ngspice, export complex source-current and probe-voltage
+phasors, run the paired analysis helper, and compare the recovered return
+ratio against the analytical two-pole transfer function.
+
+This validates:
+- the reference fixture's paired-run source activation;
+- ngspice complex AC export and parsing;
+- the source-current sign convention for this exact source orientation;
+- the Tian algebra and paired-run orchestration against stable and unstable
+  behavioral reference cases.
+
+It does **not** validate a physical amplifier, a vendor macromodel, or the
+loop-injection topology of the distributed-copper TIA.
+
+## Why the TIA needs a multi-loop assessment
+
+The integrated TIA has multiple positive/negative channels. Their summing nodes
+are not necessarily independent: matrix resistors connect each summing node
+to shared input-bus trunks, and those trunks are driven through finite input
+source resistance. Consequently, perturbing one channel can alter the voltage
+seen by another channel through the shared input network. Shared supply and
+model parasitics may add further coupling when a real amplifier model is used.
+
+A scalar single-loop return ratio is justified only after demonstrating that
+the other feedback loops remain appropriately closed and that cross-coupling
+is negligible or otherwise accounted for. The next step is to construct and
+validate a multi-loop return-ratio representation (or prove a justified
+decoupling approximation) for the actual channel topology. Do not apply the
+single-loop reference result directly to each TIA channel and call that a
+stability qualification.
+
+## Remaining validation gates
+
+1. Derive the multi-loop injection and measurement equations for the actual
+   channel/interconnect topology, including source and load impedances.
+2. Verify the matrix method on known stable and unstable coupled reference
+   circuits before applying it to the TIA.
+3. Check operating-point preservation and source/probe orientations for every
+   injection configuration.
+4. Use the selected vendor model and approved device pin/supply limits.
+5. Correlate simulated results with a physical prototype before release.
+
+The reference deck is a software validation fixture only; it is not a
+recommended op-amp model or hardware design.
