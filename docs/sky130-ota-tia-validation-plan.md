@@ -8,6 +8,7 @@ This document is a validation plan and evidence contract. It does not claim that
 
 1. **Deck provenance and PDK completeness**
    - Record the exact SKY130A PDK revision and model-library path. Generate a deterministic model-input fingerprint with `sky130_pdk_provenance(pdk_root)` from `n2s.backend.sky130_provenance`; the `sky130-ota-spice` and `sky130-tia-spice` CLI commands now save `sky130_pdk_provenance.json` beside the deck and include its path, file count and manifest hash in their report. They also record `deck_sha256`, computed from the exact OTA/TIA deck bytes written to disk. The manifest hashes the top-level ngspice library and all files under `libs.ref/sky130_fd_pr/spice` and explicitly documents that scope.
+   - The OTA/TIA report explicitly sets `qualification.status` to `incomplete` and lists missing evidence. Generating a deck or successfully invoking ngspice cannot be mistaken for electrical qualification.
    - Confirm that the selected corner exists in the supplied model library and that every referenced subcircuit is resolved by ngspice.
    - Do not accept synthetic stubs as a foundry-model run.
 
