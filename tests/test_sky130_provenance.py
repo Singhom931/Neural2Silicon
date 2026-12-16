@@ -48,3 +48,22 @@ def test_sky130_pdk_provenance_rejects_incomplete_tree(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="complete SKY130"):
         sky130_pdk_provenance(tmp_path)
+
+
+
+def test_cli_persists_pdk_provenance_manifest(tmp_path):
+    import json
+
+    from n2s.cli import _write_sky130_provenance
+
+    _make_pdk(tmp_path)
+    output = tmp_path / "artifacts"
+    output.mkdir()
+    report = {}
+    _write_sky130_provenance(str(tmp_path), output, report)
+
+    manifest_path = output / "sky130_pdk_provenance.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["manifest_sha256"] == report["pdk_provenance"]["manifest_sha256"]
+    assert report["pdk_provenance"]["file_count"] == 3
+    assert report["pdk_provenance"]["manifest"] == str(manifest_path.resolve())
