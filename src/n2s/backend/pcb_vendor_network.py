@@ -1,0 +1,287 @@
+"""Vendor op-amp TIA testbench connected to the distributed PCB copper network.
+
+The generated deck is a reusable integration harness. It does not select,
+validate, or endorse a vendor device; the supplied model's pin order and
+operating limits must be checked against its datasheet.
+"""
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from .pcb_network import _spice_safe_node
+
+
+def generate_vendor_opamp_distributed_copper_tia_deck(
+    design: dict[str, Any],
+    bus_network: dict[str, Any],
+    route_report: dict[str, Any],
+    input_vector: list[float] | tuple[float, ...] | np.ndarray,
+    model_file: str,
+    subcircuit_name: str,
+    *,
+    instance_pin_order: tuple[str, ...] = ("inp", "inn", "vplus", "vminus", "out"),
+    input_voltage_scale_v: float = 1e-4,
+    input_driver_resistance_ohm: float = 0.1,
+    supply_positive_v: float = 2.5,
+    supply_negative_v: float = -2.5,
+    feedback_resistance_ohm: float = 100.0,
+    feedback_capacitance_f: float = 1e-12,
+    output_load_resistance_ohm: float = 10e3,
+    differential_load_resistance_ohm: float = 10e3,
+    ac_input_voltage_scale_v: float = 1e-4,
+    transient_peak_input_scale_v: float = 1e-4,
+    transient_delay_s: float = 1e-6,
+    transient_rise_time_s: float = 1e-9,
+    transient_fall_time_s: float = 1e-9,
+    transient_width_s: float = 5e-6,
+    transient_period_s: float = 10e-6,
+    transient_stop_s: float = 50e-6,
+    transient_step_s: float = 10e-9,
+) -> tuple[str, dict[str, Any]]:
+    """Build one vendor-model TIA per polarity/row around routed copper.
+
+    The matrix sources drive the actual input bus trunks through finite driver
+    resistances. Matrix traces, bus branches/trunks and partial via barrels
+    remain explicit resistors. Each positive/negative output bus terminates at
+    a vendor subcircuit TIA with an explicit pin mapping, supplies, feedback
+    network and output load.
+
+    AC and transient analyses exercise the complete supplied matrix/vector
+    operating point. They are not loop-gain measurements and do not establish
+    phase margin or stability.
+    """
+    vector = np.asarray(input_vector, dtype=np.float64).reshape(-1)
+    rows, columns = map(int, design["matrix_shape"])
+    if vector.size != columns or not np.all(np.isfinite(vector)):
+        raise ValueError("input_vector must contain one finite value per matrix column.")
+    if bus_network.get("schema") != "n2s.pcb-copper-bus-resistance-network/v1":
+        raise ValueError("Unsupported bus resistance network schema.")
+    if not subcircuit_name or not subcircuit_name.replace("_", "").isalnum():
+        raise ValueError("subcircuit_name must be a simple SPICE identifier.")
+    allowed_pins = {"inp", "inn", "vplus", "vminus", "out"}
+    if len(instance_pin_order) != 5 or set(instance_pin_order) != allowed_pins:
+        raise ValueError("instance_pin_order must contain inp, inn, vplus, vminus and out exactly once.")
+
+    model_path = Path(model_file).expanduser().resolve()
+    if not model_path.is_file():
+        raise FileNotFoundError(f"Op-amp SPICE model not found: {model_path}")
+    model_include = model_path.as_posix()
+    if any(char in model_include for char in ('"', "\n", "\r")):
+        raise ValueError("Model path cannot contain quotes or line breaks.")
+
+    numeric = {
+        "input_voltage_scale_v": input_voltage_scale_v,
+        "input_driver_resistance_ohm": input_driver_resistance_ohm,
+        "supply_positive_v": supply_positive_v,
+        "supply_negative_v": supply_negative_v,
+        "feedback_resistance_ohm": feedback_resistance_ohm,
+        "feedback_capacitance_f": feedback_capacitance_f,
+        "output_load_resistance_ohm": output_load_resistance_ohm,
+        "differential_load_resistance_ohm": differential_load_resistance_ohm,
+        "ac_input_voltage_scale_v": ac_input_voltage_scale_v,
+        "transient_peak_input_scale_v": transient_peak_input_scale_v,
+        "transient_delay_s": transient_delay_s,
+        "transient_rise_time_s": transient_rise_time_s,
+        "transient_fall_time_s": transient_fall_time_s,
+        "transient_width_s": transient_width_s,
+        "transient_period_s": transient_period_s,
+        "transient_stop_s": transient_stop_s,
+        "transient_step_s": transient_step_s,
+    }
+    for name, value in numeric.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    for name in (
+        "input_voltage_scale_v", "supply_positive_v", "feedback_resistance_ohm",
+        "output_load_resistance_ohm", "differential_load_resistance_ohm",
+        "ac_input_voltage_scale_v", "transient_peak_input_scale_v",
+        "transient_rise_time_s", "transient_fall_time_s", "transient_width_s",
+        "transient_period_s", "transient_stop_s", "transient_step_s",
+    ):
+        if numeric[name] <= 0:
+            raise ValueError(f"{name} must be positive.")
+    if input_driver_resistance_ohm < 0 or feedback_capacitance_f < 0 or transient_delay_s < 0:
+        raise ValueError("Driver resistance, feedback capacitance and transient delay cannot be negative.")
+    if supply_negative_v >= 0 or supply_negative_v >= supply_positive_v:
+        raise ValueError("supply_negative_v must be negative and below the positive rail.")
+    if transient_width_s + transient_rise_time_s + transient_fall_time_s >= transient_period_s:
+        raise ValueError("Transient pulse width and edges must fit within its period.")
+    if transient_step_s >= transient_stop_s or transient_delay_s >= transient_stop_s:
+        raise ValueError("Transient step and delay must be smaller than stop time.")
+
+    trunk_node: dict[str, str] = {}
+    for element in bus_network["elements"]:
+        if element.get("role") == "trunk":
+            trunk_node.setdefault(element["net"], element["node_a"])
+    expected_nets = {
+        *(f"VIN_{col}" for col in range(columns)),
+        *(f"SUM_{pol}_{row}" for row in range(rows) for pol in ("P", "N")),
+    }
+    if set(trunk_node) != expected_nets:
+        raise ValueError("Bus network does not contain exactly the expected input and output trunks.")
+
+    expected_pads = {
+        pad["pad_id"]
+        for route in route_report["routes"]
+        for pad in route["terminals"]
+    }
+    modeled_pad_list = [
+        element["node_a"].removeprefix("PAD:")
+        for element in bus_network["elements"]
+        if element.get("kind") == "via_barrel_segment"
+        and element.get("node_a", "").startswith("PAD:")
+    ]
+    if len(modeled_pad_list) != len(set(modeled_pad_list)) or expected_pads != set(modeled_pad_list):
+        raise ValueError("Bus via network must connect every matrix endpoint pad exactly once.")
+
+    cells = {
+        (int(cell["output_index"]), int(cell["input_index"])): cell
+        for cell in design["cells"]
+    }
+    if set(cells) != {(row, col) for row in range(rows) for col in range(columns)}:
+        raise ValueError("Missing or duplicate matrix cells.")
+
+    pin_nodes = {
+        "inp": "0",
+        "inn": None,
+        "vplus": "VCC",
+        "vminus": "VEE",
+        "out": None,
+    }
+    ordered_nodes: list[str] = []
+    lines = [
+        "* N2S vendor op-amp + distributed PCB copper TIA characterization.",
+        "* Verify model pin order, supply range and operating limits against its datasheet.",
+        "* Closed-loop AC/transient response only; no loop-gain or phase-margin claim.",
+        f'.include "{model_include}"',
+        ".option numdgt=12",
+        f".temp {float(bus_network['stackup_assumption']['temperature_c']):.12g}",
+        f"VCC VCC 0 DC {supply_positive_v:.12g}",
+        f"VEE VEE 0 DC {supply_negative_v:.12g}",
+        "",
+    ]
+
+    for col, value in enumerate(vector):
+        trunk = _spice_safe_node(trunk_node[f"VIN_{col}"])
+        source = f"SRC_{col}"
+        pulse_value = transient_peak_input_scale_v * float(value)
+        ac_value = ac_input_voltage_scale_v * float(value)
+        lines.append(
+            f"V_IN_{col} {source} 0 DC {input_voltage_scale_v * float(value):.12g} "
+            f"AC {ac_value:.12g} PULSE(0 {pulse_value:.12g} "
+            f"{transient_delay_s:.12g} {transient_rise_time_s:.12g} "
+            f"{transient_fall_time_s:.12g} {transient_width_s:.12g} "
+            f"{transient_period_s:.12g})"
+        )
+        if input_driver_resistance_ohm:
+            lines.append(f"R_DRV_{col} {source} {trunk} {input_driver_resistance_ohm:.12g}")
+        else:
+            lines.append(f"V_LINK_{col} {source} {trunk} DC 0")
+    lines.append("")
+
+    for element in bus_network["elements"]:
+        resistance = float(element["resistance_ohm"])
+        if not math.isfinite(resistance) or resistance <= 0:
+            raise ValueError("Bus network contains a non-positive or non-finite resistance.")
+        lines.append(
+            f"{element['reference']} {_spice_safe_node(element['node_a'])} "
+            f"{_spice_safe_node(element['node_b'])} {resistance:.12g}"
+        )
+
+    for row in range(rows):
+        for col in range(columns):
+            cell = cells[(row, col)]
+            for polarity, prefix in (("positive", "P"), ("negative", "N")):
+                route_id = f"R{row}_C{col}_{prefix}"
+                resistance = float(cell[polarity]["actual_resistance_ohm"])
+                if not math.isfinite(resistance) or resistance <= 0:
+                    raise ValueError(f"Invalid matrix resistance for {route_id}.")
+                lines.append(
+                    f"R_{prefix}_{row}_{col} "
+                    f"{_spice_safe_node('PAD:' + route_id + '_IN')} "
+                    f"{_spice_safe_node('PAD:' + route_id + '_OUT')} {resistance:.12g}"
+                )
+
+    for row in range(rows):
+        for polarity in ("P", "N"):
+            summing = _spice_safe_node(trunk_node[f"SUM_{polarity}_{row}"])
+            output = f"OUT_{polarity}_{row}"
+            actual_nodes = {
+                "inp": "0",
+                "inn": summing,
+                "vplus": "VCC",
+                "vminus": "VEE",
+                "out": output,
+            }
+            ordered_nodes = " ".join(actual_nodes[pin] for pin in instance_pin_order)
+            lines.append(f"XU_{polarity}_{row} {ordered_nodes} {subcircuit_name}")
+            lines.append(f"R_FB_{polarity}_{row} {output} {summing} {feedback_resistance_ohm:.12g}")
+            if feedback_capacitance_f:
+                lines.append(f"C_FB_{polarity}_{row} {output} {summing} {feedback_capacitance_f:.12g}")
+            lines.append(f"R_LOAD_{polarity}_{row} {output} 0 {output_load_resistance_ohm:.12g}")
+
+        lines.append(
+            f"B_DIFF_{row} OUT_DIFF_{row} 0 V = "
+            f"{{V(OUT_N_{row}) - V(OUT_P_{row})}}"
+        )
+        lines.append(
+            f"R_DIFF_LOAD_{row} OUT_DIFF_{row} 0 {differential_load_resistance_ohm:.12g}"
+        )
+
+    lines.extend(["", ".control", "set noaskquit", "op"])
+    for row in range(rows):
+        lines.append(f"print v(OUT_DIFF_{row})")
+    lines.append("ac dec 100 1 100Meg")
+    for row in range(rows):
+        lines.extend([
+            f"let tia_mag_{row} = mag(v(OUT_DIFF_{row}))",
+            f"let tia_db_{row} = db(v(OUT_DIFF_{row}))",
+            f"wrdata vendor_network_ac_response_{row}.csv frequency tia_mag_{row} tia_db_{row}",
+        ])
+    lines.append(f"tran {transient_step_s:.12g} {transient_stop_s:.12g}")
+    for row in range(rows):
+        lines.append(
+            f"wrdata vendor_network_transient_response_{row}.csv time v(OUT_DIFF_{row})"
+        )
+    lines.extend(["quit", ".endc", ".end", ""])
+
+    return "\n".join(lines), {
+        "schema": "n2s.vendor-opamp-distributed-copper-tia/v1",
+        "model_file": str(model_path),
+        "subcircuit_name": subcircuit_name,
+        "instance_pin_order": list(instance_pin_order),
+        "matrix_shape": [rows, columns],
+        "matrix_resistor_count": 2 * rows * columns,
+        "bus_trace_resistor_count": bus_network["bus_trace_element_count"],
+        "via_barrel_resistor_count": bus_network["via_element_count"],
+        "bus_network_resistor_count": bus_network["element_count"],
+        "input_driver_resistor_count": columns if input_driver_resistance_ohm else 0,
+        "vendor_tia_channel_count": 2 * rows,
+        "output_nodes": [f"OUT_DIFF_{row}" for row in range(rows)],
+        "parameters": {name: float(value) for name, value in numeric.items()},
+        "analyses": ["operating_point", "closed_loop_ac_1hz_to_100mhz", "transient_pulse"],
+        "outputs": {
+            "ac": [f"vendor_network_ac_response_{row}.csv" for row in range(rows)],
+            "transient": [f"vendor_network_transient_response_{row}.csv" for row in range(rows)],
+        },
+        "included_effects": [
+            "geometry-derived matrix copper resistors",
+            "distributed bus branch and trunk resistance",
+            "partial through-via barrel resistance",
+            "finite input-driver resistance",
+            "supplied vendor op-amp subcircuit on every positive/negative TIA channel",
+            "feedback resistance and capacitance",
+            "output loading",
+        ],
+        "limitations": [
+            "The supplied model pin order, supply rails and operating limits require datasheet verification.",
+            "Closed-loop AC and transient response do not establish loop gain, phase margin or stability.",
+            "Noise, corners, thermal behavior, field-solver parasitics and physical board measurements are not included.",
+            "The bus stackup and via plating values remain provisional geometry assumptions.",
+        ],
+        "simulation_performed": False,
+    }
