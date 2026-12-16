@@ -350,6 +350,7 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         "model_size_bytes": model_path.stat().st_size,
         "subcircuit_name": subcircuit_name,
         "instance_pin_order": list(instance_pin_order),
+        "model_pin_order": list(declared_pins),
         "matrix_shape": [rows, columns],
         "matrix_resistor_count": 2 * rows * columns,
         "bus_trace_resistor_count": bus_network["bus_trace_element_count"],
@@ -549,9 +550,25 @@ def audit_vendor_tia_feedback_topology(
         raise ValueError("deck_report must include a valid subcircuit_name.")
 
     devices: dict[str, list[str]] = {}
+    in_control = False
     for line_number, raw_line in enumerate(deck_text.splitlines(), start=1):
         line = raw_line.strip()
         if not line or line.startswith("*"):
+            continue
+        directive = line.casefold()
+        if directive == ".control":
+            if in_control:
+                raise ValueError(f"Nested SPICE .control block at line {line_number}.")
+            in_control = True
+            continue
+        if directive == ".endc":
+            if not in_control:
+                raise ValueError(f"SPICE .endc without .control at line {line_number}.")
+            in_control = False
+            continue
+        if in_control:
+            # Control-language commands (print, ac, let, wrdata, tran, ...) are
+            # not circuit devices and may legally reuse command names.
             continue
         if line.startswith("+"):
             raise ValueError(
@@ -563,6 +580,8 @@ def audit_vendor_tia_feedback_topology(
         if reference in devices:
             raise ValueError(f"Duplicate SPICE device reference {tokens[0]!r} at line {line_number}.")
         devices[reference] = tokens
+    if in_control:
+        raise ValueError("Unterminated SPICE .control block.")
 
     includes = [tokens for tokens in devices.values() if tokens[0].casefold() == ".include"]
     if len(includes) != 1 or len(includes[0]) != 2:
@@ -610,6 +629,13 @@ def audit_vendor_tia_feedback_topology(
     model_pins = model_pins[:params_index]
     if len(model_pins) != 5 or len({pin.casefold() for pin in model_pins}) != 5:
         raise ValueError("Audited amplifier model must declare exactly five distinct pins.")
+    recorded_model_pins = deck_report.get("model_pin_order")
+    if (
+        not isinstance(recorded_model_pins, list)
+        or [str(pin).casefold() for pin in recorded_model_pins]
+        != [pin.casefold() for pin in model_pins]
+    ):
+        raise ValueError("Amplifier model pin declaration differs from the generated deck report.")
     expected_pin_map = {
         role.casefold(): pin.casefold()
         for role, pin in zip(pin_order, model_pins)
