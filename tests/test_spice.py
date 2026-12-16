@@ -390,3 +390,55 @@ def test_vendor_tia_transient_summary_rejects_nonsettling_or_invalid_data():
             np.array([0.0, 1.0, 2.0]),
             np.zeros(3),
         )
+
+
+
+def test_feedback_resistor_thermal_noise_estimate_and_scaling():
+    from n2s.backend.pcb_frontend import estimate_feedback_resistor_thermal_noise
+
+    result = estimate_feedback_resistor_thermal_noise(10_000.0, 20_000.0)
+    assert result["schema"] == "n2s.feedback-resistor-thermal-noise/v1"
+    assert result["output_voltage_noise_density_v_per_sqrt_hz"] == pytest.approx(
+        (4 * 1.380649e-23 * 300.0 * 10_000.0) ** 0.5
+    )
+    assert result["integrated_output_voltage_noise_rms_v"] == pytest.approx(
+        result["output_voltage_noise_density_v_per_sqrt_hz"] * 20_000.0**0.5
+    )
+    doubled_r = estimate_feedback_resistor_thermal_noise(40_000.0, 20_000.0)
+    assert doubled_r["output_voltage_noise_density_v_per_sqrt_hz"] == pytest.approx(
+        2 * result["output_voltage_noise_density_v_per_sqrt_hz"]
+    )
+    assert doubled_r["equivalent_input_current_noise_density_a_per_sqrt_hz"] == pytest.approx(
+        result["equivalent_input_current_noise_density_a_per_sqrt_hz"] / 2
+    )
+    assert "not total TIA noise" in result["scope"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"resistance_ohm": 0.0, "bandwidth_hz": 1.0},
+        {"resistance_ohm": 1.0, "bandwidth_hz": 0.0},
+        {"resistance_ohm": float("nan"), "bandwidth_hz": 1.0},
+        {"resistance_ohm": 1.0, "bandwidth_hz": 1.0, "temperature_k": -1.0},
+    ],
+)
+def test_feedback_resistor_thermal_noise_rejects_invalid_inputs(kwargs):
+    from n2s.backend.pcb_frontend import estimate_feedback_resistor_thermal_noise
+
+    with pytest.raises(ValueError, match="finite and positive"):
+        estimate_feedback_resistor_thermal_noise(**kwargs)
+
+
+def test_standalone_vendor_tia_report_records_exact_model_provenance(tmp_path):
+    import hashlib
+    from n2s.backend.pcb_frontend import generate_vendor_opamp_tia_characterization_deck
+
+    model = tmp_path / "vendor.lib"
+    model.write_bytes(b".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n")
+    _deck, report = generate_vendor_opamp_tia_characterization_deck(
+        str(model), "TESTAMP"
+    )
+    assert report["model_sha256"] == hashlib.sha256(model.read_bytes()).hexdigest()
+    assert report["model_size_bytes"] == model.stat().st_size
+    assert report["model_provenance"].startswith("SHA-256")

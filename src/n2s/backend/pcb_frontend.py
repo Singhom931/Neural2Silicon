@@ -1,6 +1,8 @@
 """Generic finite-gain op-amp front-end model for N2S copper crossbars."""
 from __future__ import annotations
+import hashlib
 import math
+from pathlib import Path
 from typing import Any
 import numpy as np
 
@@ -105,8 +107,6 @@ def generate_vendor_opamp_tia_characterization_deck(
     The model's nonlinear rails, slew behavior, noise and compensation are only
     represented if they exist in the supplied vendor macromodel.
     """
-    from pathlib import Path
-
     model_path = Path(model_file).expanduser().resolve()
     if not model_path.is_file():
         raise FileNotFoundError(f"Op-amp SPICE model not found: {model_path}")
@@ -157,6 +157,8 @@ def generate_vendor_opamp_tia_characterization_deck(
         "out": "out",
     }
     ordered_nodes = " ".join(nodes[pin] for pin in instance_pin_order)
+    model_bytes = model_path.read_bytes()
+    model_sha256 = hashlib.sha256(model_bytes).hexdigest()
     lines = [
         "* N2S vendor-model TIA characterization testbench.",
         "* Verify the supplied model's pin order and supply limits before use.",
@@ -196,6 +198,9 @@ def generate_vendor_opamp_tia_characterization_deck(
     return "\n".join(lines), {
         "schema": "n2s.vendor-opamp-tia-characterization/v1",
         "model_file": str(model_path),
+        "model_sha256": model_sha256,
+        "model_size_bytes": len(model_bytes),
+        "model_provenance": "SHA-256 of the exact model file bytes included by this deck",
         "subcircuit_name": subcircuit_name,
         "instance_pin_order": list(instance_pin_order),
         "supply_positive_v": float(supply_positive_v),
@@ -213,6 +218,45 @@ def generate_vendor_opamp_tia_characterization_deck(
             "Noise, distortion, phase margin and rail recovery are only characterized if suitable analyses are added for the chosen model.",
             "PCB parasitics, real load and layout-dependent stability are not included in this standalone testbench.",
         ],
+    }
+
+
+
+def estimate_feedback_resistor_thermal_noise(
+    resistance_ohm: float,
+    bandwidth_hz: float,
+    *,
+    temperature_k: float = 300.0,
+) -> dict[str, Any]:
+    """Estimate ideal feedback-resistor Johnson noise for a TIA.
+
+    The output-voltage density is sqrt(4 k T R); the equivalent input-current
+    density is sqrt(4 k T / R). Integrated values assume white noise across
+    the requested rectangular bandwidth. Amplifier, driver, PCB and ADC noise,
+    filtering, and noise gain are deliberately excluded.
+    """
+    boltzmann = 1.380649e-23
+    values = {
+        "resistance_ohm": resistance_ohm,
+        "bandwidth_hz": bandwidth_hz,
+        "temperature_k": temperature_k,
+    }
+    for name, value in values.items():
+        if not math.isfinite(float(value)) or float(value) <= 0:
+            raise ValueError(f"{name} must be finite and positive.")
+    voltage_density = math.sqrt(4.0 * boltzmann * temperature_k * resistance_ohm)
+    current_density = math.sqrt(4.0 * boltzmann * temperature_k / resistance_ohm)
+    root_bandwidth = math.sqrt(bandwidth_hz)
+    return {
+        "schema": "n2s.feedback-resistor-thermal-noise/v1",
+        "resistance_ohm": float(resistance_ohm),
+        "bandwidth_hz": float(bandwidth_hz),
+        "temperature_k": float(temperature_k),
+        "output_voltage_noise_density_v_per_sqrt_hz": voltage_density,
+        "equivalent_input_current_noise_density_a_per_sqrt_hz": current_density,
+        "integrated_output_voltage_noise_rms_v": voltage_density * root_bandwidth,
+        "integrated_equivalent_input_current_noise_rms_a": current_density * root_bandwidth,
+        "scope": "ideal feedback-resistor Johnson noise only; not total TIA noise or a qualification result",
     }
 
 

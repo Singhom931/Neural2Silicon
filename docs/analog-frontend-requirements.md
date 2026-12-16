@@ -134,3 +134,14 @@ The sensitivity report now includes per-net resistance breakdowns for all 12 log
 The bus-resistance scale cases (0.1×, 0.5×, 1× baseline, 2× and 5×) are diagnostic perturbations of the extracted lumped resistance network. Their output changes are measured against the baseline case, not against an ideal circuit. A single maximum-over-outputs metric can hide differing per-output behavior; use the per-output deltas when interpreting trends.
 
 These CI results establish repeatable software-level generation and simulation, not physical board performance. The prototype still lacks vendor-specific amplifier validation, field-solver extraction, measured parasitics, noise and stability qualification, thermal/current-density validation, fabrication-house stackup confirmation, and physical measurements. Gerber export and a clean KiCad DRC are not fabrication signoff.
+
+
+## Feedback-resistor noise estimate available in the software harness
+
+The backend helper `estimate_feedback_resistor_thermal_noise()` reports the
+ideal Johnson-noise voltage density across the feedback resistor, its equivalent
+input-current density, and white-noise RMS estimates over a caller-supplied
+bandwidth and temperature. This is a first-order resistor-only calculation.
+It excludes amplifier voltage/current noise, source and driver noise, PCB
+leakage/coupling, ADC noise, frequency-dependent noise gain, and any filtering.
+It must not be interpreted as a complete input-referred or output-noise budget.
