@@ -31,7 +31,7 @@ jobs:
         run: python examples/pcb_copper_prototype/run_demo.py --output artifacts/pcb-copper/documented-demo
       - name: Generate and validate AC frontend characterization artifacts
         run: python scripts/ci/characterize_pcb_frontend.py
-      - name: Run PCB copper and stackup sensitivity sweep
+      - name: Execute integrated vendor-model distributed-copper characterization\n        run: python scripts/ci/characterize_vendor_distributed_network.py\n      - name: Run PCB copper and stackup sensitivity sweep
         run: python scripts/ci/run_pcb_sensitivity.py
       - name: Validate PCB sensitivity report
         run: python scripts/ci/validate_pcb_sensitivity.py

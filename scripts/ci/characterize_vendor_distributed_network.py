@@ -1,0 +1,160 @@
+"""Execute and summarize the integrated vendor-model/distributed-copper harness.
+
+The bundled amplifier is deliberately synthetic: this CI gate validates deck
+execution and result parsing, not a real vendor device or analog qualification.
+"""
+import json
+import math
+import re
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+from n2s.backend.pcb_bus import build_bus_routes
+from n2s.backend.pcb_copper import encode_fixed_weight_matrix
+from n2s.backend.pcb_frontend import summarize_vendor_tia_transient_response
+from n2s.backend.pcb_network import build_bus_resistance_network
+from n2s.backend.pcb_route import build_resistor_routes
+from n2s.backend.pcb_vendor_network import generate_vendor_opamp_distributed_copper_tia_deck
+
+root = Path("artifacts/pcb-copper/generated/vendor-network-characterization")
+root.mkdir(parents=True, exist_ok=True)
+weights = np.array([
+    [1.0, -0.5, 0.25, 0.0],
+    [-0.25, 0.75, 0.0, -1.0],
+    [0.5, 0.125, -0.75, 0.25],
+    [0.0, -0.5, 1.0, -0.25],
+], dtype=np.float64)
+inputs = np.array([0.5, -0.25, 0.75, 1.0], dtype=np.float64)
+design = encode_fixed_weight_matrix(weights)
+routes = build_resistor_routes(design)
+buses = build_bus_routes(routes)
+network = build_bus_resistance_network(buses)
+
+model = root / "synthetic_opamp.lib"
+model.write_text(
+    ".subckt TESTAMP inp inn vplus vminus out\n"
+    "E1 out 0 inp inn 1e5\n"
+    ".ends TESTAMP\n",
+    encoding="utf-8",
+)
+deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+    design, network, routes, inputs, str(model), "TESTAMP",
+    input_voltage_scale_v=1e-4,
+    input_driver_resistance_ohm=0.1,
+    supply_positive_v=2.5,
+    supply_negative_v=-2.5,
+    feedback_resistance_ohm=100.0,
+    feedback_capacitance_f=1e-12,
+)
+deck_path = root / "vendor_distributed_tia.cir"
+deck_path.write_text(deck, encoding="utf-8")
+run = subprocess.run(
+    ["ngspice", "-b", deck_path.name],
+    cwd=root, capture_output=True, text=True,
+)
+log = run.stdout + "\n" + run.stderr
+(root / "ngspice.log").write_text(log, encoding="utf-8")
+assert run.returncode == 0, log
+assert "No. of Data Rows" in log, log
+
+operating_points = {
+    f"OUT_DIFF_{row}": float(value)
+    for row, value in re.findall(
+        r"v\(out_diff_(\d+)\)\s*=\s*([-+0-9.eE]+)",
+        log, flags=re.IGNORECASE,
+    )
+}
+assert set(operating_points) == {f"OUT_DIFF_{row}" for row in range(4)}, log
+assert all(math.isfinite(value) for value in operating_points.values())
+
+ac_summaries = []
+transient_summaries = []
+for row in range(4):
+    ac_path = root / f"vendor_network_ac_response_{row}.csv"
+    transient_path = root / f"vendor_network_transient_response_{row}.csv"
+    assert ac_path.is_file() and ac_path.stat().st_size > 0
+    assert transient_path.is_file() and transient_path.stat().st_size > 0
+    ac = np.loadtxt(ac_path)
+    transient = np.loadtxt(transient_path)
+    assert ac.ndim == 2 and ac.shape[0] >= 700 and ac.shape[1] >= 4
+    assert transient.ndim == 2 and transient.shape[0] >= 100
+    assert np.all(np.isfinite(ac)) and np.all(np.isfinite(transient))
+    frequency = ac[:, 0]
+    assert np.all(frequency > 0) and np.all(np.diff(frequency) > 0)
+    assert math.isclose(float(frequency[0]), 1.0, rel_tol=1e-5)
+    assert math.isclose(float(frequency[-1]), 100e6, rel_tol=1e-5)
+
+    magnitude_column = None
+    db_column = None
+    for mag_col in range(1, ac.shape[1]):
+        magnitude = ac[:, mag_col]
+        if np.any(magnitude <= 0):
+            continue
+        expected_db = 20.0 * np.log10(magnitude)
+        for db_col in range(1, ac.shape[1]):
+            if db_col != mag_col and np.allclose(
+                ac[:, db_col], expected_db, rtol=1e-4, atol=1e-4
+            ):
+                magnitude_column, db_column = mag_col, db_col
+                break
+        if db_column is not None:
+            break
+    assert db_column is not None, f"Could not identify AC magnitude/dB columns: {ac_path}"
+    magnitude = ac[:, magnitude_column]
+    response_db = ac[:, db_column]
+    low_frequency_db = float(np.median(response_db[:3]))
+    crossings = np.flatnonzero(response_db <= low_frequency_db - 3.01029995664)
+    bandwidth = float(frequency[crossings[0]]) if crossings.size else None
+    ac_summaries.append({
+        "output": f"OUT_DIFF_{row}",
+        "sample_count": int(ac.shape[0]),
+        "low_frequency_magnitude": float(np.median(magnitude[:3])),
+        "low_frequency_db": low_frequency_db,
+        "relative_minus_3db_bandwidth_hz": bandwidth,
+        "peak_magnitude": float(np.max(magnitude)),
+        "frequency_range_hz": [float(frequency[0]), float(frequency[-1])],
+    })
+
+    time_s = transient[:, 0]
+    voltage_v = transient[:, -1]
+    transient_summary = summarize_vendor_tia_transient_response(time_s, voltage_v)
+    transient_summary["output"] = f"OUT_DIFF_{row}"
+    transient_summaries.append(transient_summary)
+
+report["simulation_performed"] = True
+report["simulation_execution"] = {
+    "engine": "ngspice",
+    "mode": "batch",
+    "return_code": run.returncode,
+    "fixture": "synthetic behavioral amplifier; execution/parser smoke test only",
+}
+report["operating_point_volts"] = operating_points
+report["characterization_results"] = {
+    "ac": ac_summaries,
+    "transient": transient_summaries,
+}
+report["validation"] = {
+    "passed": True,
+    "ac_outputs_validated": len(ac_summaries),
+    "transient_outputs_validated": len(transient_summaries),
+    "operating_point_outputs_validated": len(operating_points),
+    "scope": (
+        "Synthetic-model execution and result parsing only. These results are "
+        "not vendor-device qualification, loop-gain, phase-margin, noise, "
+        "corner, thermal, or fabrication signoff."
+    ),
+}
+report_path = root / "vendor_network_characterization_report.json"
+report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+persisted = json.loads(report_path.read_text(encoding="utf-8"))
+assert persisted["simulation_performed"] is True
+assert persisted["validation"]["passed"] is True
+assert persisted["validation"]["ac_outputs_validated"] == 4
+assert persisted["validation"]["transient_outputs_validated"] == 4
+print("Integrated vendor-network ngspice execution and result parsing passed.")
+print("Operating points (V):", operating_points)
+print("AC summaries:", ac_summaries)
+print("Transient summaries:", transient_summaries)
+print("Scope: synthetic fixture only; no vendor or stability signoff.")
