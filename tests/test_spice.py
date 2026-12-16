@@ -442,3 +442,50 @@ def test_standalone_vendor_tia_report_records_exact_model_provenance(tmp_path):
     assert report["model_sha256"] == hashlib.sha256(model.read_bytes()).hexdigest()
     assert report["model_size_bytes"] == model.stat().st_size
     assert report["model_provenance"].startswith("SHA-256")
+
+def test_loop_gain_summary_reports_stable_single_pole_margins():
+    from n2s.backend.pcb_frontend import summarize_loop_gain_response
+
+    frequency = np.logspace(-2, 4, 601)
+    return_ratio = 10.0 / (1.0 + 1j * frequency / 10.0)
+    report = summarize_loop_gain_response(frequency, return_ratio)
+
+    assert report["schema"] == "n2s.loop-gain-margin-summary/v1"
+    assert len(report["gain_crossovers"]) == 1
+    assert report["worst_phase_margin_deg"] == pytest.approx(95..7, abs=1.0)
+    assert report["phase_crossovers"] == []
+    assert report["gain_crossover_in_measured_range"] is True
+    assert "does not perform" in report["limitations"][0]
+
+
+def test_loop_gain_summary_detects_negative_phase_margin():
+    from n2s.backend.pcb_frontend import summarize_loop_gain_response
+
+    frequency = np.logspace(-2, 5, 1401)
+    s1 = 1.0 + 1j * frequency / 1.0
+    s2 = 1.0 + 1j * frequency / 10.0
+    s3 = 1.0 + 1j * frequency / 100.0
+    return_ratio = 1e6 / (s1 * s2 * s3)
+    report = summarize_loop_gain_response(frequency, return_ratio)
+
+    assert report["gain_crossovers"]
+    assert report["worst_phase_margin_deg"] < 0.0
+    assert report["phase_crossovers"]
+    assert report["worst_gain_margin_db"] < 0.0
+
+
+@pytest.mark.parametrize(
+    ("frequency", "return_ratio", "message"),
+    [
+        ([1.0, 2.0], [1 + 0j, 0.5 + 0j], "at least three"),
+        ([1.0, 2.0, 3.0], [1 + 0j, complex(float("nan"), 0), 0.2 + 0j], "finite"),
+        ([1.0, 2.0, 2.0], [2 + 0j, 1 + 0j, 0.5 + 0j], "strictly increasing"),
+        ([1.0, 2.0, 3.0], [1 + 0j, 0j, 0.2 + 0j], "non-zero"),
+    ],
+)
+def test_loop_gain_summary_rejects_invalid_samples(frequency, return_ratio, message):
+    from n2s.backend.pcb_frontend import summarize_loop_gain_response
+
+    with pytest.raises(ValueError, match=message):
+        summarize_loop_gain_response(np.asarray(frequency), np.asarray(return_ratio))
+

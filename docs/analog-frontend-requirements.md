@@ -145,3 +145,23 @@ bandwidth and temperature. This is a first-order resistor-only calculation.
 It excludes amplifier voltage/current noise, source and driver noise, PCB
 leakage/coupling, ADC noise, frequency-dependent noise gain, and any filtering.
 It must not be interpreted as a complete input-referred or output-noise budget.
+
+## Loop-gain margin post-processing (not an injection implementation)
+
+The backend helper summarize_loop_gain_response() now post-processes complex,
+frequency-domain open-loop return-ratio samples. It reports every detected
+0 dB gain crossover and -180 degree phase crossover, interpolates in
+log-frequency, unwraps phase, and returns the worst observed phase and gain
+margins. Tests include a known single-pole stable return ratio and a
+three-pole case with negative phase margin, plus malformed input rejection.
+
+This helper is deliberately separate from the existing closed-loop TIA AC
+summary. It does not create an injection deck, implement Middlebrook/Tian
+injection, or establish that a supplied return-ratio dataset was measured
+correctly. A valid result still requires a topology-appropriate injection
+method that preserves DC bias and loading, followed by validation against
+known stable and unstable circuits. Crossovers outside the measured frequency
+range cannot be inferred, and multiple crossings require full Nyquist/context
+interpretation. No phase-margin claim should be made from the synthetic
+closed-loop AC tests or this post-processor alone.
+
