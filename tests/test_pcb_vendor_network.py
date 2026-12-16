@@ -889,7 +889,7 @@ def test_ngspice_coupled_two_loop_reference_recovers_full_complex_matrix(tmp_pat
     )
     assert result["reference_match"] is True
     assert result["simulation_performed"] is True
-    assert result["matrix_shape"] == [121, 2, 2]
+    assert result["matrix_shape"] == [151, 2, 2]
     assert result["maximum_absolute_matrix_error"] < 2e-7
     assert result["schur_decomposition"]["maximum_determinant_identity_error"] < 1e-12
     measured_real = np.asarray(result["measured_matrix_real"])

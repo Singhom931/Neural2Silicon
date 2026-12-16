@@ -1279,7 +1279,7 @@ def generate_coupled_two_loop_reference_decks(
             "ac dec {} {} {}".format(
                 points_per_decade, start_frequency_hz, stop_frequency_hz
             ),
-            f"wrdata coupled_return_matrix_ac.dat frequency v(ret_1) v(ret_2)",
+            f"wrdata coupled_return_matrix_ac.dat v(ret_1) v(ret_2)",
             "quit",
             ".endc",
             ".end",
