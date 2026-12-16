@@ -962,7 +962,7 @@ def test_vendor_tia_feedback_topology_audit_rejects_duplicate_device_reference(p
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
         design, network, routes, np.ones(4), str(model), "TESTAMP"
     )
-    deck += "\\nR_FB_P_0 OUT_P_0 SUM_P_0 100\\n"
+    deck += "\nR_FB_P_0 OUT_P_0 SUM_P_0 100\n"
     with pytest.raises(ValueError, match="Duplicate SPICE device reference"):
         audit_vendor_tia_feedback_topology(deck, report)
 
@@ -979,7 +979,7 @@ def test_vendor_tia_feedback_topology_audit_rejects_unsupported_continuation(pro
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
         design, network, routes, np.ones(4), str(model), "TESTAMP"
     )
-    deck += "\\n+ unsupported continuation\\n"
+    deck += "\n+ unsupported continuation\n"
     with pytest.raises(ValueError, match="SPICE continuation"):
         audit_vendor_tia_feedback_topology(deck, report)
 
