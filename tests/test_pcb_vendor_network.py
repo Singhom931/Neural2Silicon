@@ -906,21 +906,23 @@ def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, 
     design, routes, network = prototype
     model = tmp_path / "audit_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n"
-        "E1 out 0 inp inn 1e5\\n"
-        ".ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n"
+        "E1 out 0 inp inn 1e5\n"
+        ".ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
         design, network, routes, np.ones(4), str(model), "TESTAMP"
     )
     audit = audit_vendor_tia_feedback_topology(deck, report)
-    assert audit["schema"] == "n2s.vendor-tia-feedback-topology-audit/v1"
+    assert audit["schema"] == "n2s.vendor-tia-feedback-topology-audit/v2"
     assert audit["loop_count"] == 8
     assert len(audit["loops"]) == 8
     assert audit["loops"][0]["loop_id"] == "P_0"
     assert audit["loops"][-1]["loop_id"] == "N_3"
     assert all(item["feedback_branch_is_parallel_rc"] for item in audit["loops"])
+    assert all(item["opamp_model"] == "TESTAMP" for item in audit["loops"])
+    assert audit["model"]["declared_pin_order"] == ["inp", "inn", "vplus", "vminus", "out"]
     assert audit["coupling_context"]["shared_input_bus_present"] is True
     assert audit["loop_breakpoint_status"] == "not_instrumented"
     assert audit["return_ratio_matrix_extracted"] is False
@@ -933,7 +935,7 @@ def test_vendor_tia_feedback_topology_audit_rejects_mismatched_feedback_endpoint
     design, routes, network = prototype
     model = tmp_path / "audit_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
@@ -945,4 +947,55 @@ def test_vendor_tia_feedback_topology_audit_rejects_mismatched_feedback_endpoint
         1,
     )
     with pytest.raises(ValueError, match="Feedback resistor endpoints"):
+        audit_vendor_tia_feedback_topology(deck, report)
+
+
+def test_vendor_tia_feedback_topology_audit_rejects_duplicate_device_reference(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "audit_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    deck += "\\nR_FB_P_0 OUT_P_0 SUM_P_0 100\\n"
+    with pytest.raises(ValueError, match="Duplicate SPICE device reference"):
+        audit_vendor_tia_feedback_topology(deck, report)
+
+
+def test_vendor_tia_feedback_topology_audit_rejects_unsupported_continuation(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "audit_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    deck += "\\n+ unsupported continuation\\n"
+    with pytest.raises(ValueError, match="SPICE continuation"):
+        audit_vendor_tia_feedback_topology(deck, report)
+
+
+def test_vendor_tia_feedback_topology_audit_rejects_wrong_model_declaration(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "audit_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    model.write_text(".subckt TESTAMP inn inp vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="model pin"):
         audit_vendor_tia_feedback_topology(deck, report)
