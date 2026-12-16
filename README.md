@@ -236,3 +236,47 @@ The standard GitHub Actions workflow installs development, PyTorch and ONNX extr
 ## Safety
 
 Only load PyTorch checkpoints and Python model files from sources you trust. Python serialization can execute code during loading. Prefer state dictionaries with a separately defined model architecture.
+
+
+## Neuron-parallel architecture experiment
+
+The experimental `estimate-neuron-parallel` command compares the existing fully
+unrolled multiplier count with a design that instantiates one variable-coefficient
+INT8 multiplier per output neuron. Neurons in the active layer run concurrently;
+each neuron processes its input features serially, and layers execute in graph
+order. The trained weights remain compile-time constants selected by an
+input-index mux. This is a resource/scheduling estimate only: it does not yet
+generate sequential neuron-parallel RTL and does not report synthesized area or
+measured timing.
+
+After running `fixedpoint-ir`, estimate the architecture at a chosen clock:
+
+    n2s estimate-neuron-parallel output/fixedpoint/fixedpoint_model.json \\
+      --clock-mhz 250 \\
+      --output output/architecture/neuron_parallel_estimate.json
+
+The JSON report includes multiplier-count reduction, ideal cycle counts and
+ideal scheduling latency for both fully parallel and one-multiplier-per-neuron
+designs. It explicitly excludes mux, accumulator, activation, routing, memory,
+clock and I/O delays. Treat these latency figures as lower bounds, not silicon
+predictions. The next implementation step is sequential RTL generation and
+cycle-accurate comparison against the fixed-point reference.
+
+Generate cycle-driven RTL for the one-weight-multiplier-per-neuron experiment:
+
+    n2s verilog-sequential-ir output/demo/model.json calibration.npy \
+      --module n2s_sequential \
+      --output output/sequential-verilog
+
+The resulting sequential_model.sv exposes clk, active-low rst_n, start,
+ready, out_valid, packed INT8 input and packed INT8 output. Assert start
+for one clock while ready is high. The design then processes each Linear
+layer's input features serially while all neurons in that layer operate in
+parallel; out_valid pulses when the complete result is ready. The weights
+are compile-time constants selected by a feature-index mux, not a weight ROM.
+This RTL is an experimental area/latency trade-off. Its weight-multiplier
+count is one per output neuron, but Q31 requantization arithmetic remains
+separate, and the extra cycles make it unlikely to be the final choice when
+minimum single-inference latency is the overriding goal. Simulate and
+synthesize both architectures before choosing.
+

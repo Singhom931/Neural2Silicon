@@ -184,6 +184,51 @@ def _verilog_ir(
     return 0
 
 
+def _sequential_verilog_ir(
+    model_path: str,
+    calibration_path: str,
+    output_dir: str,
+    module_name: str = "n2s_sequential",
+) -> int:
+    from n2s.backend.sequential import export_sequential_verilog
+    from n2s.export import load_json
+    from n2s.fixedpoint import compile_fixed_point
+
+    graph = load_json(model_path)
+    fixed = compile_fixed_point(graph, _load_calibration(calibration_path))
+    destination = Path(output_dir)
+    destination.mkdir(parents=True, exist_ok=True)
+    export_sequential_verilog(
+        fixed, destination / "sequential_model.sv", module_name=module_name
+    )
+    (destination / "fixedpoint_model.json").write_text(
+        json.dumps(fixed.to_dict(), indent=2), encoding="utf-8"
+    )
+    report = {
+        "schema": "n2s.sequential-verilog-report/v1",
+        "module": module_name,
+        "architecture": "sequential_one_weight_multiplier_per_neuron",
+        "weight_multipliers": "one signed INT8 multiplier per output neuron; weights selected by feature-index mux",
+        "scheduling": "neurons within a layer run concurrently; input features and layers execute sequentially",
+        "handshake": "assert start while ready; out_valid pulses when the result is available",
+        "weight_rom_or_ram_inference": False,
+        "simulated": False,
+        "synthesized": False,
+        "physical_layout_generated": False,
+        "limitations": [
+            "This reduces weight-multiplier count but increases single-sample latency.",
+            "Q31 requantization remains separate arithmetic and is not included in the weight-multiplier count.",
+            "No measured area, maximum frequency, routed delay or silicon latency is reported by RTL generation.",
+        ],
+    }
+    (destination / "sequential_verilog_report.json").write_text(
+        json.dumps(report, indent=2), encoding="utf-8"
+    )
+    print(json.dumps(report, indent=2))
+    print(f"\nSequential SystemVerilog written to: {destination.resolve()}")
+    return 0
+
+
 def _synthesize_verilog(
     verilog_path: str,
     output_dir: str,
@@ -449,6 +494,25 @@ def _inspect_openlane(
     print(f"\nOpenLane inspection report written to: {destination}")
     return 0 if report["run_directory_found"] else 1
 
+def _estimate_neuron_parallel(
+    fixedpoint_path: str,
+    output_path: str,
+    clock_mhz: float,
+) -> int:
+    from n2s.backend.architecture import estimate_one_multiplier_per_neuron
+
+    fixedpoint_model = json.loads(
+        Path(fixedpoint_path).expanduser().read_text(encoding="utf-8")
+    )
+    report = estimate_one_multiplier_per_neuron(fixedpoint_model, clock_mhz=clock_mhz)
+    destination = Path(output_path).expanduser()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report, indent=2))
+    print(f"\nArchitecture estimate written to: {destination.resolve()}")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="n2s", description="Neural network to hardware compiler (early development)."
@@ -547,7 +611,28 @@ def main() -> None:
     analog_parser.add_argument("--output", default="output/analog", help="output directory for SPICE files")
     analog_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
     analog_parser.add_argument("--device-calibration", default=None, help="device_calibration.json produced by calibrate-analog-device")
+    sequential_parser = subparsers.add_parser(
+        "verilog-sequential-ir",
+        help="generate sequential one-weight-multiplier-per-neuron SystemVerilog",
+    )
+    sequential_parser.add_argument("model", help="path to N2S model.json")
+    sequential_parser.add_argument("calibration", help="calibration .npy or .npz file")
+    sequential_parser.add_argument("--module", default="n2s_sequential")
+    sequential_parser.add_argument("--output", default="output/sequential-verilog")
+    estimate_parser = subparsers.add_parser(
+        "estimate-neuron-parallel",
+        help="estimate one-multiplier-per-neuron resources and ideal scheduling latency",
+    )
+    estimate_parser.add_argument("fixedpoint_model", help="fixedpoint_model.json produced by fixedpoint-ir")
+    estimate_parser.add_argument("--clock-mhz", type=float, default=250.0)
+    estimate_parser.add_argument("--output", default="output/architecture/neuron_parallel_estimate.json")
     args = parser.parse_args()
+    if args.command == "verilog-sequential-ir":
+        raise SystemExit(
+            _sequential_verilog_ir(args.model, args.calibration, args.output, args.module)
+        )
+    if args.command == "estimate-neuron-parallel":
+        raise SystemExit(_estimate_neuron_parallel(args.fixedpoint_model, args.output, args.clock_mhz))
     if args.command == "demo":
         raise SystemExit(_demo(args.output, compact=args.compact))
     if args.command == "import-onnx":
