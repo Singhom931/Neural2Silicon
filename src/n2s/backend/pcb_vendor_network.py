@@ -159,14 +159,49 @@ def generate_vendor_opamp_distributed_copper_tia_deck(
         element for element in bus_network["elements"]
         if element.get("role") == "trunk"
     ]
-    trunk_nets = [element["net"] for element in trunk_elements]
-    trunk_node = {element["net"]: element["node_a"] for element in trunk_elements}
     expected_nets = {
         *(f"VIN_{col}" for col in range(columns)),
         *(f"SUM_{pol}_{row}" for row in range(rows) for pol in ("P", "N")),
     }
-    if len(trunk_nets) != len(set(trunk_nets)) or set(trunk_nets) != expected_nets:
+    trunks_by_net: dict[str, list[dict[str, Any]]] = {}
+    for element in trunk_elements:
+        trunks_by_net.setdefault(element["net"], []).append(element)
+    if set(trunks_by_net) != expected_nets:
         raise ValueError("Bus network does not contain exactly the expected input and output trunks.")
+
+    # The network builder splits each shared trunk into series resistors at
+    # branch junctions. Validate the resulting path per net rather than
+    # incorrectly requiring one resistor element per logical trunk.
+    trunk_node: dict[str, str] = {}
+    for net, elements in trunks_by_net.items():
+        references = [element["reference"] for element in elements]
+        edges = [
+            frozenset((element["node_a"], element["node_b"]))
+            for element in elements
+        ]
+        if len(references) != len(set(references)) or len(edges) != len(set(edges)):
+            raise ValueError("Bus network contains duplicate trunk elements.")
+        adjacency: dict[str, set[str]] = {}
+        for element in elements:
+            a, b = element["node_a"], element["node_b"]
+            if a == b:
+                raise ValueError("Bus trunk contains a zero-length electrical segment.")
+            adjacency.setdefault(a, set()).add(b)
+            adjacency.setdefault(b, set()).add(a)
+        endpoints = [node for node, neighbors in adjacency.items() if len(neighbors) == 1]
+        if len(endpoints) != 2 or any(len(neighbors) > 2 for neighbors in adjacency.values()):
+            raise ValueError(f"Bus trunk {net} must form one unbranched connected path.")
+        reached = set()
+        pending = [endpoints[0]]
+        while pending:
+            node = pending.pop()
+            if node in reached:
+                continue
+            reached.add(node)
+            pending.extend(adjacency[node] - reached)
+        if reached != set(adjacency):
+            raise ValueError(f"Bus trunk {net} contains disconnected segments.")
+        trunk_node[net] = elements[0]["node_a"]
 
     expected_pads = {
         pad["pad_id"]
