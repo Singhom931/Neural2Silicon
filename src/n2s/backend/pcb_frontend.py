@@ -424,6 +424,121 @@ def parse_ngspice_complex_ac_wrdata(
     }
 
 
+
+def run_tian_dual_injection_analysis(
+    voltage_injection_deck_path: str | Path,
+    current_injection_deck_path: str | Path,
+    output_dir: str | Path,
+    *,
+    voltage_data_filename: str = "voltage_injection_ac.dat",
+    current_data_filename: str = "current_injection_ac.dat",
+    voltage_vector_names: tuple[str, str] = ("i_vi1", "v_x1"),
+    current_vector_names: tuple[str, str] = ("i_vi2", "v_x2"),
+) -> dict[str, Any]:
+    """Run and combine caller-authored Tian voltage/current injection decks.
+
+    Each deck must perform an AC analysis and write one wrdata table in its
+    own working directory. The table layout must be frequency followed by
+    real/imaginary pairs for the two named vectors. The voltage-injection
+    deck supplies I(Vi1), V(X1); the current-injection deck supplies
+    I(Vi2), V(X2). The two frequency grids must match.
+
+    This orchestration helper does not generate or validate injection
+    topology, DC-bias preservation, loop isolation, probe placement, or
+    source directions. Those are properties of the caller-authored decks
+    and must be validated against a known reference circuit before use on
+    a real amplifier.
+    """
+    import json
+    from .spice import run_ngspice
+
+    def validate_filename(value: str, name: str) -> str:
+        if not isinstance(value, str) or not value or Path(value).name != value:
+            raise ValueError(f"{name} must be a non-empty filename without directory components.")
+        return value
+
+    voltage_data_filename = validate_filename(voltage_data_filename, "voltage_data_filename")
+    current_data_filename = validate_filename(current_data_filename, "current_data_filename")
+    if len(voltage_vector_names) != 2 or len(current_vector_names) != 2:
+        raise ValueError("Each Tian injection table must name exactly two vectors.")
+    if len(set(voltage_vector_names)) != 2 or len(set(current_vector_names)) != 2:
+        raise ValueError("Vector names within each injection table must be unique.")
+
+    destination = Path(output_dir).expanduser().resolve()
+    voltage_dir = destination / "voltage_injection"
+    current_dir = destination / "current_injection"
+    voltage_dir.mkdir(parents=True, exist_ok=True)
+    current_dir.mkdir(parents=True, exist_ok=True)
+
+    voltage_run = run_ngspice(voltage_injection_deck_path, voltage_dir)
+    current_run = run_ngspice(current_injection_deck_path, current_dir)
+    if voltage_run.get("exit_code") != 0 or current_run.get("exit_code") != 0:
+        raise RuntimeError("Both Tian injection ngspice runs must complete successfully.")
+
+    voltage_data = parse_ngspice_complex_ac_wrdata(
+        voltage_dir / voltage_data_filename,
+        vector_names=voltage_vector_names,
+    )
+    current_data = parse_ngspice_complex_ac_wrdata(
+        current_dir / current_data_filename,
+        vector_names=current_vector_names,
+    )
+    frequency = np.asarray(voltage_data["frequency_hz"], dtype=np.float64)
+    current_frequency = np.asarray(current_data["frequency_hz"], dtype=np.float64)
+    if frequency.shape != current_frequency.shape or not np.allclose(
+        frequency, current_frequency, rtol=1e-10, atol=0.0
+    ):
+        raise ValueError("Tian voltage- and current-injection AC frequency grids must match.")
+
+    voltage_current = np.asarray(
+        voltage_data["phasors"][voltage_vector_names[0]], dtype=np.complex128
+    )
+    voltage_probe = np.asarray(
+        voltage_data["phasors"][voltage_vector_names[1]], dtype=np.complex128
+    )
+    current_current = np.asarray(
+        current_data["phasors"][current_vector_names[0]], dtype=np.complex128
+    )
+    current_probe = np.asarray(
+        current_data["phasors"][current_vector_names[1]], dtype=np.complex128
+    )
+    return_ratio = tian_return_ratio_from_measurements(
+        frequency,
+        voltage_current,
+        voltage_probe,
+        current_current,
+        current_probe,
+    )
+    summary = summarize_loop_gain_response(frequency, return_ratio)
+    report = {
+        "schema": "n2s.tian-dual-injection-analysis/v1",
+        "voltage_injection_run": voltage_run,
+        "current_injection_run": current_run,
+        "frequency_hz": frequency.tolist(),
+        "return_ratio_real": return_ratio.real.tolist(),
+        "return_ratio_imag": return_ratio.imag.tolist(),
+        "return_ratio_magnitude": np.abs(return_ratio).tolist(),
+        "return_ratio_phase_deg": (np.unwrap(np.angle(return_ratio)) * 180.0 / math.pi).tolist(),
+        "loop_gain_summary": summary,
+        "measurement_mapping": {
+            "A": "-I(Vi2) from current-injection run",
+            "B": "-I(Vi1) from voltage-injection run",
+            "C": "V(X2) from current-injection run",
+            "D": "V(X1) from voltage-injection run",
+        },
+        "measurement_scope": (
+            "paired simulation orchestration and Tian algebra only; caller must validate "
+            "the injection topology, DC operating point, source directions, probe identity, "
+            "single-loop isolation, model validity and sweep range"
+        ),
+    }
+    destination.mkdir(parents=True, exist_ok=True)
+    report_path = destination / "tian_loop_gain_report.json"
+    report["report_path"] = str(report_path)
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
 def tian_return_ratio_from_measurements(
     frequency_hz: np.ndarray,
     voltage_injection_current_a: np.ndarray,

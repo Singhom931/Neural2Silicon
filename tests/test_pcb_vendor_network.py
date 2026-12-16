@@ -437,3 +437,77 @@ def test_ngspice_wrdata_complex_ac_parser_with_real_simulation(tmp_path):
     expected_source_current = -(1.0 - expected_voltage) / 1e3
     np.testing.assert_allclose(voltage, expected_voltage, rtol=2e-5, atol=1e-9)
     np.testing.assert_allclose(current, expected_source_current, rtol=2e-5, atol=1e-9)
+
+
+def test_run_tian_dual_injection_analysis_pairs_runs_and_recovers_ratio(tmp_path, monkeypatch):
+    from n2s.backend import spice
+    from n2s.backend.pcb_frontend import run_tian_dual_injection_analysis
+
+    frequency = np.logspace(0, 5, 31)
+    s = 2j * np.pi * frequency
+    expected = 8.0 / ((1.0 + s / 1e3) * (1.0 + s / 1e4))
+    b = np.full(expected.shape, 0.03 + 0.02j, dtype=np.complex128)
+    c = np.full(expected.shape, 0.4 - 0.1j, dtype=np.complex128)
+    d = np.full(expected.shape, 0.2 + 0.05j, dtype=np.complex128)
+    u = expected / (1.0 + expected)
+    a = (u + 2.0 * b * c - d) / (2.0 * d - 1.0)
+
+    def write_table(path, first, second):
+        rows = ["* frequency, real/imaginary vector pairs"]
+        for f, x, y in zip(frequency, first, second):
+            rows.append(f"{f:.16g} {x.real:.16g} {x.imag:.16g} {y.real:.16g} {y.imag:.16g}")
+        path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+    def fake_run(deck_path, output_dir):
+        output_dir.mkdir(parents=True, exist_ok=True)
+        if Path(deck_path).name == "voltage.cir":
+            write_table(output_dir / "voltage_injection_ac.dat", -b, d)
+        else:
+            write_table(output_dir / "current_injection_ac.dat", -a, c)
+        return {"exit_code": 0, "simulation_performed": True, "deck": str(deck_path)}
+
+    monkeypatch.setattr(spice, "run_ngspice", fake_run)
+    voltage_deck = tmp_path / "voltage.cir"
+    current_deck = tmp_path / "current.cir"
+    voltage_deck.write_text("* voltage run\n", encoding="utf-8")
+    current_deck.write_text("* current run\n", encoding="utf-8")
+
+    result = run_tian_dual_injection_analysis(
+        voltage_deck, current_deck, tmp_path / "analysis"
+    )
+
+    assert result["schema"] == "n2s.tian-dual-injection-analysis/v1"
+    np.testing.assert_allclose(
+        np.asarray(result["return_ratio_real"]) + 1j * np.asarray(result["return_ratio_imag"]),
+        expected,
+        rtol=2e-12,
+        atol=2e-12,
+    )
+    assert result["measurement_mapping"]["A"] == "-I(Vi2) from current-injection run"
+    assert (tmp_path / "analysis" / "tian_loop_gain_report.json").is_file()
+
+
+def test_run_tian_dual_injection_analysis_rejects_mismatched_frequency_grids(tmp_path, monkeypatch):
+    from n2s.backend import spice
+    from n2s.backend.pcb_frontend import run_tian_dual_injection_analysis
+
+    def fake_run(deck_path, output_dir):
+        output_dir.mkdir(parents=True, exist_ok=True)
+        frequencies = [1.0, 10.0, 100.0] if Path(deck_path).name == "voltage.cir" else [1.0, 11.0, 100.0]
+        filename = "voltage_injection_ac.dat" if Path(deck_path).name == "voltage.cir" else "current_injection_ac.dat"
+        (output_dir / filename).write_text(
+            "\n".join(f"{f} 0.1 0.0 0.2 0.0" for f in frequencies) + "\n",
+            encoding="utf-8",
+        )
+        return {"exit_code": 0}
+
+    monkeypatch.setattr(spice, "run_ngspice", fake_run)
+    voltage_deck = tmp_path / "voltage.cir"
+    current_deck = tmp_path / "current.cir"
+    voltage_deck.write_text("* voltage\n", encoding="utf-8")
+    current_deck.write_text("* current\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="frequency grids must match"):
+        run_tian_dual_injection_analysis(
+            voltage_deck, current_deck, tmp_path / "analysis"
+        )
+
