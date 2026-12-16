@@ -1,3 +1,4 @@
+import hashlib
 import shutil
 
 import numpy as np
@@ -44,6 +45,8 @@ def test_vendor_tia_deck_connects_each_polarity_to_distributed_copper(tmp_path, 
     )
 
     assert report["schema"] == "n2s.vendor-opamp-distributed-copper-tia/v1"
+    assert report["model_sha256"] == hashlib.sha256(model.read_bytes()).hexdigest()
+    assert report["model_size_bytes"] == model.stat().st_size
     assert report["matrix_resistor_count"] == 32
     assert report["bus_trace_resistor_count"] == 113
     assert report["via_barrel_resistor_count"] == 64
