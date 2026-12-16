@@ -500,3 +500,136 @@ def simulate_vendor_tia_corner_decks(
         "results": results,
         "interpretation": "ngspice execution and output-file checks only; no loop stability, model validity, or physical qualification is established.",
     }
+
+def audit_vendor_tia_feedback_topology(
+    deck_text: str,
+    deck_report: dict[str, Any],
+) -> dict[str, Any]:
+    """Inventory the generated TIA feedback branches before loop-break design.
+
+    This is a structural netlist audit only. It identifies each op-amp output,
+    summing node, feedback R/C pair and output load, and records the shared
+    matrix/input-bus coupling context. It does not open a loop, inject a test
+    signal, infer a return-ratio matrix, or prove stability.
+    """
+    if not isinstance(deck_text, str) or not deck_text.strip():
+        raise ValueError("deck_text must be a non-empty SPICE deck string.")
+    if not isinstance(deck_report, dict) or deck_report.get("schema") != (
+        "n2s.vendor-opamp-distributed-copper-tia/v1"
+    ):
+        raise ValueError("deck_report must describe a generated vendor distributed-copper TIA deck.")
+    shape = deck_report.get("matrix_shape")
+    if (
+        not isinstance(shape, (list, tuple)) or len(shape) != 2
+        or any(not isinstance(value, int) or value <= 0 for value in shape)
+    ):
+        raise ValueError("deck_report matrix_shape must contain two positive integers.")
+    rows, _columns = shape
+    pin_order = deck_report.get("instance_pin_order")
+    if not isinstance(pin_order, list) or len(pin_order) != 5 or set(pin_order) != {
+        "inp", "inn", "vplus", "vminus", "out"
+    }:
+        raise ValueError("deck_report has an invalid five-pin instance mapping.")
+    parameters = deck_report.get("parameters", {})
+    if not isinstance(parameters, dict):
+        raise ValueError("deck_report parameters must be a mapping.")
+    feedback_capacitance = parameters.get("feedback_capacitance_f")
+    if not isinstance(feedback_capacitance, (int, float)) or not math.isfinite(
+        float(feedback_capacitance)
+    ) or feedback_capacitance < 0:
+        raise ValueError("deck_report feedback capacitance must be finite and non-negative.")
+
+    devices: dict[str, list[str]] = {}
+    for raw_line in deck_text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("*") or line.startswith("+"):
+            continue
+        tokens = line.split()
+        if tokens:
+            devices[tokens[0].casefold()] = tokens
+
+    loops = []
+    for row in range(rows):
+        for polarity in ("P", "N"):
+            suffix = f"{polarity}_{row}"
+            instance_ref = f"XU_{suffix}".casefold()
+            resistor_ref = f"R_FB_{suffix}".casefold()
+            capacitor_ref = f"C_FB_{suffix}".casefold()
+            load_ref = f"R_LOAD_{suffix}".casefold()
+            instance = devices.get(instance_ref)
+            resistor = devices.get(resistor_ref)
+            load = devices.get(load_ref)
+            capacitor = devices.get(capacitor_ref)
+            if instance is None or resistor is None or load is None:
+                raise ValueError(f"Missing op-amp, feedback resistor or load for loop {suffix}.")
+            actual_nodes = {
+                "inp": "0",
+                "inn": f"SUM_{polarity}_{row}",
+                "vplus": "VCC",
+                "vminus": "VEE",
+                "out": f"OUT_{polarity}_{row}",
+            }
+            expected_instance_nodes = [actual_nodes[pin] for pin in pin_order]
+            if len(instance) < 7 or [node.casefold() for node in instance[1:-1]] != [
+                node.casefold() for node in expected_instance_nodes
+            ]:
+                raise ValueError(f"Op-amp pin mapping does not match loop {suffix} topology.")
+            output_node = actual_nodes["out"]
+            summing_node = actual_nodes["inn"]
+            expected_feedback_nodes = [output_node.casefold(), summing_node.casefold()]
+            if [node.casefold() for node in resistor[1:3]] != expected_feedback_nodes:
+                raise ValueError(f"Feedback resistor endpoints do not match loop {suffix}.")
+            if [node.casefold() for node in load[1:3]] != [output_node.casefold(), "0"]:
+                raise ValueError(f"Output load endpoints do not match loop {suffix}.")
+            if feedback_capacitance > 0:
+                if capacitor is None or [node.casefold() for node in capacitor[1:3]] != expected_feedback_nodes:
+                    raise ValueError(f"Feedback capacitor endpoints do not match loop {suffix}.")
+            elif capacitor is not None:
+                raise ValueError(f"Unexpected feedback capacitor found for loop {suffix}.")
+            loops.append({
+                "loop_id": suffix,
+                "opamp_instance": instance[0],
+                "opamp_output_node": output_node,
+                "summing_node": summing_node,
+                "feedback_resistor": resistor[0],
+                "feedback_capacitor": None if capacitor is None else capacitor[0],
+                "output_load": load[0],
+                "feedback_branch_is_parallel_rc": capacitor is not None,
+            })
+
+    driver_refs = [
+        tokens[0] for tokens in devices.values()
+        if tokens[0].upper().startswith("R_DRV_")
+    ]
+    bus_refs = [
+        tokens[0] for tokens in devices.values()
+        if tokens[0].upper().startswith("RBUS_")
+    ]
+    return {
+        "schema": "n2s.vendor-tia-feedback-topology-audit/v1",
+        "matrix_shape": [rows, _columns],
+        "loop_count": len(loops),
+        "loops": loops,
+        "coupling_context": {
+            "matrix_resistor_count": deck_report.get("matrix_resistor_count"),
+            "bus_trace_resistor_count": deck_report.get("bus_trace_resistor_count"),
+            "via_barrel_resistor_count": deck_report.get("via_barrel_resistor_count"),
+            "input_driver_resistor_count": deck_report.get("input_driver_resistor_count"),
+            "input_driver_elements_found": len(driver_refs),
+            "bus_resistor_elements_found": len(bus_refs),
+            "shared_input_bus_present": bool(bus_refs),
+            "interpretation": (
+                "The matrix and shared input bus connect TIA summing nodes through "
+                "finite impedances; scalar-loop independence must not be assumed."
+            ),
+        },
+        "loop_breakpoint_status": "not_instrumented",
+        "return_ratio_matrix_extracted": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "stability_conclusion": "not_provided",
+        "next_required_step": (
+            "Derive and validate a multiport injection/probe arrangement at the "
+            "feedback branches while preserving the DC operating point and all "
+            "non-injected loop terminations."
+        ),
+    }

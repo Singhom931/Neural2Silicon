@@ -898,3 +898,51 @@ def test_ngspice_coupled_two_loop_reference_recovers_full_complex_matrix(tmp_pat
     assert np.max(np.abs(measured[:, 0, 1])) > 0.1
     assert np.max(np.abs(measured[:, 1, 0])) > 0.05
     assert (tmp_path / "coupled_reference" / "coupled_two_loop_reference_report.json").is_file()
+
+
+def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "audit_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n"
+        "E1 out 0 inp inn 1e5\\n"
+        ".ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    assert audit["schema"] == "n2s.vendor-tia-feedback-topology-audit/v1"
+    assert audit["loop_count"] == 8
+    assert len(audit["loops"]) == 8
+    assert audit["loops"][0]["loop_id"] == "P_0"
+    assert audit["loops"][-1]["loop_id"] == "N_3"
+    assert all(item["feedback_branch_is_parallel_rc"] for item in audit["loops"])
+    assert audit["coupling_context"]["shared_input_bus_present"] is True
+    assert audit["loop_breakpoint_status"] == "not_instrumented"
+    assert audit["return_ratio_matrix_extracted"] is False
+    assert audit["all_loops_nulled_base_stability"] == "not_verified"
+
+
+def test_vendor_tia_feedback_topology_audit_rejects_mismatched_feedback_endpoint(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "audit_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    deck = deck.replace(
+        "R_FB_P_0 OUT_P_0 SUM_P_0 ",
+        "R_FB_P_0 OUT_P_0 SUM_P_1 ",
+        1,
+    )
+    with pytest.raises(ValueError, match="Feedback resistor endpoints"):
+        audit_vendor_tia_feedback_topology(deck, report)

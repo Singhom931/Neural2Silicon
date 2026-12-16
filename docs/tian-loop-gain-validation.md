@@ -211,3 +211,28 @@ op-amp model, does not prove an all-loops-nulled base stable, and does not
 perform a Nyquist stability conclusion. The TIA still needs a circuit-specific
 derivation of its loop breakpoints, source/probe orientations, sequential
 neutralization and base-network stability.
+
+## Actual vendor-TIA feedback topology inventory
+
+The new `audit_vendor_tia_feedback_topology()` helper audits the generated
+vendor-TIA SPICE netlist before attempting any loop-break modification. It
+checks the op-amp pin mapping, each output-to-summing-node feedback resistor,
+the parallel feedback capacitor when enabled, and the output load for every
+positive/negative channel. It reports the number of feedback branches and the
+shared matrix/input-bus coupling context.
+
+For the default 4 x 4 prototype this identifies eight local feedback branches
+(four positive and four negative). These are the candidate local feedback
+ports; they are **not** evidence that the eight loops are independent. The
+matrix resistors and shared finite-impedance input bus couple the summing-node
+network, so a multiport experiment must account for the full connected
+network.
+
+This helper is intentionally an audit, not an injection generator. Its report
+marks `loop_breakpoint_status = not_instrumented`,
+`return_ratio_matrix_extracted = false`, and
+`all_loops_nulled_base_stability = not_verified`. It rejects malformed
+feedback endpoints and pin maps rather than silently describing a different
+circuit. The next implementation must establish the multiport source/probe
+equations and validate them against coupled ngspice reference circuits before
+altering the integrated TIA deck.
