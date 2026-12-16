@@ -405,7 +405,7 @@ def test_count_nyquist_encirclements_reports_orientation_and_multiple_turns():
 @pytest.mark.parametrize(
     ("contour", "message"),
     [
-        ([1 + 0j, 1 + 1j, -1 + 1j], "explicitly closed"),
+        ([1 + 0j, 1 + 1j, -1 + 1j, -1 + 0j], "explicitly closed"),
         ([1 + 0j, 1 + 1j, 0 + 0j, 1 + 0j], "touches or approaches the origin"),
         ([1 + 0j, 1 + 1j, -1 - 1j, 1 + 0j], "segment touches or approaches the origin"),
         ([1 + 0j, complex(float("nan"), 0), 1 + 0j, 1 + 0j], "finite"),
