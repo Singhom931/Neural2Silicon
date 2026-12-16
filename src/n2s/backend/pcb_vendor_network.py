@@ -653,28 +653,27 @@ def audit_vendor_tia_feedback_topology(
                 raise ValueError(f"Missing op-amp, feedback resistor or load for loop {suffix}.")
             if len(instance) != 7 or instance[-1].casefold() != subcircuit_name.casefold():
                 raise ValueError(f"Op-amp instance model does not match loop {suffix}.")
-            # The summing-node SPICE identifier is generated from the routed
-            # bus-network node and is not necessarily the logical SUM_* label.
-            # Derive the two feedback endpoints first, then verify the op-amp's
-            # role-ordered instance pins against those electrical connections.
-            if len(resistor) != 4:
-                raise ValueError(f"Feedback resistor endpoints do not match loop {suffix}.")
-            output_node, summing_node = resistor[1:3]
-            if output_node.casefold() != f"out_{polarity}_{row}".casefold():
-                raise ValueError(f"Feedback resistor endpoints do not match loop {suffix}.")
-            actual_nodes = {
-                "inp": "0",
-                "inn": summing_node,
-                "vplus": "VCC",
-                "vminus": "VEE",
-                "out": output_node,
+            # Map the actual instance terminals back to semantic pin roles.
+            # The routed summing-node identifier is intentionally opaque; it
+            # must be compared electrically, not guessed from a SUM_* label.
+            instance_role_nodes = {
+                role: instance[1 + index]
+                for index, role in enumerate(pin_order)
             }
-            expected_instance_nodes = [actual_nodes[role] for role in pin_order]
-            if [node.casefold() for node in instance[1:6]] != [
-                node.casefold() for node in expected_instance_nodes
-            ]:
+            output_node = instance_role_nodes["out"]
+            summing_node = instance_role_nodes["inn"]
+            if (
+                instance_role_nodes["inp"].casefold() != "0"
+                or instance_role_nodes["vplus"].casefold() != "vcc"
+                or instance_role_nodes["vminus"].casefold() != "vee"
+                or output_node.casefold() != f"out_{polarity}_{row}".casefold()
+            ):
                 raise ValueError(f"Op-amp pin mapping does not match loop {suffix} topology.")
             expected_feedback_nodes = [output_node.casefold(), summing_node.casefold()]
+            if len(resistor) != 4 or [
+                node.casefold() for node in resistor[1:3]
+            ] != expected_feedback_nodes:
+                raise ValueError(f"Feedback resistor endpoints do not match loop {suffix}.")
             if len(load) != 4 or [node.casefold() for node in load[1:3]] != [
                 output_node.casefold(), "0"
             ]:
