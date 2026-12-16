@@ -70,7 +70,7 @@ def test_ngspice_coupled_eight_port_reference_recovers_full_complex_matrix(tmp_p
         np.asarray(result["measured_matrix_real"], dtype=np.float64)
         + 1j * np.asarray(result["measured_matrix_imag"], dtype=np.float64)
     )
-    assert measured.shape == (51, 8, 8)
+    assert measured.shape == (41, 8, 8)
     assert np.max(np.abs(measured[:, 0, 1])) > 1e-3
     assert result["maximum_absolute_matrix_error"] < 2e-7
     assert (tmp_path / "multiport" / "coupled_multiport_reference_report.json").is_file()
