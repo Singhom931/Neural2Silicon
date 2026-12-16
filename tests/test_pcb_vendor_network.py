@@ -280,9 +280,9 @@ def test_vendor_tia_corner_decks_execute_in_isolated_directories(tmp_path, proto
     design, routes, network = prototype
     model = tmp_path / "synthetic_opamp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n"
-        "E1 out 0 inp inn 1e5\\n"
-        ".ends TESTAMP\\n", encoding="utf-8",
+        ".subckt TESTAMP inp inn vplus vminus out\n"
+        "E1 out 0 inp inn 1e5\n"
+        ".ends TESTAMP\n", encoding="utf-8",
     )
     generated = generate_vendor_tia_corner_decks(
         design, network, routes, np.ones(4), str(model), "TESTAMP",
