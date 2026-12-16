@@ -950,7 +950,7 @@ def test_vendor_tia_feedback_topology_audit_rejects_mismatched_feedback_endpoint
     assert len(feedback_tokens) == 4
     feedback_tokens[2] = "BROKEN_SUM_NODE"
     lines[feedback_index] = " ".join(feedback_tokens)
-    deck = "\\n".join(lines) + "\\n"
+    deck = "\n".join(lines) + "\n"
     with pytest.raises(ValueError, match="Feedback resistor endpoints"):
         audit_vendor_tia_feedback_topology(deck, report)
 
