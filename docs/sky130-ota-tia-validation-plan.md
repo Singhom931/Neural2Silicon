@@ -23,6 +23,7 @@ This document is a validation plan and evidence contract. It does not claim that
    - Export complex response data, not magnitude-only values, so gain and phase can be reconstructed.
    - The OTA deck now uses equal and opposite 0.5 V AC input phasors (1 V differential) and exports real/imaginary output response; with that normalized stimulus the complex output is the open-loop voltage gain.
    - The TIA deck uses a 1 A AC current stimulus and exports real/imaginary output response; this yields complex transimpedance in ohms. These are measurement datasets, not yet interpreted qualification results.
+   - Both decks request a single shared frequency scale in the `wrdata` output so the exported files have an unambiguous frequency/real/imaginary column layout.
    - Report low-frequency gain, unity-gain crossing and phase at crossing only when those values are measurable within the simulation sweep.
    - For the TIA, report transimpedance magnitude and phase versus frequency. The ideal Rf-Cf corner is a component-network estimate, not a measured closed-loop bandwidth.
 
