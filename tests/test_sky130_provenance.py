@@ -50,6 +50,7 @@ def test_sky130_pdk_provenance_rejects_incomplete_tree(tmp_path):
 
 
 def test_cli_persists_pdk_provenance_manifest(tmp_path):
+    import hashlib
     import json
 
     from n2s.cli import _write_sky130_provenance
@@ -58,7 +59,10 @@ def test_cli_persists_pdk_provenance_manifest(tmp_path):
     output = tmp_path / "artifacts"
     output.mkdir()
     report = {}
-    _write_sky130_provenance(str(tmp_path), output, output / "test.cir", report)
+    deck_path = output / "test.cir"
+    deck_path.write_text("* test deck\\n", encoding="utf-8")
+    _write_sky130_provenance(str(tmp_path), output, deck_path, report)
+    assert report["deck_sha256"] == hashlib.sha256(deck_path.read_bytes()).hexdigest()
 
     manifest_path = output / "sky130_pdk_provenance.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
