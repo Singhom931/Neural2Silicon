@@ -512,3 +512,19 @@ def test_run_tian_dual_injection_analysis_rejects_mismatched_frequency_grids(tmp
             voltage_deck, current_deck, tmp_path / "analysis"
         )
 
+
+
+def test_run_tian_dual_injection_analysis_rejects_empty_vector_names(tmp_path):
+    from n2s.backend.pcb_frontend import run_tian_dual_injection_analysis
+
+    voltage_deck = tmp_path / "voltage.cir"
+    current_deck = tmp_path / "current.cir"
+    voltage_deck.write_text("* voltage\n", encoding="utf-8")
+    current_deck.write_text("* current\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="non-empty strings"):
+        run_tian_dual_injection_analysis(
+            voltage_deck,
+            current_deck,
+            tmp_path / "analysis",
+            voltage_vector_names=("", "v_x1"),
+        )
