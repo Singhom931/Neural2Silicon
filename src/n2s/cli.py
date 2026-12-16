@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -390,7 +391,7 @@ def _sky130_analog_spice(
 
 
 
-def _write_sky130_provenance(pdk_root: str, destination: Path, report: dict) -> None:
+def _write_sky130_provenance(pdk_root: str, destination: Path, deck_path: Path, report: dict) -> None:
     """Persist the exact device-model inputs used by a SKY130 analog run."""
     from n2s.backend.sky130_provenance import sky130_pdk_provenance
 
@@ -399,6 +400,7 @@ def _write_sky130_provenance(pdk_root: str, destination: Path, report: dict) -> 
     manifest_path.write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
     )
+    report["deck_sha256"] = hashlib.sha256(deck_path.read_bytes()).hexdigest()
     report["pdk_provenance"] = {
         "manifest": str(manifest_path.resolve()),
         "manifest_sha256": manifest["manifest_sha256"],
@@ -444,7 +446,7 @@ def _sky130_ota_spice(
     deck_path = destination / "sky130_ota.cir"
     deck_path.write_text(deck, encoding="utf-8")
     report["deck"] = str(deck_path.resolve())
-    _write_sky130_provenance(pdk_root, destination, report)
+    _write_sky130_provenance(pdk_root, destination, deck_path, report)
     report_path = destination / "sky130_ota_report.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
@@ -494,7 +496,7 @@ def _sky130_tia_spice(
     deck_path = destination / "sky130_tia.cir"
     deck_path.write_text(deck, encoding="utf-8")
     report["deck"] = str(deck_path.resolve())
-    _write_sky130_provenance(pdk_root, destination, report)
+    _write_sky130_provenance(pdk_root, destination, deck_path, report)
     report_path = destination / "sky130_tia_report.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
