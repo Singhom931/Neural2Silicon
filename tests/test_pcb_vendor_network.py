@@ -1152,3 +1152,57 @@ def test_vendor_tia_feedback_audit_builds_ordered_multiport_experiment_manifest(
     assert len(manifest["required_validation_gates"]) == 6
     assert audit["loop_breakpoint_status"] == "not_instrumented"
     assert audit["stability_conclusion"] == "not_provided"
+
+
+
+def test_vendor_tia_feedback_manifest_readiness_fails_closed(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        evaluate_vendor_tia_feedback_manifest_readiness,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "readiness_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    manifest = audit_vendor_tia_feedback_topology(deck, report)["multiport_experiment_manifest"]
+
+    incomplete = evaluate_vendor_tia_feedback_manifest_readiness(manifest, {})
+    assert incomplete["ready"] is False
+    assert incomplete["status"] == "planning_only"
+    assert incomplete["required_gate_count"] == 6
+    assert incomplete["satisfied_gate_count"] == 0
+    assert len(incomplete["missing_evidence"]) == 6
+
+    evidence = {gate: True for gate in manifest["required_validation_gates"]}
+    complete = evaluate_vendor_tia_feedback_manifest_readiness(manifest, evidence)
+    assert complete["ready"] is True
+    assert complete["status"] == "ready_for_independent_review"
+    assert complete["satisfied_gate_count"] == 6
+    assert complete["missing_evidence"] == []
+    assert complete["unsatisfied_gates"] == []
+
+    evidence[manifest["required_validation_gates"][2]] = 1
+    rejected = evaluate_vendor_tia_feedback_manifest_readiness(manifest, evidence)
+    assert rejected["ready"] is False
+    assert rejected["unsatisfied_gates"] == [manifest["required_validation_gates"][2]]
+
+
+def test_vendor_tia_feedback_manifest_readiness_rejects_malformed_contract():
+    from n2s.backend.pcb_vendor_network import evaluate_vendor_tia_feedback_manifest_readiness
+
+    with pytest.raises(TypeError, match="manifest"):
+        evaluate_vendor_tia_feedback_manifest_readiness(None, {})
+    with pytest.raises(ValueError, match="schema"):
+        evaluate_vendor_tia_feedback_manifest_readiness({"schema": "wrong"}, {})
+    manifest = {
+        "schema": "n2s.vendor-tia-feedback-experiment-manifest/v1",
+        "required_validation_gates": ["gate", "gate"],
+    }
+    with pytest.raises(ValueError, match="unique"):
+        evaluate_vendor_tia_feedback_manifest_readiness(manifest, {})
