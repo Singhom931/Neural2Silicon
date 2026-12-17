@@ -81,6 +81,7 @@ assert report["reciprocity"]["within_tolerance"], (
     "Passive PCB Y matrix failed reciprocity tolerance: "
     f"{report['reciprocity']['absolute_error_siemens']}"
 )
+assert report["passivity_structure"]["all_passed"], report["passivity_structure"]
 assert report["simulation_performed"] is True
 assert report["field_solver_correlation_performed"] is False
 assert report["feedback_return_ratio_extracted"] is False
