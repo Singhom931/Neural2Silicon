@@ -277,8 +277,14 @@ def test_compare_siwave_export_rejects_nonfinite_reference_resistance(tmp_path):
     data["elements"][0]["resistance_ohm"] = float("nan")
     topology_path.write_text(json.dumps(data))
     _refresh_siwave_reference_fingerprints(generated)
+    route = json.loads((generated / "resistor_routes.json").read_text())["routes"][0]
     csv_path = tmp_path / "measurements.csv"
-    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\nfixture,terminal-a,terminal-b,1.0\n")
+    with csv_path.open("w") as stream:
+        stream.write("path_id,terminal_a,terminal_b,resistance_ohm\n")
+        stream.write(",".join([
+            route["route_id"], route["terminals"][0]["pad_id"],
+            route["terminals"][1]["pad_id"], "1.0"
+        ]) + "\n")
     with pytest.raises(ValueError, match="finite and positive"):
         compare_siwave_resistance_export(generated, csv_path)
 
@@ -292,8 +298,14 @@ def test_compare_siwave_export_rejects_nonfinite_reference_temperature(tmp_path)
     data["stackup_assumption"]["temperature_c"] = float("nan")
     network_path.write_text(json.dumps(data))
     _refresh_siwave_reference_fingerprints(generated)
+    route = json.loads((generated / "resistor_routes.json").read_text())["routes"][0]
     csv_path = tmp_path / "measurements.csv"
-    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\nfixture,terminal-a,terminal-b,1.0\n")
+    with csv_path.open("w") as stream:
+        stream.write("path_id,terminal_a,terminal_b,resistance_ohm\n")
+        stream.write(",".join([
+            route["route_id"], route["terminals"][0]["pad_id"],
+            route["terminals"][1]["pad_id"], "1.0"
+        ]) + "\n")
     with pytest.raises(ValueError, match="Reference stackup temperature"):
         compare_siwave_resistance_export(generated, csv_path)
 
