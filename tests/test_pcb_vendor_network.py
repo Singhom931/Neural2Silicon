@@ -921,6 +921,16 @@ def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, 
     assert audit["loops"][0]["loop_id"] == "P_0"
     assert audit["loops"][-1]["loop_id"] == "N_3"
     assert all(item["feedback_branch_is_parallel_rc"] for item in audit["loops"])
+    for loop in audit["loops"]:
+        port = loop["candidate_break_port"]
+        assert port["port_id"] == f"FB_{loop['loop_id']}"
+        assert port["terminal_positive"] == loop["opamp_output_node"]
+        assert port["terminal_negative"] == loop["summing_node"]
+        assert [branch["kind"] for branch in port["branches"]] == ["resistor", "capacitor"]
+        assert port["branch_is_parallel"] is True
+        assert port["dc_restoration_required"] is True
+        assert port["injection_method"] == "not_selected"
+        assert port["return_ratio_measurement"] == "not_performed"
     assert all(item["opamp_model"] == "TESTAMP" for item in audit["loops"])
     assert audit["model"]["declared_pin_order"] == ["inp", "inn", "vplus", "vminus", "out"]
     assert audit["coupling_context"]["shared_input_bus_present"] is True
