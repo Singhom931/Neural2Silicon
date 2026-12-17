@@ -248,6 +248,7 @@ def test_compare_siwave_export_accepts_matching_dc_resistances(tmp_path):
         "schema": "n2s.siwave-resistance-export-provenance/v1",
         "reference_bundle_sha256": handoff.get("reference_bundle_sha256"),
         "solver": {"name": "Ansys SIwave", "version": "fixture-version"},
+        "measurement": {"group": "isolated_element_resistance", "boundary_conditions": "Each element measured between its named terminals with all other branches isolated."},
         "export_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
     }
     Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
@@ -426,6 +427,7 @@ def test_compare_siwave_export_requires_matching_provenance_in_strict_mode(tmp_p
         "schema": "n2s.siwave-resistance-export-provenance/v1",
         "reference_bundle_sha256": "b" * 64,
         "solver": {"name": "Ansys SIwave", "version": "fixture-version"},
+        "measurement": {"group": "isolated_element_resistance", "boundary_conditions": "Each element measured between its named terminals with all other branches isolated."},
         "export_sha256": __import__("hashlib").sha256(csv_path.read_bytes()).hexdigest(),
     }
     Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
@@ -451,6 +453,7 @@ def test_compare_siwave_export_rejects_tampered_csv_provenance(tmp_path):
         "schema": "n2s.siwave-resistance-export-provenance/v1",
         "reference_bundle_sha256": handoff["reference_bundle_sha256"],
         "solver": {"name": "Ansys SIwave", "version": "fixture-version"},
+        "measurement": {"group": "isolated_element_resistance", "boundary_conditions": "Each element measured between its named terminals with all other branches isolated."},
         "export_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
     }
     Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
@@ -477,6 +480,7 @@ def test_compare_siwave_export_rejects_incomplete_solver_provenance(tmp_path):
         "schema": "n2s.siwave-resistance-export-provenance/v1",
         "reference_bundle_sha256": handoff["reference_bundle_sha256"],
         "solver": {"name": "Ansys SIwave", "version": ""},
+        "measurement": {"group": "isolated_element_resistance", "boundary_conditions": "Each element measured between its named terminals with all other branches isolated."},
         "export_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
     }
     Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
@@ -501,6 +505,7 @@ def test_compare_siwave_export_rejects_changed_reference_file_after_handoff(tmp_
         "schema": "n2s.siwave-resistance-export-provenance/v1",
         "reference_bundle_sha256": handoff["reference_bundle_sha256"],
         "solver": {"name": "Ansys SIwave", "version": "fixture-version"},
+        "measurement": {"group": "isolated_element_resistance", "boundary_conditions": "Each element measured between its named terminals with all other branches isolated."},
         "export_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
     }
     Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
@@ -528,3 +533,42 @@ def test_compare_siwave_export_rejects_inconsistent_bundle_fingerprint(tmp_path)
     )
     with pytest.raises(ValueError, match="bundle fingerprint is inconsistent"):
         compare_siwave_resistance_export(generated, csv_path)
+
+
+@pytest.mark.parametrize(
+    ("measurement", "message"),
+    [
+        (None, "measurement group and boundary conditions"),
+        (
+            {"group": "assembled_network", "boundary_conditions": "All 12 nodes retained."},
+            "only isolated_element_resistance",
+        ),
+        (
+            {"group": "isolated_element_resistance", "boundary_conditions": ""},
+            "boundary conditions",
+        ),
+    ],
+)
+def test_compare_siwave_export_rejects_invalid_measurement_provenance(
+    tmp_path, measurement, message
+):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    handoff = json.loads(
+        (generated / "siwave_validation" / "siwave_handoff.json").read_text()
+    )
+    csv_path = tmp_path / "siwave.csv"
+    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\\n")
+    sidecar = {
+        "schema": "n2s.siwave-resistance-export-provenance/v1",
+        "reference_bundle_sha256": handoff["reference_bundle_sha256"],
+        "solver": {"name": "Ansys SIwave", "version": "fixture-version"},
+        "measurement": measurement,
+        "export_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+    }
+    Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
+    with pytest.raises(ValueError, match=message):
+        compare_siwave_resistance_export(
+            generated, csv_path, require_provenance=True
+        )

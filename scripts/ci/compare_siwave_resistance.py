@@ -88,6 +88,18 @@ def compare_siwave_resistance_export(
             raise ValueError("SIwave provenance must identify the solver name.")
         if not isinstance(solver_version, str) or not solver_version.strip():
             raise ValueError("SIwave provenance must identify the solver version.")
+        measurement = provenance.get("measurement")
+        if not isinstance(measurement, dict):
+            raise ValueError("SIwave provenance must identify the measurement group and boundary conditions.")
+        measurement_group = measurement.get("group")
+        if measurement_group != "isolated_element_resistance":
+            raise ValueError(
+                "Resistance comparator accepts only isolated_element_resistance exports; "
+                "assembled-network measurements require a separate reference matrix."
+            )
+        boundary_conditions = measurement.get("boundary_conditions")
+        if not isinstance(boundary_conditions, str) or not boundary_conditions.strip():
+            raise ValueError("SIwave provenance must describe the measurement boundary conditions.")
         export_sha256 = hashlib.sha256(Path(siwave_csv).read_bytes()).hexdigest()
         if provenance.get("export_sha256") != export_sha256:
             raise ValueError("SIwave export provenance CSV digest does not match the supplied file.")
@@ -213,6 +225,7 @@ def compare_siwave_resistance_export(
             "sidecar": str(provenance_path) if provenance is not None else None,
             "reference_bundle_sha256": provenance.get("reference_bundle_sha256") if provenance else None,
             "solver": provenance.get("solver") if provenance else None,
+            "measurement": provenance.get("measurement") if provenance else None,
             "export_sha256": provenance.get("export_sha256") if provenance else None,
         },
         "comparison_count": len(comparisons),

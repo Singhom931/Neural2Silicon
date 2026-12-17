@@ -298,6 +298,10 @@ For a solver-derived resistance CSV, create a sidecar next to the CSV named
     "name": "Ansys SIwave",
     "version": "<exact installed solver version>"
   },
+  "measurement": {
+    "group": "isolated_element_resistance",
+    "boundary_conditions": "Measure each named element between its exact endpoints with all other branches isolated."
+  },
   "export_sha256": "<SHA-256 of the exact CSV bytes>"
 }
 ```
@@ -319,8 +323,12 @@ python scripts/ci/compare_siwave_resistance.py \\
 ```
 
 Strict mode rejects a missing sidecar, a schema mismatch, a different
-reference-bundle fingerprint, an absent solver name/version, or a CSV digest
-mismatch. A successful comparison still means only that the supplied
+reference-bundle fingerprint, an absent solver name/version, missing
+measurement-group or boundary-condition metadata, any group other than
+`isolated_element_resistance`, or a CSV digest mismatch. The resistance
+comparator intentionally rejects `assembled_network`: those results require
+a separately generated 12-node reference matrix with matching excitations,
+source impedances and terminations. A successful comparison still means only that the supplied
 per-element/two-terminal DC resistances fall within the configured analytical
 tolerances; it does not prove mesh convergence, assembled-network equivalence,
 or physical board correlation.
