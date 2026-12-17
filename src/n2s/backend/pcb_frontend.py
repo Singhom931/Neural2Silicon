@@ -1107,26 +1107,28 @@ def run_sequential_multi_loop_tian_analysis(
 
 
 
-def decompose_two_loop_return_ratio_matrix(
+def decompose_multi_loop_return_ratio_matrix(
     frequency_hz: np.ndarray,
     return_ratio_matrix: np.ndarray,
     *,
-    loop_names: tuple[str, str] = ("loop_1", "loop_2"),
-    elimination_order: tuple[str, str] | None = None,
+    loop_names: tuple[str, ...] | None = None,
+    elimination_order: tuple[str, ...] | None = None,
+    pivot_tolerance: float = 32.0 * np.finfo(np.float64).eps,
 ) -> dict[str, Any]:
-    """Schur-decompose a coupled 2x2 return-ratio matrix into sequential loops.
+    """Schur-decompose an N×N return-ratio matrix into sequential loops.
 
-    The matrix convention is det(I + L(s)) for the closed-loop return
-    difference. For an order (i, j), the sequential factors are
-        RR_i = L_ii
-        RR_j = L_jj - L_ji * L_ij / (1 + L_ii)
-    so (1 + RR_i) * (1 + RR_j) = det(I + L).
+    For the convention that the closed-loop return difference is det(I + L),
+    eliminating loop i partitions the current matrix as
 
-    This is an analytical matrix decomposition, not a SPICE measurement.
-    It assumes the supplied matrix is the correctly derived return-ratio
-    matrix for the actual loop breakpoints. A singular first-loop pivot is
-    rejected; no circuit topology, stable-base condition or Nyquist contour
-    is inferred.
+        L = [[a, b], [c, D]]
+        RR_i = a
+        L_reduced = D - c b / (1 + a).
+
+    Repeating this operation in the declared loop order yields
+    product_i(1 + RR_i) == det(I + L). This is an analytical operation on a
+    caller-supplied return-ratio matrix. It does not extract L from SPICE,
+    validate physical loop breaks, or prove stability of an all-loops-nulled
+    base circuit.
     """
     frequency = np.asarray(frequency_hz, dtype=np.float64).reshape(-1)
     matrix = np.asarray(return_ratio_matrix, dtype=np.complex128)
@@ -1134,44 +1136,71 @@ def decompose_two_loop_return_ratio_matrix(
         raise ValueError("Coupled-loop analysis requires at least two finite frequency samples.")
     if np.any(frequency <= 0.0) or np.any(np.diff(frequency) <= 0.0):
         raise ValueError("Coupled-loop frequencies must be positive and strictly increasing.")
-    if matrix.shape != (frequency.size, 2, 2):
-        raise ValueError("return_ratio_matrix must have shape (frequency_samples, 2, 2).")
+    if (
+        matrix.ndim != 3
+        or matrix.shape[0] != frequency.size
+        or matrix.shape[1] != matrix.shape[2]
+        or matrix.shape[1] < 2
+    ):
+        raise ValueError(
+            "return_ratio_matrix must have shape (frequency_samples, loop_count, loop_count) "
+            "with loop_count at least two."
+        )
     if not np.all(np.isfinite(matrix.real)) or not np.all(np.isfinite(matrix.imag)):
         raise ValueError("Return-ratio matrix samples must be finite.")
+    loop_count = matrix.shape[1]
+    if loop_names is None:
+        names = tuple(f"loop_{index + 1}" for index in range(loop_count))
+    else:
+        names = loop_names
     if (
-        not isinstance(loop_names, tuple)
-        or len(loop_names) != 2
-        or any(not isinstance(name, str) or not name.strip() for name in loop_names)
-        or loop_names[0] == loop_names[1]
+        not isinstance(names, tuple)
+        or len(names) != loop_count
+        or any(not isinstance(name, str) or not name.strip() for name in names)
+        or len(set(names)) != len(names)
     ):
-        raise ValueError("loop_names must contain two distinct non-empty names.")
-    order = loop_names if elimination_order is None else elimination_order
+        raise ValueError("loop_names must contain one distinct non-empty name per matrix loop.")
+    order = names if elimination_order is None else elimination_order
     if (
         not isinstance(order, tuple)
-        or len(order) != 2
-        or set(order) != set(loop_names)
+        or len(order) != loop_count
+        or len(set(order)) != loop_count
+        or set(order) != set(names)
     ):
         raise ValueError("elimination_order must be a permutation of loop_names.")
+    tolerance = float(pivot_tolerance)
+    if not math.isfinite(tolerance) or tolerance <= 0.0:
+        raise ValueError("pivot_tolerance must be finite and positive.")
 
-    first = loop_names.index(order[0])
-    second = loop_names.index(order[1])
-    pivot = 1.0 + matrix[:, first, first]
-    scale = np.maximum(1.0, np.abs(matrix[:, first, first]))
-    singular = np.abs(pivot) <= 32.0 * np.finfo(np.float64).eps * scale
-    if np.any(singular):
-        raise ValueError("Sequential matrix decomposition has a singular first-loop pivot.")
-    first_ratio = matrix[:, first, first]
-    second_ratio = (
-        matrix[:, second, second]
-        - matrix[:, second, first] * matrix[:, first, second] / pivot
-    )
-    sequential = {
-        order[0]: first_ratio,
-        order[1]: second_ratio,
-    }
+    indices = [names.index(name) for name in order]
+    reduced = matrix[:, indices, :][:, :, indices].copy()
+    sequential: dict[str, np.ndarray] = {}
+    minimum_pivot_magnitude = math.inf
+    for index, name in enumerate(order):
+        pivot = 1.0 + reduced[:, 0, 0]
+        scale = np.maximum(1.0, np.abs(reduced[:, 0, 0]))
+        singular = np.abs(pivot) <= tolerance * scale
+        if np.any(singular):
+            bad_frequency = float(frequency[int(np.flatnonzero(singular)[0])])
+            raise ValueError(
+                f"Sequential matrix decomposition has a singular loop pivot for {name} "
+                f"at {bad_frequency:.12g} Hz."
+            )
+        minimum_pivot_magnitude = min(
+            minimum_pivot_magnitude, float(np.min(np.abs(pivot))
+        )
+        sequential[name] = reduced[:, 0, 0].copy()
+        if reduced.shape[1] > 1:
+            column = reduced[:, 1:, 0].copy()
+            row = reduced[:, 0, 1:].copy()
+            schur = reduced[:, 1:, 1:].copy()
+            reduced = schur - (
+                column[:, :, None] * row[:, None, :] / pivot[:, None, None]
+            )
+
     ndf = calculate_normalized_determinant_function(frequency, sequential)
     determinant = np.linalg.det(
-        np.eye(2, dtype=np.complex128)[None, :, :] + matrix
+        np.eye(loop_count, dtype=np.complex128)[None, :, :] + matrix
     )
     ndf_values = (
         np.asarray(ndf["normalized_determinant_real"], dtype=np.float64)
@@ -1181,8 +1210,8 @@ def decompose_two_loop_return_ratio_matrix(
     if not np.all(np.isfinite(determinant.real)) or not np.all(np.isfinite(determinant.imag)):
         raise ValueError("Coupled return-difference determinant produced non-finite values.")
     return {
-        "schema": "n2s.two-loop-return-ratio-matrix-decomposition/v1",
-        "loop_names": list(loop_names),
+        "schema": "n2s.multi-loop-return-ratio-matrix-decomposition/v1",
+        "loop_names": list(names),
         "loop_elimination_order": list(order),
         "sequential_return_ratios": ndf["sequential_return_ratios"],
         "normalized_determinant_real": ndf["normalized_determinant_real"],
@@ -1190,13 +1219,33 @@ def decompose_two_loop_return_ratio_matrix(
         "matrix_return_difference_determinant_real": determinant.real.tolist(),
         "matrix_return_difference_determinant_imag": determinant.imag.tolist(),
         "maximum_determinant_identity_error": float(np.max(np.abs(residual))),
+        "minimum_absolute_schur_pivot": minimum_pivot_magnitude,
         "determinant_identity": "product_i(1 + sequential_RR_i) == det(I + L)",
         "measurement_scope": (
-            "analytical Schur decomposition of a caller-supplied 2x2 return-ratio "
+            "analytical Schur decomposition of a caller-supplied N×N return-ratio "
             "matrix; not a circuit extraction, topology validation, stable-base "
             "proof, Nyquist analysis or hardware stability qualification"
         ),
+        "loop_gain_extracted": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "hardware_qualification": False,
     }
+
+
+def decompose_two_loop_return_ratio_matrix(
+    frequency_hz: np.ndarray,
+    return_ratio_matrix: np.ndarray,
+    *,
+    loop_names: tuple[str, str] = ("loop_1", "loop_2"),
+    elimination_order: tuple[str, str] | None = None,
+) -> dict[str, Any]:
+    """Backward-compatible two-loop wrapper around the N-loop Schur routine."""
+    return decompose_multi_loop_return_ratio_matrix(
+        frequency_hz,
+        return_ratio_matrix,
+        loop_names=loop_names,
+        elimination_order=elimination_order,
+    )
 
 
 def analyze_linear_base_poles(
