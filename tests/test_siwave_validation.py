@@ -164,8 +164,20 @@ def test_compare_siwave_export_accepts_matching_dc_resistances(tmp_path):
         writer.writeheader()
         writer.writerows(rows)
 
-    report = compare_siwave_resistance_export(generated, csv_path)
+    handoff = json.loads((handoff_dir / "siwave_handoff.json").read_text())
+    import hashlib
+    sidecar = {
+        "schema": "n2s.siwave-resistance-export-provenance/v1",
+        "reference_bundle_sha256": handoff.get("reference_bundle_sha256"),
+        "solver": {"name": "Ansys SIwave", "version": "fixture-version"},
+        "export_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+    }
+    Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
+    report = compare_siwave_resistance_export(
+        generated, csv_path, require_provenance=True
+    )
     assert report["status"] == "passed"
+    assert report["provenance"]["status"] == "verified"
     assert report["comparison_count"] == 209
     assert report["weight_trace_count"] == 32
     assert report["bus_and_via_count"] == 177
@@ -239,3 +251,32 @@ def test_compare_siwave_export_rejects_missing_and_duplicate_rows(tmp_path):
     duplicate.write_text("path_id,terminal_a,terminal_b,resistance_ohm\n" + row + row)
     with pytest.raises(ValueError, match="duplicate"):
         compare_siwave_resistance_export(generated, duplicate)
+
+
+def test_compare_siwave_export_requires_matching_provenance_in_strict_mode(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    handoff_dir = generated / "siwave_validation"
+    handoff_dir.mkdir()
+    (handoff_dir / "siwave_handoff.json").write_text(json.dumps({
+        "schema": "n2s.siwave-validation-handoff/v1",
+        "reference_bundle_sha256": "a" * 64,
+    }))
+    csv_path = tmp_path / "empty.csv"
+    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\n")
+    with pytest.raises(ValueError, match="sidecar is required"):
+        compare_siwave_resistance_export(
+            generated, csv_path, require_provenance=True
+        )
+
+    sidecar = {
+        "schema": "n2s.siwave-resistance-export-provenance/v1",
+        "reference_bundle_sha256": "b" * 64,
+        "solver": {"name": "Ansys SIwave", "version": "fixture-version"},
+        "export_sha256": __import__("hashlib").sha256(csv_path.read_bytes()).hexdigest(),
+    }
+    Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
+    with pytest.raises(ValueError, match="current reference bundle"):
+        compare_siwave_resistance_export(
+            generated, csv_path, require_provenance=True
+        )
