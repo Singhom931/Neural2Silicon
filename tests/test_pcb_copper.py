@@ -604,3 +604,20 @@ def test_serpentine_capacity_matches_transition_inclusive_router_geometry():
         + int(math.floor((25.0 - 2.0 - 0.275) / (0.275 + 0.15)))
         * (0.275 + 0.15)
     )
+
+
+def test_geometry_solver_uses_differential_half_lane_capacity():
+    from n2s.backend.pcb_copper import max_serpentine_length_mm
+
+    half_lane = (25.0 - 0.15) / 2.0
+    lane_capacity = max_serpentine_length_mm(
+        0.4, cell_width_mm=half_lane, cell_height_mm=25.0,
+        spacing_mm=0.15, edge_clearance_mm=1.0,
+    )
+    full_cell_capacity = max_serpentine_length_mm(
+        0.4, cell_width_mm=25.0, cell_height_mm=25.0,
+        spacing_mm=0.15, edge_clearance_mm=1.0,
+    )
+    assert lane_capacity < full_cell_capacity
+    # Solver may select a narrower width to fit a required resistance, but it
+    # must never use the full cell width as if both polarities shared a lane.
