@@ -126,9 +126,12 @@ def main() -> int:
         dtype=np.float64,
     )
     quantized_python_output = quantized_weights @ inputs
+    # These are the same explicit defaults used by the generated PCB demo decks.
+    input_voltage_scale_v = 1e-3
+    transimpedance_ohm = 10.0
     volts_per_unit = (
-        float(ideal["input_voltage_scale_v"])
-        * float(ideal["transimpedance_ohm"])
+        input_voltage_scale_v
+        * transimpedance_ohm
         * float(geometry["conductance_scale_siemens_per_weight"])
     )
     if not math.isfinite(volts_per_unit) or volts_per_unit <= 0:
