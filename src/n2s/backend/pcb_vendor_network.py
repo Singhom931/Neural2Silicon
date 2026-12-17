@@ -902,9 +902,67 @@ def audit_vendor_tia_feedback_topology(
         "return_ratio_matrix_extracted": False,
         "all_loops_nulled_base_stability": "not_verified",
         "stability_conclusion": "not_provided",
+        "multiport_experiment_manifest": {
+            "schema": "n2s.vendor-tia-feedback-experiment-manifest/v1",
+            "dimension": len(loops),
+            "loop_order": [item["loop_id"] for item in loops],
+            "ports": [
+                {
+                    "port_index": index,
+                    "loop_id": item["loop_id"],
+                    "positive_terminal": item["candidate_break_port"]["terminal_positive"],
+                    "negative_terminal": item["candidate_break_port"]["terminal_negative"],
+                    "physical_branch_elements": [
+                        {
+                            "reference": branch["reference"],
+                            "kind": branch["kind"],
+                            "node_a": branch["node_a"],
+                            "node_b": branch["node_b"],
+                        }
+                        for branch in item["candidate_break_port"]["branches"]
+                    ],
+                    "dc_restoration_required": True,
+                    "non_injected_loops_must_remain_terminated": True,
+                    "injection_source_pair": "not_designed",
+                    "source_polarity": "not_validated",
+                    "probe_mapping": "not_validated",
+                    "return_ratio_column": "not_extracted",
+                }
+                for index, item in enumerate(loops)
+            ],
+            "sequential_neutralization_order": [
+                {
+                    "step": index,
+                    "measured_loop": item["loop_id"],
+                    "previously_neutralized_loops": [
+                        prior["loop_id"] for prior in loops[:index]
+                    ],
+                    "remaining_loops_terminated": [
+                        later["loop_id"] for later in loops[index + 1:]
+                    ],
+                    "deck_topology_verified": False,
+                }
+                for index, item in enumerate(loops)
+            ],
+            "required_validation_gates": [
+                "matched_dc_operating_point_for_every_excitation",
+                "verified_source_current_sign_and_probe_orientation",
+                "all_non_injected_feedback_ports_properly_terminated",
+                "sequential_neutralization_topology_verified",
+                "all_loops_nulled_base_stability_verified",
+                "coupled_stable_and_unstable_reference_matrix_recovered",
+            ],
+            "status": "planning_only",
+            "return_ratio_matrix_extracted": False,
+            "interpretation": (
+                "Ordered topology manifest only. It does not modify the SPICE deck, "
+                "select injection values, prove neutralization, or provide loop "
+                "return ratios or a stability conclusion."
+            ),
+        },
         "next_required_step": (
-            "Derive and validate a multiport injection/probe arrangement at the "
-            "feedback branches while preserving the DC operating point and all "
-            "non-injected loop terminations."
+            "Design and validate per-port paired voltage/current injection and "
+            "probe equations against coupled stable and unstable circuits before "
+            "instrumenting the vendor TIA deck."
         ),
     }
