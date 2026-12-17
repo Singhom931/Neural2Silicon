@@ -126,6 +126,38 @@ def test_dc_restored_feedback_reference_reports_zero_injection_and_restoration_c
     )
 
     reference = generate_dc_restored_coupled_feedback_port_reference_decks()
+    # The runner must validate the actual source pair and DC restoration topology,
+    # not only count device-name prefixes.
+    wrong_source = dict(reference)
+    wrong_source["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
+    wrong_source["voltage_injection_decks"][0] = wrong_source["voltage_injection_decks"][0].replace(
+        "V_INJ_1 port_src_1 port_ret_1 DC 0 AC 1",
+        "V_INJ_1 port_src_1 0 DC 0 AC 1",
+    )
+    with pytest.raises(ValueError, match="invalid V_INJ_1 source topology"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            wrong_source, tmp_path / "bad-source-topology"
+        )
+    wrong_restore = dict(reference)
+    wrong_restore["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
+    wrong_restore["voltage_injection_decks"][0] = wrong_restore["voltage_injection_decks"][0].replace(
+        "R_RESTORE_1 port_ret_1 REF 1000",
+        "R_RESTORE_1 port_ret_1 0 1000",
+    )
+    with pytest.raises(ValueError, match="must connect port_ret_1 to REF"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            wrong_restore, tmp_path / "bad-restoration-topology"
+        )
+    wrong_pattern = dict(reference)
+    wrong_pattern["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
+    wrong_pattern["voltage_injection_decks"][0] = wrong_pattern["voltage_injection_decks"][0].replace(
+        "V_INJ_1 port_src_1 port_ret_1 DC 0 AC 1",
+        "V_INJ_1 port_src_1 port_ret_1 DC 0 AC 0",
+    )
+    with pytest.raises(ValueError, match="unit-basis AC source pattern"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            wrong_pattern, tmp_path / "bad-excitation-pattern"
+        )
     result = run_dc_restored_coupled_feedback_port_reference_analysis(
         reference, tmp_path / "dc-restored-contract"
     )
