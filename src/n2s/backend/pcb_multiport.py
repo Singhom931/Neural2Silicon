@@ -1,7 +1,8 @@
-"""Scalable ngspice basis-excitation reference for coupled multiport loop maps.
+"""Scalable ngspice basis-excitation reference for coupled multiport transfer maps.
 
-This validates matrix acquisition and phasor assembly for a controlled linear
-reference. It does not define physical loop breaks or qualify a real TIA.
+This validates transfer-matrix acquisition and phasor assembly for a controlled
+linear reference. It does not measure feedback return ratios, define physical loop
+breaks, or qualify a real TIA.
 """
 from __future__ import annotations
 
@@ -25,10 +26,11 @@ def generate_coupled_multiport_reference_decks(
     points_per_decade: int = 30,
     branch_resistance_ohm: float = 1e3,
 ) -> dict[str, Any]:
-    """Generate N basis-excitation decks for an N×N stable first-order map.
+    """Generate N basis-excitation decks for an N×N stable first-order transfer map.
 
     Each run excites one input port and grounds the AC excitation of all
     others. The returned port voltages are the columns of the transfer matrix.
+    These are not feedback-loop breakpoints or Tian return-ratio measurements.
     N is limited to 2..8 to cover the prototype's eight TIA feedback channels
     without permitting accidental unbounded deck generation.
     """
@@ -94,7 +96,12 @@ def generate_coupled_multiport_reference_decks(
         "points_per_decade": points_per_decade,
         "decks": decks,
         "simulation_performed": False,
-        "measurement_scope": "controlled linear multiport reference only; no physical loop-break or TIA stability claim",
+        "measurement_kind": "controlled_transfer_matrix",
+        "measurement_scope": "controlled linear multiport transfer matrix only; no feedback return ratio, physical loop-break, NDF, Nyquist, phase-margin or TIA stability claim",
+        "loop_gain_extracted": False,
+        "return_ratio_matrix_extracted": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "hardware_qualification": False,
     }
 
 
@@ -167,7 +174,12 @@ def run_coupled_multiport_reference_analysis(
         "excitation_runs": runs,
         "reference_match": matched,
         "simulation_performed": True,
-        "measurement_scope": "ngspice-extracted matrix for a controlled linear reference; not physical loop-break validation, stable-base proof, Nyquist analysis or hardware qualification",
+        "measurement_kind": "controlled_transfer_matrix",
+        "measurement_scope": "ngspice-extracted controlled transfer matrix only; not feedback return ratios, physical loop-break validation, NDF, Nyquist analysis, phase margin, stable-base proof or hardware qualification",
+        "loop_gain_extracted": False,
+        "return_ratio_matrix_extracted": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "hardware_qualification": False,
     }
     (destination / "coupled_multiport_reference_report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
