@@ -324,7 +324,7 @@ Export a JSON file with this schema:
 ```json
 {
   "schema": "n2s.siwave-admittance-export/v1",
-  " "reference_bundle_sha256": "<copy from siwave_handoff.json>",
+  "reference_bundle_sha256": "<copy from siwave_handoff.json>",
   "ports": ["VIN_0", "VIN_1", "VIN_2", "VIN_3",
             "SUM_P_0", "SUM_N_0", "SUM_P_1", "SUM_N_1",
             "SUM_P_2", "SUM_N_2", "SUM_P_3", "SUM_N_3"],
