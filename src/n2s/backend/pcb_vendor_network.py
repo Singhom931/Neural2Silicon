@@ -11,6 +11,8 @@ def validate_vendor_tia_feedback_cut_plan(
     candidate_break_port: dict[str, Any],
     interrupted_element_references: list[str],
     dc_restoration: dict[str, Any],
+    *,
+    deck_text: str | None = None,
 ) -> dict[str, Any]:
     """Validate a proposed feedback cut against an audited physical branch.
 
@@ -19,9 +21,11 @@ def validate_vendor_tia_feedback_cut_plan(
     port terminal to the negative terminal, preserving the DC connection
     without silently bypassing the proposed AC injection port.
 
-    This is a topology-contract check only: it does not generate a SPICE deck,
-    select injection impedances, prove operating-point equality, or establish
-    loop-gain/stability validity.
+    When deck_text is supplied, the interrupted references must be absent and
+    the restoration resistor must exist in that SPICE deck with the declared
+    endpoints and resistance. Without deck_text this remains a contract check.
+    Neither mode generates injection sources, proves operating-point equality,
+    or establishes loop-gain/stability validity.
     """
     if not isinstance(candidate_break_port, dict):
         raise TypeError("candidate_break_port must be a mapping.")
@@ -129,6 +133,71 @@ def validate_vendor_tia_feedback_cut_plan(
             "positive terminal to the negative terminal."
         )
 
+    deck_evidence: dict[str, Any] | None = None
+    if deck_text is not None:
+        if not isinstance(deck_text, str) or not deck_text.strip():
+            raise ValueError("deck_text must be a non-empty SPICE deck string.")
+        deck_devices: dict[str, list[str]] = {}
+        in_control = False
+        for line_number, raw_line in enumerate(deck_text.splitlines(), start=1):
+            line = raw_line.strip()
+            if not line or line.startswith("*"):
+                continue
+            directive = line.casefold()
+            if directive == ".control":
+                if in_control:
+                    raise ValueError(f"Nested SPICE .control block at line {line_number}.")
+                in_control = True
+                continue
+            if directive == ".endc":
+                if not in_control:
+                    raise ValueError(f"SPICE .endc without .control at line {line_number}.")
+                in_control = False
+                continue
+            if in_control:
+                continue
+            if line.startswith("+"):
+                raise ValueError("SPICE continuation syntax is unsupported for cut-plan deck validation.")
+            tokens = line.split()
+            reference = tokens[0].casefold()
+            if reference in deck_devices:
+                raise ValueError(f"Duplicate SPICE device reference {tokens[0]!r} in cut-plan deck.")
+            deck_devices[reference] = tokens
+        if in_control:
+            raise ValueError("Unterminated SPICE .control block in cut-plan deck.")
+        still_present = [reference for reference in interrupted_element_references
+                         if reference.casefold() in deck_devices]
+        if still_present:
+            raise ValueError(
+                "Interrupted feedback elements are still present in cut-plan deck "
+                f"(references={still_present})."
+            )
+        restoration_tokens = deck_devices.get(restoration_reference.casefold())
+        if (
+            restoration_tokens is None
+            or len(restoration_tokens) != 4
+            or restoration_tokens[0][0:1].casefold() != "r"
+            or restoration_tokens[1].casefold() != restoration_positive.casefold()
+            or restoration_tokens[2].casefold() != restoration_negative.casefold()
+        ):
+            raise ValueError(
+                "DC restoration resistor is missing or its deck endpoints do not match the plan."
+            )
+        try:
+            deck_resistance = float(restoration_tokens[3])
+        except ValueError:
+            raise ValueError("DC restoration deck resistance must be a numeric literal.") from None
+        if not math.isfinite(deck_resistance) or not math.isclose(
+            deck_resistance, float(restoration_resistance), rel_tol=1e-12, abs_tol=0.0
+        ):
+            raise ValueError("DC restoration deck resistance differs from the declared plan.")
+        deck_evidence = {
+            "validated": True,
+            "interrupted_elements_absent": True,
+            "restoration_element_present": True,
+            "restoration_resistance_ohm": deck_resistance,
+        }
+
     return {
         "schema": "n2s.vendor-tia-feedback-cut-plan-validation/v1",
         "valid": True,
@@ -145,6 +214,8 @@ def validate_vendor_tia_feedback_cut_plan(
             "node_b": restoration_negative,
             "resistance_ohm": float(restoration_resistance),
         },
+        "deck_topology_checked": deck_evidence is not None,
+        "deck_topology_evidence": deck_evidence,
         "dc_operating_point_verified": False,
         "injection_topology_generated": False,
         "return_ratio_measured": False,
