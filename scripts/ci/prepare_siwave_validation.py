@@ -137,8 +137,21 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
             "resistance_ohm": element["resistance_ohm"],
             "kind": element["kind"],
         })
-    if len(expected_resistance_rows) != len(topology.get("elements", [])) + len(bus_network.get("elements", [])):
-        raise ValueError("Expected-resistance export contains duplicate or missing copper elements.")
+    topology_route_ids = [element["route_id"] for element in topology.get("elements", [])]
+    bus_element_ids = [element["reference"] for element in bus_network.get("elements", [])]
+    if len(topology_route_ids) != len(set(topology_route_ids)):
+        raise ValueError("Electrical topology contains duplicate weight-trace elements.")
+    if set(topology_route_ids) != route_ids:
+        raise ValueError("Electrical topology does not cover every physical resistor route exactly once.")
+    if len(bus_element_ids) != len(set(bus_element_ids)):
+        raise ValueError("Distributed bus network contains duplicate element references.")
+    if set(bus_element_ids) & route_ids:
+        raise ValueError("Weight-trace and bus/via element identifiers collide.")
+    expected_path_ids = [row["path_id"] for row in expected_resistance_rows]
+    if len(expected_path_ids) != len(set(expected_path_ids)):
+        raise ValueError("Expected-resistance export contains duplicate copper element IDs.")
+    if set(expected_path_ids) != route_ids | set(bus_element_ids):
+        raise ValueError("Expected-resistance export does not cover the complete copper network.")
     write_csv("expected_resistances.csv", expected_resistance_rows)
 
     # Content-address the generated files so external solver results can

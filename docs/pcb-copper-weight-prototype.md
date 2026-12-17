@@ -201,6 +201,9 @@ generating the reference PCB. It writes
   polarity and endpoint identifiers.
 - `terminal_coordinates.csv`: coordinates and logical labels for all 64
   plated-through-hole endpoints, including the target bus layer.
+- `expected_resistances.csv`: 209 analytical two-terminal reference rows
+  (32 weight traces plus 177 bus/via elements). This is a model-derived
+  comparison target, not an SIwave result.
 - `siwave_handoff.json`: board dimensions, provisional stackup, terminal
   labels, reference-model paths and mandatory import checks.
 - `README.md`: import and comparison procedure.

@@ -122,6 +122,28 @@ def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
     assert manifest["reference_bundle_sha256"] == expected_bundle_digest
 
 
+def test_prepare_siwave_rejects_duplicate_bus_element_ids(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    network_path = generated / "bus_resistance_network.json"
+    network = json.loads(network_path.read_text())
+    network["elements"].append(dict(network["elements"][0]))
+    network_path.write_text(json.dumps(network))
+    with pytest.raises(ValueError, match="duplicate element references"):
+        prepare_siwave_validation_package(generated)
+
+
+def test_prepare_siwave_rejects_missing_topology_weight_element(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    topology_path = generated / "electrical_topology.json"
+    topology = json.loads(topology_path.read_text())
+    topology["elements"].pop()
+    topology_path.write_text(json.dumps(topology))
+    with pytest.raises(ValueError, match="does not cover every physical resistor route"):
+        prepare_siwave_validation_package(generated)
+
+
 def test_prepare_siwave_rejects_net_tie_board_as_primary_import(tmp_path):
     generated = tmp_path / "generated"
     _write_fixture(generated)
