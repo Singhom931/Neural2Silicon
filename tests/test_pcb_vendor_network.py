@@ -942,6 +942,29 @@ def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, 
 
 
 
+def test_vendor_tia_feedback_topology_audit_tracks_zero_ohm_input_links(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "zero_driver_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP",
+        input_driver_resistance_ohm=0.0,
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    graph = audit["passive_coupling_graph"]
+    assert len(graph["ideal_input_voltage_links"]) == 4
+    assert graph["nulled_input_voltage_sources"] == [
+        "V_IN_0", "V_IN_1", "V_IN_2", "V_IN_3"
+    ]
+    assert graph["all_feedback_summing_nodes_passively_coupled"] is True
+    assert graph["unreachable_feedback_loop_pairs"] == []
+
+
 def test_vendor_tia_feedback_topology_audit_rejects_mismatched_feedback_endpoint(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
 
