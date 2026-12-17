@@ -43,12 +43,16 @@ def validate_vendor_tia_feedback_cut_plan(
 
     positive = candidate_break_port.get("terminal_positive")
     negative = candidate_break_port.get("terminal_negative")
+    contract_positive = contract.get("positive_terminal")
+    contract_negative = contract.get("negative_terminal")
     if (
         not isinstance(positive, str) or not positive
         or not isinstance(negative, str) or not negative
         or positive.casefold() == negative.casefold()
-        or contract.get("positive_terminal", "").casefold() != positive.casefold()
-        or contract.get("negative_terminal", "").casefold() != negative.casefold()
+        or not isinstance(contract_positive, str)
+        or not isinstance(contract_negative, str)
+        or contract_positive.casefold() != positive.casefold()
+        or contract_negative.casefold() != negative.casefold()
     ):
         raise ValueError("Cut contract terminals do not match the audited feedback port.")
 
@@ -109,7 +113,7 @@ def validate_vendor_tia_feedback_cut_plan(
     if (
         not isinstance(restoration_reference, str)
         or not re.fullmatch(r"R[A-Za-z0-9_]*", restoration_reference, re.IGNORECASE)
-        or restoration_reference.casefold() in expected
+        or restoration_reference.casefold() in set(expected) | set(actual)
         or restoration_kind != "resistor"
         or not isinstance(restoration_positive, str)
         or not isinstance(restoration_negative, str)
