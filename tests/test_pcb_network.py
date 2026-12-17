@@ -264,3 +264,49 @@ def test_bus_network_partial_via_length_tracks_board_thickness(bus_report):
     thin_length = sum(e["barrel_length_mm"] for e in thin["elements"] if e["kind"] == "via_barrel_segment")
     thick_length = sum(e["barrel_length_mm"] for e in thick["elements"] if e["kind"] == "via_barrel_segment")
     assert thick_length > thin_length
+
+
+def test_sixteen_by_sixteen_distributed_bus_deck_scales_without_board_export():
+    """Generate the 16x16 bus network and SPICE deck without expensive KiCad export."""
+    import numpy as np
+    from n2s.backend.pcb_copper import encode_fixed_weight_matrix
+    from n2s.backend.pcb_route import build_resistor_routes
+    from n2s.backend.pcb_bus import build_bus_routes
+    from n2s.backend.pcb_network import (
+        build_bus_resistance_network,
+        generate_bus_aware_spice_deck,
+    )
+
+    seed = np.asarray([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64)
+    weights = np.resize(seed, (16, 16))
+    vector = np.resize(np.asarray([1.0, -0.5, 0.25, 0.0]), 16)
+
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    buses = build_bus_routes(routes)
+    network = build_bus_resistance_network(buses)
+    deck, report = generate_bus_aware_spice_deck(
+        design, network, routes, vector.tolist()
+    )
+
+    assert report["schema"] == "n2s.pcb-bus-aware-spice/v1"
+    assert report["matrix_resistor_count"] == 512
+    assert report["bus_trace_resistor_count"] == network["bus_trace_element_count"]
+    assert report["via_barrel_resistor_count"] == 1024
+    assert report["total_resistor_count"] == 512 + network["element_count"]
+    assert report["input_source_count"] == 16
+    assert report["output_virtual_ground_clamp_count"] == 32
+    assert report["input_and_output_sources_connected_at_bus_trunks"]
+    assert report["all_matrix_endpoint_pads_connected_through_vias"]
+    assert len(report["output_nodes"]) if "output_nodes" in report else sum(
+        line.startswith("B_OUT_") for line in deck.splitlines()
+    ) == 16
+    assert sum(line.startswith("B_OUT_") for line in deck.splitlines()) == 16
+    assert sum(line.startswith("R_P_") for line in deck.splitlines()) == 256
+    assert sum(line.startswith("R_N_") for line in deck.splitlines()) == 256
+    assert len(deck) > 100_000
