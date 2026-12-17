@@ -288,89 +288,102 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
     (output / "siwave_handoff.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     readme = """# SIwave validation handoff
 
-This package prepares import geometry and terminal assignments. It is not an
-Ansys SIwave simulation result.
+This package prepares a reproducible PCB geometry handoff and an AC
+multiport comparison contract. It is not an Ansys SIwave simulation result.
 
 1. Import ../crossbar.kicad_pcb if supported by the installed SIwave version.
    Otherwise import the Gerber and Excellon files from the sibling folders.
 2. Confirm the four-layer stackup against the actual fabricator construction.
    The 35 um copper and generic FR-4 dielectric construction are provisional.
 3. Assign the 64 endpoint pads using terminal_coordinates.csv.
-4. Confirm all 32 copper weight paths, bus segments and plated barrels are
-   continuous physical conductors with finite resistance. The geometry-only
-   KiCad board uses one logical net code; stop if the importer interprets it
-   as an ideal zero-ohm short.
-5. Run DC IR with mesh refinement. Record solver version, material temperature,
-   terminal definitions, mesh settings and resistance convergence.
-6. Compare isolated path-resistance data against expected_resistances.csv.
-   The assembled-network voltage/current comparison is a separate planned
-   measurement: this handoff does not yet generate its 12-node excitation
-   matrix or corresponding reference vectors. Do not treat the ordinary
-   bus-aware operating-point output as that matrix.
+4. Confirm all copper paths, buses and plated barrels are continuous physical
+   conductors with finite resistance. Stop if the importer interprets the
+   geometry-only board's one logical net as an ideal zero-ohm short.
+5. Run DC IR with mesh refinement, and record exact isolated-element terminal
+   definitions and the solver's mesh-convergence evidence.
+6. For AC multiport extraction, use the exact port ordering and basis
+   excitation defined in siwave_handoff.json. Compare only against the
+   matching generated CI reference report.
 
-Reference bundle SHA-256: <manifest reference_bundle_sha256>
+The manifest fingerprints the exact geometry/model reference bundle. Preserve
+that file, the SIwave project, extraction setup and solver exports together.
 
-The manifest also records per-file SHA-256 digests for the exact board,
-geometry, electrical models and terminal CSV inputs. Keep the manifest with
-solver exports so later comparisons can identify the exact reference bundle.
+## Isolated resistance export
 
-## Resistance export provenance
+The existing compare_siwave_resistance.py accepts isolated two-terminal
+resistance values only. Its sidecar format is documented in this file. It
+intentionally rejects assembled-network measurements.
 
-For a solver-derived resistance CSV, create a sidecar next to the CSV named
-`<export.csv>.provenance.json`. Its JSON contract is:
+## Passive AC admittance export
+
+The CI reference is:
+`../boundary_admittance/pcb_boundary_admittance_report.json`.
+
+Export a JSON file with this schema:
 
 ```json
 {
-  "schema": "n2s.siwave-resistance-export-provenance/v1",
-  "reference_bundle_sha256": "<copy reference_bundle_sha256 from siwave_handoff.json>",
-  "solver": {
-    "name": "Ansys SIwave",
-    "version": "<exact installed solver version>"
-  },
-  "measurement": {
-    "group": "isolated_element_resistance",
-    "boundary_conditions": "Measure each named element between its exact endpoints with all other branches isolated."
-  },
-  "export_sha256": "<SHA-256 of the exact CSV bytes>"
+  "schema": "n2s.siwave-admittance-export/v1",
+  " "reference_bundle_sha256": "<copy from siwave_handoff.json>",
+  "ports": ["VIN_0", "VIN_1", "VIN_2", "VIN_3",
+            "SUM_P_0", "SUM_N_0", "SUM_P_1", "SUM_N_1",
+            "SUM_P_2", "SUM_N_2", "SUM_P_3", "SUM_N_3"],
+  "frequency_hz": [10.0, "... exact CI frequency grid ..."],
+  "admittance_siemens": [
+    [[{"real": 0.0, "imag": 0.0}, "... 12 by 12 complex matrix ..."]]
+  ],
+  "solver": {"name": "Ansys SIwave", "version": "<exact version>"},
+  "extraction": {
+    "reference_ground": "common_node_0",
+    "excitation": "one_hot_1v_ac",
+    "termination": "all_other_ports_held_at_0v_ac",
+    "stackup_confirmed": true,
+    "mesh_converged": true
+  }
 }
 ```
 
-Compute the digest after the CSV export is finalized (for example,
-`sha256sum export.csv` on Linux or
-`Get-FileHash export.csv -Algorithm SHA256` in PowerShell). Do not edit or
-re-save the CSV after creating the sidecar; any byte change invalidates the
-digest. Keep the handoff manifest, original solver project, solver setup and
-the exact exported CSV together as the measurement record.
+The `admittance_siemens` array must have shape [frequency, port, port].
+Every matrix entry is represented by real and imaginary Siemens values.
+The 12 ports must be ordered exactly as listed in the manifest; each frequency
+must exactly match the CI report. The excitation convention is one 1 V AC port
+per basis solve, with all other ports held at 0 V AC, and a common node-0
+reference. These conditions must be configured equivalently in SIwave.
 
-Run the comparison in strict mode:
+Create the adjacent `<export.json>.provenance.json` sidecar:
 
-```bash
-python scripts/ci/compare_siwave_resistance.py \\
-  --generated artifacts/pcb-copper/generated \\
-  --siwave-csv path/to/export.csv \\
-  --require-provenance
+```json
+{
+  "schema": "n2s.siwave-admittance-export-provenance/v1",
+  "reference_bundle_sha256": "<same reference bundle digest>",
+  "solver": {"name": "Ansys SIwave", "version": "<exact version>"},
+  "export_sha256": "<SHA-256 of the exact export JSON bytes>"
+}
 ```
 
-Strict mode rejects a missing sidecar, a schema mismatch, a different
-reference-bundle fingerprint, an absent solver name/version, missing
-measurement-group or boundary-condition metadata, any group other than
-`isolated_element_resistance`, or a CSV digest mismatch. The resistance
-comparator intentionally rejects `assembled_network`: those results require
-a separately generated 12-node reference matrix with matching excitations,
-source impedances and terminations. A successful comparison still means only that the supplied
-per-element/two-terminal DC resistances fall within the configured analytical
-tolerances; it does not prove mesh convergence, assembled-network equivalence,
-or physical board correlation.
+Generate the digest after the export is finalized and do not re-save or edit
+the export after writing the sidecar. Run:
 
-Files:
-- copper_routes.csv: dimensions and endpoint mapping for all weight traces.
-- terminal_coordinates.csv: pad coordinates, node labels and via target layers.
-- siwave_handoff.json: assumptions, checks and limitations.
+```bash
+python scripts/ci/compare_siwave_admittance.py \
+  --generated artifacts/pcb-copper/generated \
+  --siwave-json path/to/siwave_admittance.json
+```
 
-Do not claim extracted resistance until topology import and mesh convergence
-have both been verified.
+The comparator rejects mismatched bundle fingerprints, port ordering,
+frequency grids, reference ground, excitation/termination, unconfirmed
+stackup, unconverged mesh, missing solver identity, missing/tampered
+provenance and malformed/non-finite matrices. It reports per-entry errors,
+worst-case absolute/relative error and a pass/fail status using configured
+absolute and relative tolerances.
+
+A successful comparison means only that the supplied SIwave passive
+boundary-admittance export agrees with this lumped-network reference under
+matching boundary conditions. It does not prove physical measurement
+agreement, fabrication signoff, active TIA stability or amplifier
+qualification. The DC resistance comparator remains separate and must not
+be used for an assembled 12-port Y matrix.
 """
-    (output / "README.md").write_text(readme, encoding="utf-8")
     return output
 
 
