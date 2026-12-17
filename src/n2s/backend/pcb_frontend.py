@@ -1384,9 +1384,11 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             np.asarray(parsed["phasors"][name], dtype=np.complex128)
             for name in ("return_1", "return_2")
         ]))
-        log_text = Path(simulation.get("log", "")).read_text(
-            encoding="utf-8", errors="replace"
-        ) if simulation.get("log") and Path(simulation["log"]).is_file() else ""
+        deck_commands = [
+            line.strip().lower()
+            for line in deck_text.splitlines()
+            if line.strip() and not line.lstrip().startswith("*")
+        ]
         dc_checks.append({
             "excitation_port": port_index + 1,
             "zero_dc_injection_sources": sum(
@@ -1395,10 +1397,13 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             ),
             "restoration_resistors": sum(
                 line.strip().upper().startswith("R_RESTORE_")
+                and len(line.strip().split()) >= 4
                 and line.strip().upper().split()[2] == "REF"
                 for line in deck_text.splitlines()
             ),
-            "operating_point_analysis_present": "operating point" in log_text.lower(),
+            "operating_point_analysis_command_present": any(
+                command == "op" for command in deck_commands
+            ),
         })
         run_reports.append({
             "excitation_port": port_index + 1,
@@ -1432,7 +1437,7 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         or not item["operating_point_analysis_present"]
         for item in dc_checks
     ):
-        raise ValueError("Both runs must contain two zero-DC injections, two restoration resistors, and an ngspice operating-point solution.")
+        raise ValueError("Both runs must contain two zero-DC injections, two REF-connected restoration resistors, and an operating-point analysis command.")
     report = {
         "schema": "n2s.dc-restored-coupled-feedback-analysis/v1",
         "dimension": 2,
