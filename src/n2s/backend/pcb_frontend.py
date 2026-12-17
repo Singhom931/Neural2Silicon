@@ -1259,7 +1259,7 @@ def generate_dc_restored_coupled_feedback_port_reference_decks(
             lines.extend([
                 f"V_INJ_{port + 1} port_src_{port + 1} port_ret_{port + 1} "
                 f"DC 0 AC {1 if port == excited_port else 0}",
-                f"R_RESTORE_{port + 1} port_ret_{port + 1} 0 "
+                f"R_RESTORE_{port + 1} port_ret_{port + 1} REF "
                 f"{injection_resistance_ohm:.16g}",
             ])
         for row in range(2):
@@ -1309,6 +1309,8 @@ def generate_dc_restored_coupled_feedback_port_reference_decks(
             "excited_ac_source_value_v": 1.0,
             "non_excited_ac_source_value_v": 0.0,
             "dc_restoration_resistor_per_port": True,
+            "restoration_reference_node": "REF",
+            "reference_node_ac_grounded": True,
             "dc_operating_point_preserved_by_source_pair": True,
         },
         "measurement_mapping": {
@@ -1393,6 +1395,7 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             ),
             "restoration_resistors": sum(
                 line.strip().upper().startswith("R_RESTORE_")
+                and line.strip().upper().split()[2] == "REF"
                 for line in deck_text.splitlines()
             ),
             "operating_point_analysis_present": "operating point" in log_text.lower(),
