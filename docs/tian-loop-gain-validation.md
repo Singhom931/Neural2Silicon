@@ -212,6 +212,51 @@ perform a Nyquist stability conclusion. The TIA still needs a circuit-specific
 derivation of its loop breakpoints, source/probe orientations, sequential
 neutralization and base-network stability.
 
+
+## Eight-port basis-excitation validation boundary
+
+The scalable reference helper, `generate_coupled_multiport_reference_decks()`
+and `run_coupled_multiport_reference_analysis()`, now exercises an eight-port
+basis-excitation pipeline with ngspice. Each run excites one independent input
+and exports all eight returned voltages. The report assembles the frequency-
+dependent complex matrix and compares it with a known analytical first-order
+reference. The integration test uses eight separate ngspice runs, checks the
+full 8 x 8 matrix at every frequency sample, and includes non-zero off-diagonal
+terms.
+
+This is stronger evidence for the basis-excitation, complex AC export, parser,
+frequency-grid matching and matrix assembly infrastructure than the earlier
+two-port-only controlled fixture. It is still a **transfer-matrix** test:
+the generated network uses controlled sources and RC branches with a known
+analytical map. Its ports are not feedback-loop breakpoints, and its returned
+voltages are not Tian return ratios or a measured `I + L(s)` characteristic
+matrix. It therefore does not provide loop-gain, NDF, Nyquist, phase-margin or
+stability evidence for the distributed-copper TIA.
+
+The vendor-TIA topology audit provides the next grounded interface inventory:
+for each positive/negative channel it identifies the op-amp output, inverting
+summing node, feedback resistor, optional feedback capacitor and output load.
+It also builds a reduced passive coupling graph from matrix, bus, via and input
+driver resistors with independent input sources nulled. The graph reports
+connectivity paths only; a path does not quantify coupling magnitude or prove
+that a candidate loop-opening experiment preserves the required terminations.
+
+Before adapting basis excitation to the TIA, the next test fixture must
+represent feedback-loop injection ports and distinguish at least:
+1. the physical feedback branch cut and its DC restoration path;
+2. the injected voltage/current pair and measured return variables, including
+   source-current sign/orientation;
+3. the remaining closed-loop port terminations during each independent
+   excitation;
+4. the all-loops-nulled base circuit and its independently established
+   stability; and
+5. the recovered matrix characteristic determinant compared with a known
+   coupled stable and unstable reference.
+
+Until those quantities are explicit and the fixture recovers them against
+analytical cases, the eight-port helper must remain classified as transfer-
+matrix infrastructure rather than loop-stability analysis.
+
 ## Actual vendor-TIA feedback topology inventory
 
 The new `audit_vendor_tia_feedback_topology()` helper audits the generated
