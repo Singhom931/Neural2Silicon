@@ -1,5 +1,7 @@
 import csv
+import importlib.util
 import json
+from pathlib import Path
 
 import pytest
 
@@ -10,8 +12,25 @@ from n2s.backend.pcb_copper import (
 from n2s.backend.pcb_route import build_resistor_routes
 from n2s.backend.pcb_bus import build_bus_routes
 from n2s.backend.pcb_network import build_bus_resistance_network
-from scripts.ci.prepare_siwave_validation import prepare_siwave_validation_package
-from scripts.ci.compare_siwave_resistance import compare_siwave_resistance_export
+
+
+def _load_ci_script(module_name, filename):
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "ci" / filename
+    spec = importlib.util.spec_from_file_location(module_name, script_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load CI helper script: {script_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+prepare_siwave_validation_package = _load_ci_script(
+    "prepare_siwave_validation", "prepare_siwave_validation.py"
+).prepare_siwave_validation_package
+compare_siwave_resistance_export = _load_ci_script(
+    "compare_siwave_resistance", "compare_siwave_resistance.py"
+).compare_siwave_resistance_export
+
 
 
 WEIGHTS = [
