@@ -123,7 +123,9 @@ def test_generate_passive_rc_ngspice_deck_matches_nodal_matrices():
     assert deck["state_model"]["state_matrix_per_s"] == model["state_matrix_per_s"]
     assert "RCOUP_1_2 sum_p sum_n" in deck["deck"]
     assert "CCOUP_1_2 sum_p sum_n" in deck["deck"]
-    assert "pz v(sum_p) v(sum_n) 0 vol pz" in deck["deck"]
+    assert "ITEST 0 sum_p DC 0 AC 1" in deck["deck"]
+    assert "pz sum_p 0 0 sum_p cur pol" in deck["deck"]
+    assert "print all" in deck["deck"]
     assert deck["all_loops_nulled_base_stability"] == "not_verified"
 
 
