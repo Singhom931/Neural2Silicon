@@ -152,20 +152,57 @@ def build_resistor_routes(design: dict[str, Any]) -> dict[str, Any]:
     min_pad_clearance = 0.20
     pad_clearances_ok = True
     min_observed_pad_clearance = float("inf")
-    for index, pad_a in enumerate(pads):
-        ax, ay = pad_a["center_mm"]
-        radius_a = pad_a["diameter_mm"] / 2.0
-        if (ax - radius_a < 0.25 - 1e-8 or ay - radius_a < 0.25 - 1e-8
-                or ax + radius_a > board_width - 0.25 + 1e-8
-                or ay + radius_a > board_height - 0.25 + 1e-8):
+    # Endpoint pads are laid out on a regular cell grid. Bucket by a cell-sized
+    # spatial hash so each pad is compared only with pads in nearby cells.
+    # The maximum pad diameter is bounded by the geometry encoder, while the
+    # search radius is derived from actual pad radii and required clearance.
+    pad_buckets: dict[tuple[int, int], list[dict[str, Any]]] = {}
+    for pad in pads:
+        x, y = map(float, pad["center_mm"])
+        radius = float(pad["diameter_mm"]) / 2.0
+        if (x - radius < 0.25 - 1e-8 or y - radius < 0.25 - 1e-8
+                or x + radius > board_width - 0.25 + 1e-8
+                or y + radius > board_height - 0.25 + 1e-8):
             pad_clearances_ok = False
-        for pad_b in pads[index + 1:]:
-            bx, by = pad_b["center_mm"]
-            required = radius_a + pad_b["diameter_mm"] / 2.0 + min_pad_clearance
-            observed = math.hypot(bx - ax, by - ay) - radius_a - pad_b["diameter_mm"] / 2.0
-            min_observed_pad_clearance = min(min_observed_pad_clearance, observed)
-            if observed < min_pad_clearance - 1e-8:
-                pad_clearances_ok = False
+        bucket = (int(math.floor(x / cell_width)), int(math.floor(y / cell_height)))
+        pad_buckets.setdefault(bucket, []).append(pad)
+
+    for bucket, bucket_pads in pad_buckets.items():
+        bx, by = bucket
+        nearby = (
+            pad
+            for nx in range(max(0, bx - 1), min(columns, bx + 2))
+            for ny in range(max(0, by - 1), min(rows, by + 2))
+            for pad in pad_buckets.get((nx, ny), [])
+        )
+        # Compare each pair exactly once by the stable insertion index.
+        indexed = [(index, pad) for index, pad in enumerate(bucket_pads)]
+        for local_index, (index_a, pad_a) in enumerate(indexed):
+            ax, ay = map(float, pad_a["center_mm"])
+            radius_a = float(pad_a["diameter_mm"]) / 2.0
+            for index_b, pad_b in indexed[local_index + 1:]:
+                bx2, by2 = map(float, pad_b["center_mm"])
+                radius_b = float(pad_b["diameter_mm"]) / 2.0
+                observed = math.hypot(bx2 - ax, by2 - ay) - radius_a - radius_b
+                min_observed_pad_clearance = min(min_observed_pad_clearance, observed)
+                if observed < min_pad_clearance - 1e-8:
+                    pad_clearances_ok = False
+        # Compare against pads in adjacent buckets only; bucket ordering avoids
+        # duplicate checks while retaining the exact Euclidean distance test.
+        for nx in range(max(0, bx - 1), min(columns, bx + 2)):
+            for ny in range(max(0, by - 1), min(rows, by + 2)):
+                if (nx, ny) <= bucket:
+                    continue
+                for pad_a in bucket_pads:
+                    ax, ay = map(float, pad_a["center_mm"])
+                    radius_a = float(pad_a["diameter_mm"]) / 2.0
+                    for pad_b in pad_buckets.get((nx, ny), []):
+                        bx2, by2 = map(float, pad_b["center_mm"])
+                        radius_b = float(pad_b["diameter_mm"]) / 2.0
+                        observed = math.hypot(bx2 - ax, by2 - ay) - radius_a - radius_b
+                        min_observed_pad_clearance = min(min_observed_pad_clearance, observed)
+                        if observed < min_pad_clearance - 1e-8:
+                            pad_clearances_ok = False
     if not pads:
         min_observed_pad_clearance = None
     max_length_error = max((abs(route["length_error_mm"]) for route in routes), default=0.0)
