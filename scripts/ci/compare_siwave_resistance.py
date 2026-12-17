@@ -54,7 +54,7 @@ def compare_siwave_resistance_export(
         route = route_by_id.get(route_id)
         if route is None:
             raise ValueError(f"Topology references unknown physical route {route_id}.")
-        reference[element["reference"]] = {
+        reference[route_id] = {
             "resistance_ohm": float(element["resistance_ohm"]),
             "terminal_a": route["terminals"][0]["pad_id"],
             "terminal_b": route["terminals"][1]["pad_id"],
