@@ -149,7 +149,7 @@ def test_ngspice_dc_restored_coupled_feedback_ports_recover_reference_matrix(tmp
         np.asarray(result["measured_matrix_real"], dtype=np.float64)
         + 1j * np.asarray(result["measured_matrix_imag"], dtype=np.float64)
     )
-    assert measured.shape == (31, 2, 2)
+    assert measured.shape == (41, 2, 2)
     assert result["maximum_absolute_matrix_error"] < 2e-7
     assert len(result["excitation_runs"]) == 2
     assert all(item["zero_dc_injection_sources"] == 2 for item in result["dc_checks"])
