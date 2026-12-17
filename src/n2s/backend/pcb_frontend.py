@@ -980,6 +980,112 @@ def summarize_loop_gain_response(
 
 
 
+def _audit_sequential_tian_deck_pair(
+    voltage_deck_path: str | Path,
+    current_deck_path: str | Path,
+    *,
+    loop_name: str,
+    source_ref: str,
+    neutralized_source_refs: list[str],
+    active_source_refs: list[str],
+) -> dict[str, Any]:
+    """Fail-closed audit of paired injection deck source states.
+
+    This checks declared source devices and exact AC/DC declarations. It does
+    not prove that the deck's surrounding network implements the declared
+    feedback topology or that source terminations preserve a physical loop.
+    """
+    import re
+
+    paths = {
+        "voltage": Path(voltage_deck_path).expanduser().resolve(),
+        "current": Path(current_deck_path).expanduser().resolve(),
+    }
+    for mode, path in paths.items():
+        if not path.is_file():
+            raise FileNotFoundError(f"{mode} injection deck for loop {loop_name} is missing: {path}")
+
+    def source_inventory(path: Path) -> dict[str, tuple[str, str, str, str]]:
+        inventory: dict[str, tuple[str, str, str, str]] = {}
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith(("*", ";")):
+                continue
+            tokens = line.split()
+            ref = tokens[0].upper()
+            if not ref.startswith(("V_INJ_", "I_INJ_")):
+                continue
+            if ref in inventory:
+                raise ValueError(f"Duplicate injection source {ref} in {path}.")
+            if len(tokens) < 7:
+                raise ValueError(f"Injection source {ref} has an incomplete declaration in {path}.")
+            kind = ref[0]
+            if kind == "V":
+                if len(tokens) != 8 or tokens[3].upper() != "DC" or tokens[5].upper() != "AC":
+                    raise ValueError(f"Voltage injection source {ref} has an invalid DC/AC declaration.")
+                declaration = (kind, tokens[1].casefold(), tokens[2].casefold(),
+                               tokens[4].casefold(), tokens[6].upper(), tokens[7].casefold())
+            else:
+                if len(tokens) != 8 or tokens[3].upper() != "DC" or tokens[5].upper() != "AC":
+                    raise ValueError(f"Current injection source {ref} has an invalid DC/AC declaration.")
+                declaration = (kind, tokens[1].casefold(), tokens[2].casefold(),
+                               tokens[4].casefold(), tokens[6].upper(), tokens[7].casefold())
+            inventory[ref] = declaration
+        return inventory
+
+    voltage_sources = source_inventory(paths["voltage"])
+    current_sources = source_inventory(paths["current"])
+    all_refs = {source_ref.upper(), *(item.upper() for item in neutralized_source_refs),
+                *(item.upper() for item in active_source_refs)}
+    if not all_refs.issubset(voltage_sources) or not all_refs.issubset(current_sources):
+        missing_v = sorted(all_refs.difference(voltage_sources))
+        missing_i = sorted(all_refs.difference(current_sources))
+        raise ValueError(
+            f"Loop {loop_name} deck source inventory is incomplete "
+            f"(voltage missing={missing_v}, current missing={missing_i})."
+        )
+    if set(voltage_sources) != set(current_sources):
+        raise ValueError(f"Loop {loop_name} voltage/current decks have different injection source inventories.")
+
+    target = source_ref.upper()
+    if voltage_sources[target][0] != "V" or current_sources[target][0] != "I":
+        raise ValueError(
+            f"Loop {loop_name} must use voltage injection source {target} and current injection source I{target[1:]}."
+        )
+    if voltage_sources[target][3] not in ("0", "0.0") or voltage_sources[target][5] not in ("1", "1.0"):
+        raise ValueError(f"Loop {loop_name} voltage source {target} must be DC 0 AC 1.")
+    current_ref = "I" + target[1:]
+    if current_sources[current_ref][3] not in ("0", "0.0") or current_sources[current_ref][5] not in ("0", "0.0"):
+        raise ValueError(f"Loop {loop_name} current source {current_ref} must be DC 0 AC 0 in voltage-injection run.")
+
+    for ref in neutralized_source_refs:
+        key = ref.upper()
+        if voltage_sources[key][4] != "AC" or voltage_sources[key][5] not in ("0", "0.0"):
+            raise ValueError(f"Previously neutralized source {key} is not AC-nulled in voltage-injection deck.")
+        if current_sources[key][5] not in ("0", "0.0"):
+            raise ValueError(f"Previously neutralized source {key} is not AC-nulled in current-injection deck.")
+
+    for ref in active_source_refs:
+        key = ref.upper()
+        if key == target or key == current_ref:
+            continue
+        if voltage_sources[key][5] not in ("0", "0.0") and current_sources[key][5] not in ("0", "0.0"):
+            raise ValueError(f"Unselected source {key} must remain AC-nulled in both paired decks.")
+
+    return {
+        "loop_name": loop_name,
+        "voltage_deck": str(paths["voltage"]),
+        "current_deck": str(paths["current"]),
+        "source_inventory": sorted(voltage_sources),
+        "target_voltage_source": target,
+        "target_current_source": current_ref,
+        "neutralized_source_refs": [item.upper() for item in neutralized_source_refs],
+        "source_declarations_checked": True,
+        "deck_pair_inventory_matches": True,
+        "scope": "source declaration audit only; not feedback topology or loop termination proof",
+    }
+
+
 def run_sequential_multi_loop_tian_analysis(
     loop_experiments: list[dict[str, Any]],
     output_dir: str | Path,
@@ -989,7 +1095,13 @@ def run_sequential_multi_loop_tian_analysis(
     Each experiment must contain:
       - loop_name: unique non-empty identifier;
       - voltage_injection_deck_path and current_injection_deck_path;
-      - neutralized_loops: exact ordered names of all earlier loops.
+      - neutralized_loops: exact ordered names of all earlier loops;
+      - voltage_source_ref: target V_INJ_* source reference;
+      - neutralized_source_refs: source references that must be AC-nulled.
+
+    Deck text is audited for injection source inventory and DC/AC declarations
+    before simulation. This remains a source declaration check, not a complete
+    topology or feedback-termination proof.
 
     The explicit sequence metadata prevents accidentally treating independent
     loop measurements as a sequential NDF decomposition. It is still caller-
@@ -1007,6 +1119,8 @@ def run_sequential_multi_loop_tian_analysis(
         "voltage_injection_deck_path",
         "current_injection_deck_path",
         "neutralized_loops",
+        "voltage_source_ref",
+        "neutralized_source_refs",
     }
     names: list[str] = []
     for index, experiment in enumerate(loop_experiments):
@@ -1027,6 +1141,22 @@ def run_sequential_multi_loop_tian_analysis(
             raise ValueError(
                 f"Loop {name} must declare neutralized_loops exactly as the preceding order: {names}."
             )
+        source_audit = _audit_sequential_tian_deck_pair(
+            experiment["voltage_injection_deck_path"],
+            experiment["current_injection_deck_path"],
+            loop_name=name,
+            source_ref=experiment["voltage_source_ref"],
+            neutralized_source_refs=experiment["neutralized_source_refs"],
+            active_source_refs=experiment.get("active_source_refs", []),
+        )
+        if experiment["neutralized_source_refs"] != [
+            item for prior in loop_experiments[:index]
+            for item in prior.get("source_refs", [])
+        ]:
+            raise ValueError(
+                f"Loop {name} neutralized_source_refs do not match the preceding loop source references."
+            )
+        experiment["_source_audit"] = source_audit
         names.append(name)
 
     destination = Path(output_dir).expanduser().resolve()
@@ -1079,6 +1209,7 @@ def run_sequential_multi_loop_tian_analysis(
             "loop_name": name,
             "neutralized_loops_before_measurement": list(experiment["neutralized_loops"]),
             "experiment_metadata_is_caller_asserted": True,
+            "source_deck_audit": experiment["_source_audit"],
             "analysis": result,
         })
 
@@ -1091,8 +1222,8 @@ def run_sequential_multi_loop_tian_analysis(
         "normalized_determinant_analysis": ndf,
         "all_loops_nulled_base_stability": "not_verified",
         "topology_and_neutralization": (
-            "not_verified; neutralized_loops metadata is caller-asserted and "
-            "the supplied decks must be independently reviewed"
+            "source declarations audited; feedback topology, full network "
+            "terminations, and all-loops-nulled base stability remain unverified"
         ),
         "simulation_performed": True,
         "measurement_scope": (
