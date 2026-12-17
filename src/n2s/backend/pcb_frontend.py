@@ -1324,6 +1324,127 @@ def generate_dc_restored_coupled_feedback_port_reference_decks(
     }
 
 
+def run_dc_restored_coupled_feedback_port_reference_analysis(
+    reference: dict[str, Any],
+    output_dir: str | Path,
+    *,
+    relative_tolerance: float = 2e-4,
+    absolute_tolerance: float = 2e-7,
+) -> dict[str, Any]:
+    """Run paired DC-restored port excitations and verify the complex matrix."""
+    import json
+    from .spice import run_ngspice
+
+    if not isinstance(reference, dict) or reference.get("schema") != (
+        "n2s.dc-restored-coupled-feedback-reference/v1"
+    ):
+        raise ValueError("reference must come from the DC-restored feedback reference generator.")
+    decks = reference.get("voltage_injection_decks")
+    if reference.get("dimension") != 2 or not isinstance(decks, list) or len(decks) != 2:
+        raise ValueError("reference must contain exactly two independent port-excitation decks.")
+    for name, value in (
+        ("relative_tolerance", relative_tolerance),
+        ("absolute_tolerance", absolute_tolerance),
+    ):
+        if not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"{name} must be finite and non-negative.")
+
+    destination = Path(output_dir).expanduser().resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    columns = []
+    frequencies = None
+    dc_checks = []
+    run_reports = []
+    for port_index, deck_text in enumerate(decks):
+        if not isinstance(deck_text, str) or not deck_text.strip():
+            raise ValueError("Each feedback-port reference deck must be non-empty.")
+        run_dir = destination / f"port_{port_index + 1}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        deck_path = run_dir / "feedback_port_reference.cir"
+        deck_path.write_text(deck_text, encoding="utf-8")
+        simulation = run_ngspice(deck_path, run_dir)
+        if simulation.get("exit_code") != 0:
+            raise RuntimeError(f"ngspice feedback-port excitation {port_index + 1} failed.")
+        data_path = run_dir / "feedback_port_ac.dat"
+        parsed = parse_ngspice_complex_ac_wrdata(
+            data_path, vector_names=("return_1", "return_2")
+        )
+        current_frequency = np.asarray(parsed["frequency_hz"], dtype=np.float64)
+        if frequencies is None:
+            frequencies = current_frequency
+        elif (
+            frequencies.shape != current_frequency.shape
+            or not np.allclose(frequencies, current_frequency, rtol=1e-10, atol=0.0)
+        ):
+            raise ValueError("Feedback-port excitation frequency grids must match.")
+        columns.append(np.column_stack([
+            np.asarray(parsed["phasors"][name], dtype=np.complex128)
+            for name in ("return_1", "return_2")
+        ]))
+        log_text = Path(simulation.get("log", "")).read_text(
+            encoding="utf-8", errors="replace"
+        ) if simulation.get("log") and Path(simulation["log"]).is_file() else ""
+        dc_checks.append({
+            "excitation_port": port_index + 1,
+            "zero_dc_injection_sources": deck_text.count(" DC 0 AC "),
+            "restoration_resistors": sum(
+                line.strip().upper().startswith("R_RESTORE_")
+                for line in deck_text.splitlines()
+            ),
+            "operating_point_analysis_present": "\\nop\\b" in log_text.lower(),
+        })
+        run_reports.append({
+            "excitation_port": port_index + 1,
+            "simulation": simulation,
+            "data_file": str(data_path),
+        })
+
+    assert frequencies is not None
+    measured = np.stack(columns, axis=2)
+    gains = np.asarray(reference.get("matrix_gains"), dtype=np.float64)
+    poles = np.asarray(reference.get("pole_frequencies_hz"), dtype=np.float64)
+    if gains.shape != (2, 2) or poles.shape != (2, 2):
+        raise ValueError("Reference analytical matrix metadata must be 2x2.")
+    expected = gains[None, :, :] / (
+        1.0 + 1j * frequencies[:, None, None] / poles[None, :, :]
+    )
+    if measured.shape != expected.shape:
+        raise ValueError("Measured feedback-port matrix has an unexpected shape.")
+    maximum_error = float(np.max(np.abs(measured - expected)))
+    matched = bool(np.allclose(
+        measured, expected, rtol=relative_tolerance, atol=absolute_tolerance
+    ))
+    if not matched:
+        raise RuntimeError(
+            f"Measured feedback-port matrix differs from analytical reference "
+            f"(max error {maximum_error:.6g})."
+        )
+    report = {
+        "schema": "n2s.dc-restored-coupled-feedback-analysis/v1",
+        "dimension": 2,
+        "frequency_hz": frequencies.tolist(),
+        "measured_matrix_real": measured.real.tolist(),
+        "measured_matrix_imag": measured.imag.tolist(),
+        "maximum_absolute_matrix_error": maximum_error,
+        "relative_tolerance": float(relative_tolerance),
+        "absolute_tolerance": float(absolute_tolerance),
+        "reference_match": matched,
+        "dc_injection_contract": reference["injection_contract"],
+        "dc_checks": dc_checks,
+        "excitation_runs": run_reports,
+        "simulation_performed": True,
+        "measurement_scope": (
+            "ngspice matrix extraction from DC-restored AC-only basis excitation "
+            "of a controlled reference; not a Tian return-ratio extraction, "
+            "not physical TIA feedback instrumentation or stability qualification"
+        ),
+    }
+    (destination / "dc_restored_feedback_port_reference_report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\\n", encoding="utf-8"
+    )
+    return report
+
+
 def generate_coupled_two_loop_reference_decks(
     *,
     matrix_gains: tuple[tuple[float, float], tuple[float, float]] = (
