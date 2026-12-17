@@ -136,32 +136,63 @@ def build_bus_routes(
             # clearance from every foreign-net through-hole endpoint. The
             # endpoint pads span all copper layers, so checking only the target
             # routing layer would miss real annular-ring collisions.
-            foreign_vias = [
-                item for other_net, items in groups.items() if other_net != net
-                for item in items
-            ]
+            # The same clearance objective is evaluated over the same 0.05 mm
+            # candidate grid, but use NumPy broadcasting rather than nested
+            # Python point/segment loops. This keeps 16x16 routing practical
+            # without weakening or sampling fewer clearance constraints.
+            import numpy as np
+
+            foreign_points = np.asarray(
+                [
+                    item["pad"]["center_mm"]
+                    for other_net, items in groups.items() if other_net != net
+                    for item in items
+                ],
+                dtype=np.float64,
+            ).reshape((-1, 2))
+            endpoint_x = np.asarray(
+                [float(item["pad"]["center_mm"][0]) for item in endpoints],
+                dtype=np.float64,
+            )
+            endpoint_y = np.asarray(
+                [float(item["pad"]["center_mm"][1]) for item in endpoints],
+                dtype=np.float64,
+            )
+            trunk_x_min = float(np.min(endpoint_x)) if endpoint_x.size else 0.0
+            trunk_x_max = float(np.max(endpoint_x)) if endpoint_x.size else 0.0
+            has_horizontal_trunk = trunk_x_max - trunk_x_min > 1e-9
+            via_track_radius = via_diameter_mm / 2.0 + bus_track_width_mm / 2.0
+            foreign_x = foreign_points[:, 0, None]
+            foreign_y = foreign_points[:, 1, None]
+            dx_to_branches = np.abs(foreign_x - endpoint_x[None, :])
             candidate_count = max(1, int(math.floor((row_y_max - row_y_min) / 0.05)))
             best_trunk_y = None
             best_clearance = -float("inf")
             for candidate_index in range(candidate_count + 1):
                 candidate_y = min(row_y_max, row_y_min + candidate_index * 0.05)
-                candidate_segments = [
-                    (
-                        (float(item["pad"]["center_mm"][0]), float(item["pad"]["center_mm"][1])),
-                        (float(item["pad"]["center_mm"][0]), candidate_y),
+                branch_y_min = np.minimum(endpoint_y, candidate_y)
+                branch_y_max = np.maximum(endpoint_y, candidate_y)
+                dy_to_branches = np.maximum(
+                    np.maximum(branch_y_min[None, :] - foreign_y, 0.0),
+                    foreign_y - branch_y_max[None, :],
+                )
+                branch_distances = np.hypot(dx_to_branches, dy_to_branches)
+                branch_distances[
+                    np.abs(endpoint_y - candidate_y)[None, :] <= 1e-9
+                ] = np.inf
+                candidate_min_distance = float(np.min(branch_distances))
+                if has_horizontal_trunk:
+                    dx_to_trunk = np.maximum(
+                        np.maximum(trunk_x_min - foreign_points[:, 0], 0.0),
+                        foreign_points[:, 0] - trunk_x_max,
                     )
-                    for item in endpoints
-                    if abs(float(item["pad"]["center_mm"][1]) - candidate_y) > 1e-9
-                ]
-                if xs and max(xs) - min(xs) > 1e-9:
-                    candidate_segments.append(((min(xs), candidate_y), (max(xs), candidate_y)))
-                candidate_clearance = float("inf")
-                for foreign in foreign_vias:
-                    point = tuple(map(float, foreign["pad"]["center_mm"]))
-                    for start, end in candidate_segments:
-                        distance = _point_segment_distance(point, start, end)
-                        edge_gap = distance - via_diameter_mm / 2.0 - bus_track_width_mm / 2.0
-                        candidate_clearance = min(candidate_clearance, edge_gap)
+                    trunk_distances = np.hypot(
+                        dx_to_trunk, foreign_points[:, 1] - candidate_y
+                    )
+                    candidate_min_distance = min(
+                        candidate_min_distance, float(np.min(trunk_distances))
+                    )
+                candidate_clearance = candidate_min_distance - via_track_radius
                 if candidate_clearance > best_clearance:
                     best_clearance = candidate_clearance
                     best_trunk_y = candidate_y
