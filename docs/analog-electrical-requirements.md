@@ -113,14 +113,20 @@ References:
 - Analog Devices, *Dual-Injection Done Right: Tian's Loop Gain Method in LTspice, Part 6*: https://ez.analog.com/ez-blogs/b/engineerzone-spotlight/posts/dual-injection-done-right-tian-s-loop-gain-method-in-ltspice-part-6-of-7
 - JKU, *Analog Circuit Design*, MOSFET-diode loop-gain example and Xschem testbench: https://github.com/iic-jku/analog-circuit-design/blob/main/xschem/mosfet_diode_loopgain.sch
 
-The existing N2S paired-runner tests use mocked phasors; the separate real-ngspice RC test validates complex AC export and voltage-source current orientation for that RC circuit only. Neither is a real Tian injection validation. The next reference-harness milestone must therefore:
-1. Reproduce a documented single-loop reference topology in two independently biased copies or equivalent independent runs.
-2. Keep the DC operating point and the loading at the injection break unchanged between voltage and current injection.
-3. Record the actual source/probe orientation and verify the signs from ngspice AC results.
-4. Recover the analytically known return ratio over the sweep for both a stable and an unstable reference case.
-5. Cross-check the result against an independent loop-gain calculation or characteristic equation before applying it to the distributed-copper TIA.
+CI now exercises two levels of loop-gain reference validation:
 
-Until those checks pass, the paired-runner output is experimental analysis data, not a qualified phase-margin or stability result.
+- The paired-runner unit tests use controlled/mock phasors to check orchestration and Tian algebra.
+- The real-ngspice integration test in `tests/test_pcb_copper.py` runs both generated injection decks for a behavioral two-pole unity-feedback reference. It verifies complex AC export, source-current orientation, and recovery of the analytical two-pole return ratio for a stable positive-gain case and a deliberately unstable negative-gain case.
+
+The latter is a genuine simulator-backed Tian reference-fixture test, but it is still a behavioral reference circuit, not a physical amplifier or vendor macromodel. Its success does not establish that arbitrary caller-authored decks preserve operating point, isolate one feedback loop, or have correct injection orientation. The next reference-harness milestone for hardware qualification must therefore:
+
+1. Reproduce a documented transistor-level or vendor-model single-loop reference topology in two independently biased copies or equivalent independent runs.
+2. Keep the DC operating point and loading at the injection break unchanged between voltage and current injection.
+3. Record source/probe orientation and verify the signs from simulator AC results.
+4. Recover an independently known return ratio over the sweep for stable and unstable reference cases.
+5. Cross-check against an independent loop-gain calculation or characteristic equation before applying the method to the distributed-copper TIA.
+
+The paired-runner output remains experimental analysis data for the actual TIA until its injection topology, loop isolation, operating-point preservation, multi-loop coupling and stability interpretation are separately validated.
 
 ## 8. Release gates
 
