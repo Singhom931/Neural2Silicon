@@ -1414,6 +1414,210 @@ def derive_passive_rc_state_matrix(
     }
 
 
+def generate_passive_rc_ngspice_pole_deck(
+    conductance_matrix_siemens: np.ndarray,
+    capacitance_matrix_farad: np.ndarray,
+    *,
+    output_node_names: tuple[str, ...] | None = None,
+    pole_data_filename: str = "passive_rc_poles.dat",
+) -> dict[str, Any]:
+    """Create a passive nodal RC SPICE deck matching the supplied G/C model.
+
+    Matrix off-diagonal terms are represented by pairwise resistors/capacitors;
+    diagonal residuals are represented by shunts to ground. A diagonal term
+    smaller than the sum of pairwise couplings is rejected because it would
+    require a negative shunt component and would not describe a passive RC
+    network in this representation.
+    """
+    model = derive_passive_rc_state_matrix(
+        conductance_matrix_siemens, capacitance_matrix_farad
+    )
+    conductance = np.asarray(model["conductance_matrix_siemens"], dtype=np.float64)
+    capacitance = np.asarray(model["capacitance_matrix_farad"], dtype=np.float64)
+    dimension = model["state_dimension"]
+    nodes = (
+        tuple(f"n{index + 1}" for index in range(dimension))
+        if output_node_names is None else output_node_names
+    )
+    if (
+        not isinstance(nodes, tuple) or len(nodes) != dimension
+        or any(not isinstance(node, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", node) for node in nodes)
+        or len({node.casefold() for node in nodes}) != dimension
+    ):
+        raise ValueError("output_node_names must contain distinct simple SPICE node names.")
+    if (
+        not isinstance(pole_data_filename, str)
+        or not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", pole_data_filename)
+    ):
+        raise ValueError("pole_data_filename must be a simple local filename.")
+
+    lines = [
+        "* Passive nodal RC network generated from grounded G/C matrices.",
+        "* pz analysis reports this RC network's natural poles; no TIA stability claim.",
+        ".option numdgt=15",
+    ]
+    resistor_count = 0
+    capacitor_count = 0
+    for row in range(dimension):
+        for column in range(row + 1, dimension):
+            g = -float(conductance[row, column])
+            c = -float(capacitance[row, column])
+            if g < 0.0 or c < 0.0:
+                raise ValueError("Off-diagonal G/C terms must be non-positive for passive pairwise branches.")
+            if g > 0.0:
+                lines.append(f"RCOUP_{row+1}_{column+1} {nodes[row]} {nodes[column]} {1.0/g:.16g}")
+                resistor_count += 1
+            if c > 0.0:
+                lines.append(f"CCOUP_{row+1}_{column+1} {nodes[row]} {nodes[column]} {c:.16g}")
+                capacitor_count += 1
+        g_shunt = float(conductance[row, row] - np.sum(-conductance[row, np.arange(dimension) != row]))
+        c_shunt = float(capacitance[row, row] - np.sum(-capacitance[row, np.arange(dimension) != row]))
+        scale_g = max(float(np.max(np.abs(conductance))), 1.0)
+        scale_c = max(float(np.max(np.abs(capacitance))), 1.0)
+        if g_shunt < -1e-12 * scale_g or c_shunt < -1e-12 * scale_c:
+            raise ValueError("G/C diagonal terms must dominate pairwise couplings for passive shunt realization.")
+        g_shunt = max(g_shunt, 0.0)
+        c_shunt = max(c_shunt, 0.0)
+        if g_shunt > 0.0:
+            lines.append(f"RSHUNT_{row+1} {nodes[row]} 0 {1.0/g_shunt:.16g}")
+            resistor_count += 1
+        if c_shunt > 0.0:
+            lines.append(f"CSHUNT_{row+1} {nodes[row]} 0 {c_shunt:.16g}")
+            capacitor_count += 1
+
+    vectors = " ".join(f"v({node})" for node in nodes)
+    lines.extend([
+        ".control",
+        "set noaskquit",
+        f"pz {vectors} 0 vol pz",
+        f"wrdata {pole_data_filename} frequency",
+        "quit",
+        ".endc",
+        ".end",
+        "",
+    ])
+    return {
+        "schema": "n2s.passive-rc-ngspice-pole-deck/v1",
+        "deck": "\n".join(lines),
+        "node_names": list(nodes),
+        "pole_data_filename": pole_data_filename,
+        "resistor_count": resistor_count,
+        "capacitor_count": capacitor_count,
+        "state_model": model,
+        "pole_analysis_scope": "passive_rc_nodal_network_only",
+        "all_loops_nulled_base_stability": "not_verified",
+        "interpretation": (
+            "This deck represents the supplied grounded passive RC G/C matrices. "
+            "Its pz poles cross-check that declared RC model only; it is not an "
+            "extracted vendor TIA or an all-loops-nulled feedback network."
+        ),
+    }
+
+
+def run_passive_rc_ngspice_pole_analysis(
+    pole_deck: dict[str, Any],
+    output_dir: str | Path,
+    *,
+    relative_tolerance: float = 2e-4,
+    absolute_tolerance_per_s: float = 1e-3,
+) -> dict[str, Any]:
+    """Run a generated passive RC deck and compare ngspice poles to G/C poles.
+
+    ngspice's pz analysis uses a voltage-transfer numerator/denominator form.
+    The deck grounds the output reference and uses a zero-volt input reference
+    so the reported denominator poles are the network natural poles.
+    """
+    from .spice import run_ngspice
+
+    if not isinstance(pole_deck, dict) or pole_deck.get("schema") != (
+        "n2s.passive-rc-ngspice-pole-deck/v1"
+    ):
+        raise ValueError("pole_deck must come from generate_passive_rc_ngspice_pole_deck().")
+    for name, value in (
+        ("relative_tolerance", relative_tolerance),
+        ("absolute_tolerance_per_s", absolute_tolerance_per_s),
+    ):
+        if not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"{name} must be finite and non-negative.")
+    destination = Path(output_dir).expanduser().resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    deck_path = destination / "passive_rc_poles.cir"
+    deck_path.write_text(pole_deck["deck"], encoding="utf-8")
+    simulation = run_ngspice(deck_path, destination)
+    if simulation.get("exit_code") != 0:
+        raise RuntimeError("ngspice passive RC pole analysis failed.")
+    log_text = Path(simulation["log"]).read_text(encoding="utf-8", errors="replace")
+    matches = re.findall(
+        r"pole\s*\([^)]*\)\s*=\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
+        r"(?:\s*([+-])\s*([0-9.]+)(?:[eE]([+-]?\d+))?\s*j)?",
+        log_text,
+        re.IGNORECASE,
+    )
+    measured = []
+    for real_text, sign, imag_mantissa, imag_exponent in matches:
+        real = float(real_text)
+        imag = 0.0
+        if sign:
+            imag = float(imag_mantissa) * (10.0 ** int(imag_exponent or 0))
+            if sign == "-":
+                imag = -imag
+        measured.append(complex(real, imag))
+    expected = sorted(
+        (
+            complex(item["real"], item["imag"])
+            for item in pole_deck["state_model"]["poles_per_s"]
+        ),
+        key=lambda pole: (pole.real, pole.imag),
+    )
+    if len(measured) != len(expected):
+        raise RuntimeError(
+            "ngspice pz output did not contain the expected number of poles "
+            f"(expected {len(expected)}, parsed {len(measured)})."
+        )
+    measured = sorted(measured, key=lambda pole: (pole.real, pole.imag))
+    errors = [abs(actual - oracle) for actual, oracle in zip(measured, expected)]
+    matched = all(
+        math.isclose(
+            actual.real, oracle.real,
+            rel_tol=relative_tolerance, abs_tol=absolute_tolerance_per_s
+        )
+        and math.isclose(
+            actual.imag, oracle.imag,
+            rel_tol=relative_tolerance, abs_tol=absolute_tolerance_per_s
+        )
+        for actual, oracle in zip(measured, expected)
+    )
+    if not matched:
+        raise RuntimeError(
+            "ngspice passive RC poles differ from G/C eigenvalues "
+            f"(maximum absolute error {max(errors):.6g} per second)."
+        )
+    report = {
+        "schema": "n2s.passive-rc-ngspice-pole-analysis/v1",
+        "simulation_performed": True,
+        "simulation": simulation,
+        "state_model": pole_deck["state_model"],
+        "expected_poles_per_s": [
+            {"real": pole.real, "imag": pole.imag} for pole in expected
+        ],
+        "ngspice_poles_per_s": [
+            {"real": pole.real, "imag": pole.imag} for pole in measured
+        ],
+        "maximum_absolute_pole_error_per_s": max(errors, default=0.0),
+        "relative_tolerance": float(relative_tolerance),
+        "absolute_tolerance_per_s": float(absolute_tolerance_per_s),
+        "pole_match": matched,
+        "pole_analysis_scope": "passive_rc_nodal_network_only",
+        "all_loops_nulled_base_stability": "not_verified",
+        "hardware_qualification": False,
+    }
+    (destination / "passive_rc_pole_report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return report
+
+
 def generate_dc_restored_coupled_feedback_port_reference_decks(
     *,
     matrix_gains: tuple[tuple[float, float], tuple[float, float]] = (
