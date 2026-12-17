@@ -1017,16 +1017,14 @@ def _audit_sequential_tian_deck_pair(
             if ref.startswith(("V_INJ_", "I_INJ_")):
                 if ref in sources:
                     raise ValueError(f"Duplicate injection source {ref} in {path}.")
-                if len(tokens) not in (7, 8) or tokens[3].upper() != "DC" or tokens[5].upper() != "AC":
+                if len(tokens) != 7 or tokens[3].upper() != "DC" or tokens[5].upper() != "AC":
                     raise ValueError(f"Injection source {ref} has an invalid DC/AC declaration.")
-                ac_value = tokens[6] if len(tokens) == 7 else tokens[7]
-                if len(tokens) == 8 and tokens[6].upper() != "AC":
-                    raise ValueError(f"Injection source {ref} has an invalid AC declaration.")
+                ac_value = tokens[6]
                 sources[ref] = (
                     tokens[0].upper(), tokens[1].casefold(), tokens[2].casefold(),
                     tokens[3].upper(), tokens[4].casefold(), tokens[5].upper(),
-                    "1" if ac_value == "1" else ac_value.casefold(),
-                    "1.0" if ac_value == "1" else ac_value.casefold(),
+                    ac_value.casefold(),
+                    ac_value.casefold(),
                 )
             else:
                 normalized.append(" ".join(tokens).casefold())
