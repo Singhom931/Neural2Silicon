@@ -307,3 +307,84 @@ def test_sixteen_by_sixteen_distributed_bus_deck_scales_without_board_export():
     assert sum(line.startswith("R_P_") for line in deck.splitlines()) == 256
     assert sum(line.startswith("R_N_") for line in deck.splitlines()) == 256
     assert len(deck) > 100_000
+
+
+@pytest.mark.skipif(__import__("shutil").which("ngspice") is None, reason="ngspice is not installed")
+def test_sixteen_by_sixteen_distributed_bus_spice_runs_and_is_finite(tmp_path):
+    """Bounded 16x16 distributed-bus operating-point solve."""
+    import json
+    import shutil
+    import subprocess
+    import sys
+
+    script = r"""
+import json
+import sys
+from pathlib import Path
+import numpy as np
+from n2s.backend.pcb_copper import encode_fixed_weight_matrix, generate_matrix_spice_deck
+from n2s.backend.pcb_route import build_resistor_routes
+from n2s.backend.pcb_bus import build_bus_routes
+from n2s.backend.pcb_network import build_bus_resistance_network, generate_bus_aware_spice_deck
+from n2s.backend.spice import run_ngspice
+
+seed = np.asarray([
+    [1.0, -0.5, 0.25, 0.0],
+    [-0.25, 0.75, 0.0, -1.0],
+    [0.5, 0.125, -0.75, 0.25],
+    [0.0, -0.5, 1.0, -0.25],
+], dtype=np.float64)
+weights = np.resize(seed, (16, 16))
+vector = np.resize(np.asarray([1.0, -0.5, 0.25, 0.0]), 16)
+out = Path(sys.argv[1])
+out.mkdir(parents=True, exist_ok=True)
+design = encode_fixed_weight_matrix(weights)
+routes = build_resistor_routes(design)
+buses = build_bus_routes(routes)
+network = build_bus_resistance_network(buses)
+deck, report = generate_bus_aware_spice_deck(design, network, routes, vector.tolist())
+deck_path = out / "matrix_with_bus_parasitics.spice"
+deck_path.write_text(deck, encoding="utf-8")
+simulation = run_ngspice(deck_path, out / "simulation")
+if not simulation.get("all_output_voltages_parsed"):
+    raise RuntimeError("Not all distributed-bus output voltages were parsed.")
+nodes = simulation["output_nodes"]
+values = np.asarray([simulation["output_voltages"][node] for node in nodes], dtype=np.float64)
+if values.shape != (16,) or not np.all(np.isfinite(values)):
+    raise AssertionError(f"Expected 16 finite output voltages; received {values!r}")
+ideal_deck, _ = generate_matrix_spice_deck(design, vector)
+ideal_path = out / "ideal_matrix.spice"
+ideal_path.write_text(ideal_deck, encoding="utf-8")
+ideal = run_ngspice(ideal_path, out / "ideal")
+ideal_values = np.asarray([ideal["output_voltages"][node] for node in ideal["output_nodes"]], dtype=np.float64)
+print(json.dumps({
+    "matrix_shape": design["matrix_shape"],
+    "bus_network_resistors": network["element_count"],
+    "bus_trace_resistors": network["bus_trace_element_count"],
+    "via_barrel_resistors": network["via_element_count"],
+    "total_resistors": report["total_resistor_count"],
+    "output_count": int(values.size),
+    "distributed_finite": bool(np.all(np.isfinite(values))),
+    "max_deviation_from_ideal_v": float(np.max(np.abs(values - ideal_values))),
+    "distributed_exit_code": simulation["exit_code"],
+    "ideal_exit_code": ideal["exit_code"],
+}))
+"""
+    try:
+        completed = subprocess.run(
+            [sys.executable, "-c", script, str(tmp_path / "distributed16")],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("16x16 distributed-bus ngspice solve exceeded the 300-second budget.")
+    report = json.loads(completed.stdout.strip().splitlines()[-1])
+    assert report["matrix_shape"] == [16, 16]
+    assert report["output_count"] == 16
+    assert report["distributed_finite"]
+    assert report["distributed_exit_code"] == 0
+    assert report["ideal_exit_code"] == 0
+    assert report["total_resistors"] > 512
+    assert report["max_deviation_from_ideal_v"] >= 0
