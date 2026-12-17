@@ -243,6 +243,177 @@ def compare_siwave_resistance_export(
     }
 
 
+
+def compare_siwave_admittance_export(
+    generated_dir: str | Path,
+    siwave_json: str | Path,
+    *,
+    absolute_tolerance_siemens: float = 1e-6,
+    relative_tolerance: float = 0.05,
+    require_provenance: bool = True,
+) -> dict[str, Any]:
+    """Compare a solver-exported passive 12-port Y matrix with the CI reference.
+
+    Input JSON must contain frequency_hz, ports, admittance_siemens,
+    reference_bundle_sha256, solver {name, version}, and extraction metadata:
+    reference_ground, excitation, termination, stackup_confirmed and
+    mesh_converged. The exact export bytes are bound by a sidecar provenance
+    file named <export.json>.provenance.json.
+    """
+    for name, value in {
+        "absolute_tolerance_siemens": absolute_tolerance_siemens,
+        "relative_tolerance": relative_tolerance,
+    }.items():
+        if not math.isfinite(float(value)) or float(value) < 0:
+            raise ValueError(f"{name} must be finite and non-negative.")
+
+    import numpy as np
+
+    root = Path(generated_dir)
+    reference_path = root / "boundary_admittance" / "pcb_boundary_admittance_report.json"
+    if not reference_path.is_file():
+        raise FileNotFoundError(f"CI passive admittance reference is missing: {reference_path}")
+    reference = json.loads(reference_path.read_text(encoding="utf-8"))
+    export_path = Path(siwave_json)
+    if not export_path.is_file():
+        raise FileNotFoundError(f"SIwave admittance export is missing: {export_path}")
+    export_bytes = export_path.read_bytes()
+    export = json.loads(export_bytes.decode("utf-8"))
+    handoff_path = root / "siwave_validation" / "siwave_handoff.json"
+    handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
+
+    if reference.get("schema") != "n2s.pcb-boundary-admittance-results/v1":
+        raise ValueError("Unsupported CI passive admittance reference schema.")
+    if handoff.get("schema") != "n2s.siwave-validation-handoff/v1":
+        raise ValueError("Unsupported SIwave handoff schema.")
+    expected_bundle = handoff.get("reference_bundle_sha256")
+    if not isinstance(expected_bundle, str) or not expected_bundle:
+        raise ValueError("SIwave handoff reference bundle fingerprint is missing.")
+    if export.get("reference_bundle_sha256") != expected_bundle:
+        raise ValueError("SIwave admittance export does not match the current reference bundle.")
+
+    ref_ports = reference.get("ports")
+    ports = export.get("ports")
+    if ports != ref_ports:
+        raise ValueError("SIwave port ordering does not exactly match the CI reference.")
+    ref_frequency = np.asarray(reference.get("frequency_hz"), dtype=np.float64)
+    frequency = np.asarray(export.get("frequency_hz"), dtype=np.float64)
+    if (
+        ref_frequency.ndim != 1 or frequency.ndim != 1
+        or frequency.shape != ref_frequency.shape
+        or not np.all(np.isfinite(frequency))
+        or not np.allclose(frequency, ref_frequency, rtol=1e-12, atol=0.0)
+    ):
+        raise ValueError("SIwave frequency grid does not exactly match the CI reference.")
+
+    def decode_matrices(value: Any, label: str) -> np.ndarray:
+        rows = np.asarray(value, dtype=object)
+        if rows.shape != (len(frequency), len(ports), len(ports)):
+            raise ValueError(f"{label} admittance matrix must have shape [frequency, port, port].")
+        decoded = np.empty(rows.shape, dtype=np.complex128)
+        for index in np.ndindex(rows.shape):
+            element = rows[index]
+            if not isinstance(element, dict) or set(element) != {"real", "imag"}:
+                raise ValueError(f"{label} matrix entry {index} must contain real and imag values.")
+            decoded[index] = complex(float(element["real"]), float(element["imag"]))
+        if not np.all(np.isfinite(decoded.real)) or not np.all(np.isfinite(decoded.imag)):
+            raise ValueError(f"{label} admittance matrix contains non-finite values.")
+        return decoded
+
+    expected_matrix = decode_matrices(reference.get("admittance_siemens"), "CI reference")
+    actual_matrix = decode_matrices(export.get("admittance_siemens"), "SIwave")
+    solver = export.get("solver")
+    if not isinstance(solver, dict) or not all(
+        isinstance(solver.get(key), str) and solver[key].strip()
+        for key in ("name", "version")
+    ):
+        raise ValueError("SIwave export must identify solver name and version.")
+    extraction = export.get("extraction")
+    required_extraction = (
+        "reference_ground", "excitation", "termination",
+        "stackup_confirmed", "mesh_converged",
+    )
+    if not isinstance(extraction, dict):
+        raise ValueError("SIwave extraction metadata is required.")
+    for field in required_extraction:
+        if field not in extraction:
+            raise ValueError(f"SIwave extraction metadata is missing {field}.")
+    if extraction["reference_ground"] != "common_node_0":
+        raise ValueError("SIwave reference ground must be common_node_0.")
+    if extraction["excitation"] != "one_hot_1v_ac":
+        raise ValueError("SIwave excitation must be one_hot_1v_ac.")
+    if extraction["termination"] != "all_other_ports_held_at_0v_ac":
+        raise ValueError("SIwave termination must hold all non-driven ports at 0 V AC.")
+    if extraction["stackup_confirmed"] is not True:
+        raise ValueError("SIwave extraction requires confirmed physical stackup metadata.")
+    if extraction["mesh_converged"] is not True:
+        raise ValueError("SIwave extraction requires mesh-convergence evidence.")
+
+    provenance_path = Path(f"{export_path}.provenance.json")
+    provenance = None
+    if provenance_path.is_file():
+        provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+        import hashlib
+        actual_hash = hashlib.sha256(export_bytes).hexdigest()
+        if provenance.get("schema") != "n2s.siwave-admittance-export-provenance/v1":
+            raise ValueError("Unsupported SIwave admittance provenance schema.")
+        if provenance.get("export_sha256") != actual_hash:
+            raise ValueError("SIwave admittance export digest does not match provenance.")
+        if provenance.get("reference_bundle_sha256") != expected_bundle:
+            raise ValueError("SIwave provenance does not match the current reference bundle.")
+        if provenance.get("solver") != solver:
+            raise ValueError("SIwave provenance solver does not match export solver metadata.")
+    elif require_provenance:
+        raise ValueError(f"SIwave admittance provenance sidecar is required: {provenance_path}")
+
+    difference = actual_matrix - expected_matrix
+    absolute_error = np.abs(difference)
+    allowed = np.maximum(
+        float(absolute_tolerance_siemens),
+        float(relative_tolerance) * np.abs(expected_matrix),
+    )
+    passed = absolute_error <= allowed
+    comparison = {
+        "schema": "n2s.siwave-admittance-comparison/v1",
+        "status": "passed" if bool(np.all(passed)) else "failed",
+        "solver": solver,
+        "frequency_count": int(len(frequency)),
+        "port_count": int(len(ports)),
+        "matrix_shape": list(expected_matrix.shape),
+        "absolute_tolerance_siemens": float(absolute_tolerance_siemens),
+        "relative_tolerance": float(relative_tolerance),
+        "maximum_absolute_error_siemens": float(np.max(absolute_error)),
+        "maximum_relative_error": float(np.max(
+            absolute_error / np.maximum(np.abs(expected_matrix), np.finfo(float).tiny)
+        )),
+        "failed_entry_count": int(np.count_nonzero(~passed)),
+        "failed_entries": [
+            {
+                "frequency_hz": float(frequency[k]),
+                "row_port": ports[i],
+                "column_port": ports[j],
+                "reference_real_siemens": float(expected_matrix[k, i, j].real),
+                "reference_imag_siemens": float(expected_matrix[k, i, j].imag),
+                "siwave_real_siemens": float(actual_matrix[k, i, j].real),
+                "siwave_imag_siemens": float(actual_matrix[k, i, j].imag),
+                "absolute_error_siemens": float(absolute_error[k, i, j]),
+                "allowed_error_siemens": float(allowed[k, i, j]),
+            }
+            for k, i, j in zip(*np.where(~passed))
+        ],
+        "provenance_status": "verified" if provenance is not None else "not_supplied",
+        "reference_bundle_sha256": expected_bundle,
+        "extraction": extraction,
+        "interpretation": (
+            "Full 12-port passive boundary admittance comparison at matched "
+            "ports, ground, one-hot excitation, termination and frequency grid. "
+            "This comparison is solver-to-lumped-model correlation only; it is "
+            "not a physical measurement or TIA stability assessment."
+        ),
+    }
+    return comparison
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--generated", type=Path, default=Path("artifacts/pcb-copper/generated"))
