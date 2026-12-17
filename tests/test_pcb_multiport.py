@@ -154,4 +154,4 @@ def test_ngspice_dc_restored_coupled_feedback_ports_recover_reference_matrix(tmp
     assert len(result["excitation_runs"]) == 2
     assert all(item["zero_dc_injection_sources"] == 2 for item in result["dc_checks"])
     assert all(item["restoration_resistors"] == 2 for item in result["dc_checks"])
-    assert (tmp_path / "dc_restored_feedback" / "dc_restored_coupled_feedback_port_reference_report.json").is_file()
+    assert (tmp_path / "dc_restored_feedback" / "dc_restored_feedback_port_reference_report.json").is_file()
