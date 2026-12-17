@@ -126,6 +126,38 @@ def test_generate_dc_restored_feedback_port_reference_rejects_invalid_parameters
         generate_dc_restored_coupled_feedback_port_reference_decks(**kwargs)
 
 
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_dc_restored_feedback_runner_fails_when_op_probe_is_missing(tmp_path, monkeypatch):
+    from n2s.backend import pcb_frontend
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+        run_dc_restored_coupled_feedback_port_reference_analysis,
+    )
+
+    reference = generate_dc_restored_coupled_feedback_port_reference_decks(
+        start_frequency_hz=10.0,
+        stop_frequency_hz=1e5,
+        points_per_decade=10,
+    )
+    original = pcb_frontend.run_ngspice
+    calls = {"count": 0}
+
+    def run_with_missing_probe(deck_path, output_dir):
+        report = original(deck_path, output_dir)
+        calls["count"] += 1
+        if calls["count"] == 2:
+            report = dict(report)
+            report["output_voltages"] = dict(report["output_voltages"])
+            report["output_voltages"].pop("ret_2")
+        return report
+
+    monkeypatch.setattr(pcb_frontend, "run_ngspice", run_with_missing_probe)
+    with pytest.raises(RuntimeError, match="did not report every required DC operating-point probe"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            reference, tmp_path / "missing_probe"
+        )
 @pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
 def test_ngspice_dc_restored_coupled_feedback_ports_recover_reference_matrix(tmp_path):
     from n2s.backend.pcb_frontend import (
