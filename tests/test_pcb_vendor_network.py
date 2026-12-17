@@ -1280,6 +1280,39 @@ def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototyp
     assert result["return_ratio_measured"] is False
     assert result["all_loops_nulled_base_stability"] == "not_verified"
 
+    # Build a deck where the complete parallel feedback branch is removed and
+    # the separately named DC restoration resistor is physically present.
+    deck_lines = [
+        line for line in deck.splitlines()
+        if line.split()[:1] and line.split()[0].casefold() not in {ref.casefold() for ref in refs}
+    ]
+    deck_lines.append(
+        f"{restoration['reference']} {restoration['node_a']} "
+        f"{restoration['node_b']} {restoration['resistance_ohm']}"
+    )
+    cut_deck = "\\n".join(deck_lines) + "\\n"
+    deck_checked = validate_vendor_tia_feedback_cut_plan(
+        port, refs, restoration, deck_text=cut_deck
+    )
+    assert deck_checked["deck_topology_checked"] is True
+    assert deck_checked["deck_topology_evidence"]["interrupted_elements_absent"] is True
+    assert deck_checked["deck_topology_evidence"]["restoration_element_present"] is True
+
+    still_feedback = deck + "\\n" + cut_deck
+    with pytest.raises(ValueError, match="still present"):
+        validate_vendor_tia_feedback_cut_plan(
+            port, refs, restoration, deck_text=still_feedback
+        )
+
+    wrong_restore = cut_deck.replace(
+        f"{restoration['reference']} {restoration['node_a']} {restoration['node_b']} 1000000000.0",
+        f"{restoration['reference']} WRONG_NODE {restoration['node_b']} 1000000000.0",
+    )
+    with pytest.raises(ValueError, match="endpoints"):
+        validate_vendor_tia_feedback_cut_plan(
+            port, refs, restoration, deck_text=wrong_restore
+        )
+
 
 def test_vendor_tia_feedback_cut_plan_rejects_partial_or_unsafe_restoration(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import (
