@@ -6,6 +6,51 @@ operating limits must be checked against its datasheet.
 """
 from __future__ import annotations
 
+
+def evaluate_vendor_tia_feedback_manifest_readiness(
+    manifest: dict[str, Any],
+    validation_evidence: dict[str, bool],
+) -> dict[str, Any]:
+    """Fail-closed readiness gate for a vendor-TIA feedback experiment plan.
+
+    This checks that every required gate has an explicit True evidence flag.
+    It does not itself generate/inspect SPICE topology or validate the evidence;
+    callers remain responsible for deriving each flag from independent checks.
+    """
+    if not isinstance(manifest, dict):
+        raise TypeError("manifest must be a dictionary.")
+    if not isinstance(validation_evidence, dict):
+        raise TypeError("validation_evidence must be a dictionary.")
+    if manifest.get("schema") != "n2s.vendor-tia-feedback-experiment-manifest/v1":
+        raise ValueError("Unsupported vendor-TIA feedback manifest schema.")
+    required = manifest.get("required_validation_gates")
+    if not isinstance(required, list) or not required or any(
+        not isinstance(item, str) or not item for item in required
+    ):
+        raise ValueError("Manifest must declare non-empty validation gate names.")
+    if len(set(required)) != len(required):
+        raise ValueError("Manifest validation gate names must be unique.")
+    missing = [name for name in required if name not in validation_evidence]
+    failed = [name for name in required if validation_evidence.get(name) is not True]
+    ready = not missing and not failed
+    return {
+        "schema": "n2s.vendor-tia-feedback-manifest-readiness/v1",
+        "ready": ready,
+        "status": "ready_for_independent_review" if ready else "planning_only",
+        "required_gate_count": len(required),
+        "satisfied_gate_count": sum(validation_evidence.get(name) is True for name in required),
+        "missing_evidence": missing,
+        "unsatisfied_gates": failed,
+        "extra_evidence_keys": sorted(set(validation_evidence) - set(required)),
+        "interpretation": (
+            "All named validation gates have explicit True evidence flags; this is a "
+            "readiness bookkeeping result, not proof that the evidence is correct."
+            if ready else
+            "At least one required gate is missing or not explicitly True; the plan "
+            "must remain planning_only."
+        ),
+    }
+
 import hashlib
 import math
 import re
