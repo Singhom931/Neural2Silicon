@@ -1413,13 +1413,13 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             node: float(output_voltages[node]) for node in required_op_nodes
         }
         operating_points.append(operating_point)
-        source_voltages = {
-            node: operating_point[node]
-            for node in ("port_src_1", "port_src_2")
+        injection_source_voltages = {
+            "port_1_v": operating_point["port_src_1"] - operating_point["port_ret_1"],
+            "port_2_v": operating_point["port_src_2"] - operating_point["port_ret_2"],
         }
         source_dc_errors = {
             node: float(value)
-            for node, value in source_voltages.items()
+            for node, value in injection_source_voltages.items()
         }
         restoration_currents = {
             "port_1_a": (
