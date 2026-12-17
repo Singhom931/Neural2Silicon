@@ -183,7 +183,67 @@ def evaluate_vendor_tia_feedback_manifest_readiness(
         raise ValueError("Manifest validation gate names must be unique.")
     missing = [name for name in required if name not in validation_evidence]
     failed = [name for name in required if validation_evidence.get(name) is not True]
-    ready = not missing and not failed
+
+    # Evidence flags cannot promote a manifest that still declares its physical
+    # experiment unresolved. Keep this validator intentionally fail-closed: the
+    # caller must first replace every planning placeholder with reviewed artifacts.
+    structural_failures: list[str] = []
+    dimension = manifest.get("dimension")
+    ports = manifest.get("ports")
+    sequence = manifest.get("sequential_neutralization_order")
+    if type(dimension) is not int or dimension <= 0:
+        structural_failures.append("manifest_dimension_is_invalid")
+    if not isinstance(ports, list) or len(ports) != dimension:
+        structural_failures.append("manifest_port_inventory_is_incomplete")
+    else:
+        seen_ids: set[str] = set()
+        for port in ports:
+            if not isinstance(port, dict):
+                structural_failures.append("manifest_port_entry_is_invalid")
+                continue
+            loop_id = port.get("loop_id")
+            if not isinstance(loop_id, str) or not loop_id or loop_id in seen_ids:
+                structural_failures.append("manifest_loop_ids_are_missing_or_duplicated")
+            else:
+                seen_ids.add(loop_id)
+            if not isinstance(port.get("physical_branch_elements"), list) or not port["physical_branch_elements"]:
+                structural_failures.append(f"{loop_id or 'unknown'}:physical_branch_inventory_missing")
+            for field, unresolved in (
+                ("injection_source_pair", "not_designed"),
+                ("source_polarity", "not_validated"),
+                ("probe_mapping", "not_validated"),
+                ("return_ratio_column", "not_extracted"),
+            ):
+                if port.get(field) == unresolved:
+                    structural_failures.append(f"{loop_id or 'unknown'}:{field}_unresolved")
+            if port.get("dc_restoration_required") is not True:
+                structural_failures.append(f"{loop_id or 'unknown'}:dc_restoration_contract_missing")
+            if port.get("non_injected_loops_must_remain_terminated") is not True:
+                structural_failures.append(f"{loop_id or 'unknown'}:termination_contract_missing")
+    loop_order = manifest.get("loop_order")
+    if not isinstance(loop_order, list) or len(loop_order) != dimension or len(set(loop_order)) != dimension:
+        structural_failures.append("manifest_loop_order_is_invalid")
+    if not isinstance(sequence, list) or len(sequence) != dimension:
+        structural_failures.append("manifest_sequential_order_is_incomplete")
+    else:
+        for index, step in enumerate(sequence):
+            if not isinstance(step, dict):
+                structural_failures.append(f"sequence_step_{index}_is_invalid")
+                continue
+            expected_loop = loop_order[index] if isinstance(loop_order, list) and index < len(loop_order) else None
+            if (
+                step.get("step") != index
+                or step.get("measured_loop") != expected_loop
+                or step.get("previously_neutralized_loops") != loop_order[:index]
+                or step.get("remaining_loops_terminated") != loop_order[index + 1:]
+                or step.get("deck_topology_verified") is not True
+            ):
+                structural_failures.append(f"sequence_step_{index}_is_not_topology_verified")
+    if manifest.get("status") == "planning_only":
+        structural_failures.append("manifest_status_is_planning_only")
+    if manifest.get("return_ratio_matrix_extracted") is not True:
+        structural_failures.append("return_ratio_matrix_not_extracted")
+    ready = not missing and not failed and not structural_failures
     return {
         "schema": "n2s.vendor-tia-feedback-manifest-readiness/v1",
         "ready": ready,
@@ -192,13 +252,15 @@ def evaluate_vendor_tia_feedback_manifest_readiness(
         "satisfied_gate_count": sum(validation_evidence.get(name) is True for name in required),
         "missing_evidence": missing,
         "unsatisfied_gates": failed,
+        "structural_failures": structural_failures,
         "extra_evidence_keys": sorted(set(validation_evidence) - set(required)),
         "interpretation": (
-            "All named validation gates have explicit True evidence flags; this is a "
-            "readiness bookkeeping result, not proof that the evidence is correct."
+            "All evidence flags are explicit True and the manifest no longer contains "
+            "unresolved planning placeholders. This is still a readiness bookkeeping "
+            "result, not proof that the evidence is correct."
             if ready else
-            "At least one required gate is missing or not explicitly True; the plan "
-            "must remain planning_only."
+            "Evidence flags or manifest structure remain incomplete; the plan must "
+            "remain planning_only."
         ),
     }
 
