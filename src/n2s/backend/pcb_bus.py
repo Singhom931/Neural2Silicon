@@ -177,9 +177,8 @@ def build_bus_routes(
                     foreign_y - branch_y_max[None, :],
                 )
                 branch_distances = np.hypot(dx_to_branches, dy_to_branches)
-                branch_distances[
-                    np.abs(endpoint_y - candidate_y)[None, :] <= 1e-9
-                ] = np.inf
+                zero_length_branches = np.abs(endpoint_y - candidate_y) <= 1e-9
+                branch_distances[:, zero_length_branches] = np.inf
                 candidate_min_distance = float(np.min(branch_distances))
                 if has_horizontal_trunk:
                     dx_to_trunk = np.maximum(
