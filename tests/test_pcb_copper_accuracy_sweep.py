@@ -31,10 +31,12 @@ def test_pcb_copper_accuracy_sweep_checks_multiple_input_vectors(tmp_path):
         "basis_0", "basis_1", "basis_2", "basis_3", "mixed_signed"
     }
 
+    weights = np.asarray(report["weights"], dtype=np.float64)
     for vector_case in report["vectors"].values():
         vector = np.asarray(vector_case["input"], dtype=np.float64)
         reference = np.asarray(vector_case["quantized_python_output"], dtype=np.float64)
         assert reference.shape == (4,)
+        np.testing.assert_allclose(reference, weights @ vector, rtol=1e-12, atol=1e-12)
         assert vector_case["ideal_matrix_check"]["passed"]
         assert vector_case["ideal_matrix_check"]["max_absolute_error"] < 1e-5
         for case_name in (
