@@ -215,6 +215,17 @@ neutralization and base-network stability.
 
 ## Eight-port basis-excitation validation boundary
 
+## Machine-readable scope in multiport reports
+
+The scalable basis-excitation helper now tags both its generated-deck metadata and
+its completed ngspice report with `measurement_kind = controlled_transfer_matrix`.
+It also records `loop_gain_extracted = false`,
+`return_ratio_matrix_extracted = false`,
+`all_loops_nulled_base_stability = not_verified`, and
+`hardware_qualification = false`. These fields are intentional fail-closed metadata:
+they prevent the successful basis-excitation simulation from being consumed as
+feedback return-ratio or stability evidence by downstream tooling.
+
 The scalable reference helper, `generate_coupled_multiport_reference_decks()`
 and `run_coupled_multiport_reference_analysis()`, now exercises an eight-port
 basis-excitation pipeline with ngspice. Each run excites one independent input
