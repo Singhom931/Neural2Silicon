@@ -92,6 +92,17 @@ def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
     assert len({row["pad_id"] for row in terminal_rows}) == 64
     assert manifest["terminal_assignment"]["logical_node_count"] == 12
     assert manifest["status"] == "prepared_not_solved"
+    assert len(manifest["reference_bundle_sha256"]) == 64
+    assert set(manifest["reference_file_sha256"]) == {
+        "crossbar.kicad_pcb", "geometry_report.json", "resistor_routes.json",
+        "bus_routes.json", "electrical_topology.json",
+        "bus_resistance_network.json", "kicad_board_report.json",
+        "siwave_validation/copper_routes.csv",
+        "siwave_validation/terminal_coordinates.csv",
+    }
+    for digest in manifest["reference_file_sha256"].values():
+        assert len(digest) == 64
+        assert all(character in "0123456789abcdef" for character in digest)
 
 
 def test_prepare_siwave_rejects_net_tie_board_as_primary_import(tmp_path):
