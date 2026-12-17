@@ -475,6 +475,7 @@ def test_run_bus_aware_multiport_admittance_reconstructs_matrix_and_reports_reci
     assert report["basis_run_count"] == 2
     assert report["simulation_performed"] is True
     assert report["reciprocity"]["within_tolerance"] is True
+    assert report["reciprocity"]["absolute_error_siemens"] == pytest.approx([0.0, 0.0])
     matrix = report["admittance_siemens"]
     assert matrix[0][0][0] == {"real": 2.0, "imag": 0.0}
     assert matrix[0][0][1] == {"real": -0.5, "imag": 0.0}
