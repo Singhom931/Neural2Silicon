@@ -1472,6 +1472,112 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         if not math.isfinite(float(value)) or value < 0:
             raise ValueError(f"{name} must be finite and non-negative.")
 
+    contract = reference.get("injection_contract")
+    if not isinstance(contract, dict):
+        raise ValueError("reference must include an injection_contract mapping.")
+    expected_contract = {
+        "dc_source_value_v": 0.0,
+        "excited_ac_source_value_v": 1.0,
+        "non_excited_ac_source_value_v": 0.0,
+        "dc_restoration_resistor_per_port": True,
+        "restoration_reference_node": "REF",
+        "reference_node_ac_grounded": True,
+        "dc_operating_point_preserved_by_source_pair": True,
+    }
+    if contract != expected_contract:
+        raise ValueError("Feedback reference injection_contract does not match the supported DC-restoration contract.")
+    declared_resistance = float(reference.get("injection_resistance_ohm", float("nan")))
+    declared_reference_voltage = float(reference.get("reference_voltage_v", float("nan")))
+    if not math.isfinite(declared_resistance) or declared_resistance <= 0:
+        raise ValueError("Feedback reference injection_resistance_ohm must be positive and finite.")
+    if not math.isfinite(declared_reference_voltage):
+        raise ValueError("Feedback reference reference_voltage_v must be finite.")
+    source_ac_values = []
+    for port_index, deck_text in enumerate(decks, start=1):
+        devices = {}
+        in_control = False
+        for line_number, raw_line in enumerate(deck_text.splitlines(), start=1):
+            line = raw_line.strip()
+            if not line or line.startswith("*"):
+                continue
+            directive = line.casefold()
+            if directive == ".control":
+                if in_control:
+                    raise ValueError(f"Nested .control block in feedback excitation {port_index}.")
+                in_control = True
+                continue
+            if directive == ".endc":
+                if not in_control:
+                    raise ValueError(f"Unexpected .endc in feedback excitation {port_index}.")
+                in_control = False
+                continue
+            if in_control:
+                continue
+            if line.startswith("+"):
+                raise ValueError("Feedback reference deck continuations are not supported.")
+            tokens = line.split()
+            key = tokens[0].casefold()
+            if key in devices:
+                raise ValueError(f"Duplicate device {tokens[0]!r} in feedback excitation {port_index}.")
+            devices[key] = tokens
+        if in_control:
+            raise ValueError(f"Unterminated .control block in feedback excitation {port_index}.")
+        for source_index in (1, 2):
+            source = devices.get(f"v_inj_{source_index}")
+            restore = devices.get(f"r_restore_{source_index}")
+            if source is None or len(source) != 6 or source[1].casefold() != f"port_src_{source_index}" or source[2].casefold() != f"port_ret_{source_index}":
+                raise ValueError(f"Feedback excitation {port_index} has an invalid V_INJ_{source_index} source topology.")
+            if source[3].casefold() != "dc":
+                raise ValueError(f"V_INJ_{source_index} must declare DC before AC.")
+            try:
+                source_dc = float(source[4])
+                source_ac = float(source[5]) if source[5].casefold() != "ac" else float(source[6])
+            except (ValueError, IndexError):
+                # The supported SPICE grammar is exactly: Vname n+ n- DC value AC value.
+                if len(source) == 7 and source[5].casefold() == "ac":
+                    try:
+                        source_ac = float(source[6])
+                    except ValueError:
+                        raise ValueError(f"V_INJ_{source_index} has a non-numeric AC value.") from None
+                else:
+                    raise ValueError(f"V_INJ_{source_index} has a malformed DC/AC declaration.") from None
+            if source_dc != 0.0 or not math.isfinite(source_ac):
+                raise ValueError(f"V_INJ_{source_index} must have finite AC magnitude and exactly zero DC.")
+            if restore is None or len(restore) != 4 or restore[1].casefold() != f"port_ret_{source_index}" or restore[2].casefold() != "ref":
+                raise ValueError(f"R_RESTORE_{source_index} must connect port_ret_{source_index} to REF.")
+            try:
+                restore_ohm = float(restore[3])
+            except ValueError:
+                raise ValueError(f"R_RESTORE_{source_index} must have a numeric resistance.") from None
+            if not math.isfinite(restore_ohm) or not math.isclose(restore_ohm, declared_resistance, rel_tol=1e-12, abs_tol=0.0):
+                raise ValueError(f"R_RESTORE_{source_index} differs from the declared injection resistance.")
+            source_ac_values.append((port_index, source_index, source_ac))
+        vref = devices.get("vref")
+        if vref is None or len(vref) != 6 or vref[1].casefold() != "ref" or vref[2] != "0":
+            raise ValueError(f"Feedback excitation {port_index} is missing the VREF source to ground.")
+        try:
+            vref_dc = float(vref[4])
+            vref_ac = float(vref[5]) if vref[5].casefold() != "ac" else float(vref[6])
+        except (ValueError, IndexError):
+            if len(vref) == 7 and vref[5].casefold() == "ac":
+                vref_ac = float(vref[6])
+                vref_dc = float(vref[4])
+            else:
+                raise ValueError("VREF must declare DC and AC values.") from None
+        if vref_dc != declared_reference_voltage or vref_ac != 0.0:
+            raise ValueError("VREF must retain its declared DC value and be AC-grounded.")
+        if any(ref not in devices for ref in ("e_map_1_1", "e_map_1_2", "e_map_2_1", "e_map_2_2")):
+            raise ValueError(f"Feedback excitation {port_index} is missing a controlled map branch.")
+        controls = [line.strip().casefold() for line in deck_text.splitlines() if line.strip().casefold() == ".control"]
+        if len(controls) != 1:
+            raise ValueError(f"Feedback excitation {port_index} must contain exactly one .control block.")
+    expected_columns = {
+        (1, 1): 1.0, (1, 2): 0.0,
+        (2, 1): 0.0, (2, 2): 1.0,
+    }
+    if {(run, source): value for run, source, value in source_ac_values} != expected_columns:
+        raise ValueError("Feedback excitation decks must contain the exact two-port unit-basis AC source pattern.")
+
     destination = Path(output_dir).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
     columns = []
