@@ -164,6 +164,9 @@ def test_compare_siwave_rejects_duplicate_route_source_ids(tmp_path):
     routes = json.loads(route_path.read_text())
     routes["routes"].append(dict(routes["routes"][0]))
     route_path.write_text(json.dumps(routes))
+    # Re-fingerprint the intentionally malformed source so the comparator
+    # reaches the duplicate-ID guard rather than stopping at provenance.
+    prepare_siwave_validation_package(generated)
     csv_path = tmp_path / "measurements.csv"
     csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\\n")
     with pytest.raises(ValueError, match="duplicate route IDs"):
@@ -178,6 +181,8 @@ def test_compare_siwave_rejects_bus_and_weight_id_collision(tmp_path):
     network = json.loads(network_path.read_text())
     network["elements"][0]["reference"] = topology["elements"][0]["route_id"]
     network_path.write_text(json.dumps(network))
+    # Rebuild the handoff fingerprint for this intentionally altered model.
+    prepare_siwave_validation_package(generated)
     csv_path = tmp_path / "measurements.csv"
     csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\\n")
     with pytest.raises(ValueError, match="identifiers collide"):
