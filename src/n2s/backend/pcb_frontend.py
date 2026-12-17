@@ -1312,6 +1312,108 @@ def analyze_linear_base_poles(
     }
 
 
+def derive_passive_rc_state_matrix(
+    conductance_matrix_siemens: np.ndarray,
+    capacitance_matrix_farad: np.ndarray,
+    *,
+    node_names: tuple[str, ...] | None = None,
+    symmetry_tolerance: float = 1e-10,
+) -> dict[str, Any]:
+    """Derive x_dot = A x for a declared passive nodal RC network.
+
+    The network is represented by G x + C x_dot = 0, where G and C are
+    grounded nodal conductance/capacitance matrices. Both matrices must be
+    finite, symmetric and positive definite; this excludes floating-node
+    singularities and active/indefinite networks from this passive helper.
+
+    This derives poles from an explicitly supplied RC model. It does not infer
+    G/C from a SPICE deck, prove a loop-neutralization topology, or establish
+    that the model represents a vendor TIA's all-loops-nulled base.
+    """
+    conductance = np.asarray(conductance_matrix_siemens, dtype=np.float64)
+    capacitance = np.asarray(capacitance_matrix_farad, dtype=np.float64)
+    if (
+        conductance.ndim != 2
+        or conductance.shape[0] != conductance.shape[1]
+        or conductance.shape[0] == 0
+        or not np.all(np.isfinite(conductance))
+    ):
+        raise ValueError("conductance_matrix_siemens must be a non-empty finite square matrix.")
+    if capacitance.shape != conductance.shape or not np.all(np.isfinite(capacitance)):
+        raise ValueError("capacitance_matrix_farad must be finite and match the conductance matrix shape.")
+    tolerance = float(symmetry_tolerance)
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("symmetry_tolerance must be finite and non-negative.")
+    scale_g = max(1.0, float(np.max(np.abs(conductance))))
+    scale_c = max(1.0, float(np.max(np.abs(capacitance))))
+    if not np.allclose(conductance, conductance.T, rtol=tolerance, atol=tolerance * scale_g):
+        raise ValueError("Conductance matrix must be symmetric.")
+    if not np.allclose(capacitance, capacitance.T, rtol=tolerance, atol=tolerance * scale_c):
+        raise ValueError("Capacitance matrix must be symmetric.")
+    try:
+        np.linalg.cholesky(conductance)
+    except np.linalg.LinAlgError:
+        raise ValueError("Conductance matrix must be positive definite (grounded, passive RC network).") from None
+    try:
+        capacitance_factor = np.linalg.cholesky(capacitance)
+    except np.linalg.LinAlgError:
+        raise ValueError("Capacitance matrix must be positive definite (no floating or zero-capacitance states).") from None
+
+    dimension = conductance.shape[0]
+    if node_names is None:
+        names = tuple(f"node_{index + 1}" for index in range(dimension))
+    else:
+        names = node_names
+    if (
+        not isinstance(names, tuple)
+        or len(names) != dimension
+        or any(not isinstance(name, str) or not name.strip() for name in names)
+        or len(set(names)) != len(names)
+    ):
+        raise ValueError("node_names must contain one distinct non-empty name per state.")
+
+    # Solve C A = -G rather than explicitly inverting C.
+    state_matrix = -np.linalg.solve(capacitance, conductance)
+    poles = np.linalg.eigvals(state_matrix.astype(np.complex128))
+    sorted_poles = sorted(
+        (complex(pole) for pole in poles),
+        key=lambda pole: (float(pole.real), float(pole.imag)),
+    )
+    max_real = float(max(pole.real for pole in sorted_poles))
+    return {
+        "schema": "n2s.passive-rc-state-model/v1",
+        "node_names": list(names),
+        "state_dimension": int(dimension),
+        "conductance_matrix_siemens": conductance.tolist(),
+        "capacitance_matrix_farad": capacitance.tolist(),
+        "state_matrix_per_s": state_matrix.tolist(),
+        "poles_per_s": [
+            {"real": float(pole.real), "imag": float(pole.imag)}
+            for pole in sorted_poles
+        ],
+        "maximum_pole_real_part_per_s": max_real,
+        "classification": (
+            "asymptotically_stable" if max_real < 0.0
+            else "marginal_or_unresolved" if max_real == 0.0
+            else "unstable"
+        ),
+        "derivation": "state_matrix = -solve(C, G) for G*x + C*xdot = 0",
+        "passivity_checks": {
+            "conductance_symmetric": True,
+            "capacitance_symmetric": True,
+            "conductance_positive_definite": True,
+            "capacitance_positive_definite": True,
+        },
+        "topology_inferred_from_spice": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "interpretation": (
+            "Pole classification for the explicitly declared passive nodal RC "
+            "model. It is not extracted from a SPICE deck and is not evidence "
+            "that this model is an all-loops-nulled TIA network."
+        ),
+    }
+
+
 def generate_dc_restored_coupled_feedback_port_reference_decks(
     *,
     matrix_gains: tuple[tuple[float, float], tuple[float, float]] = (
