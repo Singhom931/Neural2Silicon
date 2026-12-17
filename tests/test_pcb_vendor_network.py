@@ -935,7 +935,7 @@ def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, 
     assert len(graph["nulled_input_voltage_sources"]) == 4
     assert all(graph["pairwise_shortest_paths"].values())
     assert any(
-        edge["kind"] == "independent_voltage_source_nulled_to_ac_short"
+        edge["kind"] == "ideal_voltage_source_ac_short"
         for path in graph["pairwise_shortest_paths"].values()
         for edge in path
     )
@@ -948,7 +948,7 @@ def test_vendor_tia_feedback_topology_audit_tracks_zero_ohm_input_links(prototyp
     design, routes, network = prototype
     model = tmp_path / "zero_driver_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
