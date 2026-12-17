@@ -1243,6 +1243,90 @@ def test_vendor_tia_feedback_audit_builds_ordered_multiport_experiment_manifest(
 
 
 
+def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_feedback_cut_plan,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "cut_plan_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    port = audit["loops"][0]["candidate_break_port"]
+    refs = [branch["reference"] for branch in port["branches"]]
+    restoration = {
+        "reference": "R_DC_RESTORE_P_0",
+        "kind": "resistor",
+        "node_a": port["terminal_positive"],
+        "node_b": port["terminal_negative"],
+        "resistance_ohm": 1e9,
+    }
+
+    result = validate_vendor_tia_feedback_cut_plan(port, refs, restoration)
+    assert result["valid"] is True
+    assert result["status"] == "topology_contract_satisfied"
+    assert result["interrupted_element_references"] == refs
+    assert result["interrupted_element_count"] == 2
+    assert result["dc_restoration"]["resistance_ohm"] == pytest.approx(1e9)
+    assert result["dc_operating_point_verified"] is False
+    assert result["injection_topology_generated"] is False
+    assert result["return_ratio_measured"] is False
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
+
+
+def test_vendor_tia_feedback_cut_plan_rejects_partial_or_unsafe_restoration(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_feedback_cut_plan,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "cut_plan_invalid_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    port = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]["candidate_break_port"]
+    refs = [branch["reference"] for branch in port["branches"]]
+    restoration = {
+        "reference": "R_DC_RESTORE",
+        "kind": "resistor",
+        "node_a": port["terminal_positive"],
+        "node_b": port["terminal_negative"],
+        "resistance_ohm": 1e9,
+    }
+    with pytest.raises(ValueError, match="every parallel feedback element"):
+        validate_vendor_tia_feedback_cut_plan(port, refs[:1], restoration)
+    with pytest.raises(ValueError, match="every parallel feedback element"):
+        validate_vendor_tia_feedback_cut_plan(port, refs + ["R_UNRELATED"], restoration)
+
+    for field, value in (
+        ("reference", "C_DC_RESTORE"),
+        ("kind", "capacitor"),
+        ("node_a", port["terminal_negative"]),
+        ("resistance_ohm", 0.0),
+    ):
+        invalid = {**restoration, field: value}
+        with pytest.raises(ValueError, match="DC restoration"):
+            validate_vendor_tia_feedback_cut_plan(port, refs, invalid)
+
+    invalid_contract = {**port, "cut_contract": {
+        **port["cut_contract"], "element_references": [refs[0]]
+    }}
+    with pytest.raises(ValueError, match="contract element inventory"):
+        validate_vendor_tia_feedback_cut_plan(invalid_contract, refs, restoration)
+
+
 def test_vendor_tia_feedback_manifest_readiness_fails_closed(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import (
         audit_vendor_tia_feedback_topology,
