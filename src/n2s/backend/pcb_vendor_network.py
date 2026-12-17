@@ -686,6 +686,32 @@ def audit_vendor_tia_feedback_topology(
         for role, pin in zip(pin_order, model_pins)
     }
 
+    expected_feedback_refs = {
+        f"r_fb_{polarity}_{row}".casefold()
+        for row in range(rows) for polarity in ("P", "N")
+    }
+    if feedback_capacitance > 0:
+        expected_feedback_refs.update({
+            f"c_fb_{polarity}_{row}".casefold()
+            for row in range(rows) for polarity in ("P", "N")
+        })
+    actual_feedback_resistors = {
+        reference for reference in devices
+        if reference.startswith("r_fb_")
+    }
+    actual_feedback_capacitors = {
+        reference for reference in devices
+        if reference.startswith("c_fb_")
+    }
+    actual_feedback_refs = actual_feedback_resistors | actual_feedback_capacitors
+    missing_feedback = sorted(expected_feedback_refs - actual_feedback_refs)
+    unexpected_feedback = sorted(actual_feedback_refs - expected_feedback_refs)
+    if missing_feedback or unexpected_feedback:
+        raise ValueError(
+            "Feedback branch inventory does not exactly match the generated channels "
+            f"(missing={missing_feedback}, unexpected={unexpected_feedback})."
+        )
+
     loops = []
     for row in range(rows):
         for polarity in ("P", "N"):
@@ -770,32 +796,6 @@ def audit_vendor_tia_feedback_topology(
                     "return_ratio_measurement": "not_performed",
                 },
             })
-
-    expected_feedback_refs = {
-        f"r_fb_{polarity}_{row}".casefold()
-        for row in range(rows) for polarity in ("P", "N")
-    }
-    if feedback_capacitance > 0:
-        expected_feedback_refs.update({
-            f"c_fb_{polarity}_{row}".casefold()
-            for row in range(rows) for polarity in ("P", "N")
-        })
-    actual_feedback_resistors = {
-        reference for reference in devices
-        if reference.startswith("r_fb_")
-    }
-    actual_feedback_capacitors = {
-        reference for reference in devices
-        if reference.startswith("c_fb_")
-    }
-    actual_feedback_refs = actual_feedback_resistors | actual_feedback_capacitors
-    missing_feedback = sorted(expected_feedback_refs - actual_feedback_refs)
-    unexpected_feedback = sorted(actual_feedback_refs - expected_feedback_refs)
-    if missing_feedback or unexpected_feedback:
-        raise ValueError(
-            "Feedback branch inventory does not exactly match the generated channels "
-            f"(missing={missing_feedback}, unexpected={unexpected_feedback})."
-        )
 
     # Build the passive interconnect coupling graph with independent input
     # voltage sources nulled (ideal voltage sources become AC shorts). Keep
