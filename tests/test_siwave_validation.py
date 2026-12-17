@@ -398,6 +398,50 @@ def test_compare_siwave_admittance_rejects_tampered_export(tmp_path):
         compare_siwave_admittance_export(generated, export_path)
 
 
+def test_compare_siwave_admittance_reports_material_matrix_mismatch(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, reference_matrix = _write_admittance_reference(generated)
+    payload["admittance_siemens"][1][0][1]["real"] = -0.40
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+
+    report = compare_siwave_admittance_export(
+        generated, export_path,
+        absolute_tolerance_siemens=1e-8,
+        relative_tolerance=1e-4,
+    )
+    assert report["status"] == "failed"
+    assert report["failed_entry_count"] == 2
+    assert report["maximum_absolute_error_siemens"] == pytest.approx(0.15)
+
+
+def test_compare_siwave_admittance_rejects_missing_provenance(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    export_path = tmp_path / "siwave_y.json"
+    export_path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="sidecar is required"):
+        compare_siwave_admittance_export(generated, export_path)
+
+
+def test_compare_siwave_admittance_rejects_missing_extraction_field(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    del payload["extraction"]["reference_ground"]
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+
+    with pytest.raises(ValueError, match="reference_ground"):
+        compare_siwave_admittance_export(generated, export_path)
+
+
 def test_compare_siwave_export_rejects_duplicate_csv_headers(tmp_path):
     generated = tmp_path / "generated"
     _write_fixture(generated)
