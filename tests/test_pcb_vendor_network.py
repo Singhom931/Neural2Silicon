@@ -1566,3 +1566,94 @@ def test_vendor_tia_feedback_manifest_readiness_rejects_ambiguous_port_mapping(
     result = evaluate_vendor_tia_feedback_manifest_readiness(candidate, evidence)
     assert result["ready"] is False
     assert expected_failure in result["structural_failures"]
+
+
+def test_vendor_tia_multiport_feedback_cut_plan_validates_all_ports(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_multiport_feedback_cut_plan,
+    )
+    design, routes, network = prototype
+    model = tmp_path / "multi_cut_amp.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    manifest = audit["multiport_experiment_manifest"]
+    plans = []
+    removed = set()
+    restore_lines = []
+    for loop_id, loop in zip(manifest["loop_order"], audit["loops"]):
+        port = loop["candidate_break_port"]
+        refs = [branch["reference"] for branch in port["branches"]]
+        removed.update(ref.casefold() for ref in refs)
+        restoration = {
+            "reference": f"R_DC_RESTORE_{loop_id}",
+            "kind": "resistor",
+            "node_a": port["terminal_positive"],
+            "node_b": port["terminal_negative"],
+            "resistance_ohm": 1e9,
+        }
+        restore_lines.append(
+            f"{restoration['reference']} {restoration['node_a']} {restoration['node_b']} 1e9"
+        )
+        plans.append({
+            "loop_id": loop_id,
+            "candidate_break_port": port,
+            "interrupted_element_references": refs,
+            "dc_restoration": restoration,
+        })
+    cut_lines = [
+        line for line in deck.splitlines()
+        if not (line.split()[:1] and line.split()[0].casefold() in removed)
+    ]
+    cut_deck = "\n".join(cut_lines + restore_lines) + "\n"
+    result = validate_vendor_tia_multiport_feedback_cut_plan(manifest, plans, deck_text=cut_deck)
+    assert result["valid"] is True
+    assert result["dimension"] == 8
+    assert result["validated_loop_ids"] == manifest["loop_order"]
+    assert result["total_interrupted_element_count"] == 16
+    assert result["deck_topology_checked"] is True
+    assert all(item["deck_topology_checked"] for item in result["per_port"])
+    assert result["dc_operating_point_verified"] is False
+    assert result["return_ratio_matrix_measured"] is False
+
+
+def test_vendor_tia_multiport_feedback_cut_plan_rejects_reuse_and_bad_order(prototype, tmp_path):
+    from copy import deepcopy
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_multiport_feedback_cut_plan,
+    )
+    design, routes, network = prototype
+    model = tmp_path / "multi_cut_invalid_amp.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    manifest = audit["multiport_experiment_manifest"]
+    plans = []
+    for loop_id, loop in zip(manifest["loop_order"], audit["loops"]):
+        port = loop["candidate_break_port"]
+        plans.append({
+            "loop_id": loop_id,
+            "candidate_break_port": port,
+            "interrupted_element_references": [branch["reference"] for branch in port["branches"]],
+            "dc_restoration": {
+                "reference": f"R_DC_RESTORE_{loop_id}",
+                "kind": "resistor",
+                "node_a": port["terminal_positive"],
+                "node_b": port["terminal_negative"],
+                "resistance_ohm": 1e9,
+            },
+        })
+    reused = deepcopy(plans)
+    reused[1]["dc_restoration"]["reference"] = reused[0]["dc_restoration"]["reference"]
+    with pytest.raises(ValueError, match="reused across ports"):
+        validate_vendor_tia_multiport_feedback_cut_plan(manifest, reused)
+    reordered = deepcopy(plans)
+    reordered[0], reordered[1] = reordered[1], reordered[0]
+    with pytest.raises(ValueError, match="order mismatch"):
+        validate_vendor_tia_multiport_feedback_cut_plan(manifest, reordered)
