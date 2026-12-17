@@ -388,3 +388,40 @@ print(json.dumps({
     assert report["ideal_exit_code"] == 0
     assert report["total_resistors"] > 512
     assert report["max_deviation_from_ideal_v"] >= 0
+
+def test_generate_bus_aware_multiport_admittance_decks_builds_all_boundary_basis_runs():
+    from n2s.backend.pcb_network import generate_bus_aware_multiport_admittance_decks
+
+    weights = np.array([
+        [1.0, -0.5, 0.25, 0.0],
+        [-0.25, 0.75, 0.0, -1.0],
+        [0.5, 0.125, -0.75, 0.25],
+        [0.0, -0.5, 1.0, -0.25],
+    ], dtype=np.float64)
+    design = encode_fixed_weight_matrix(weights)
+    routes = build_resistor_routes(design)
+    buses = build_bus_routes(routes)
+    network = build_bus_resistance_network(buses)
+    reference = generate_bus_aware_multiport_admittance_decks(
+        design, network, routes
+    )
+
+    assert reference["schema"] == "n2s.pcb-boundary-admittance-decks/v1"
+    assert reference["port_count"] == 12
+    assert reference["basis_excitation_count"] == 12
+    assert len(reference["decks"]) == 12
+    assert reference["measurement_kind"] == "passive_boundary_port_admittance_matrix"
+    assert reference["feedback_return_ratio_extracted"] is False
+    assert reference["tia_stability_assessed"] is False
+    for column, deck in enumerate(reference["decks"]):
+        sources = [
+            line for line in deck.splitlines()
+            if line.startswith("VPORT_")
+        ]
+        assert len(sources) == 12
+        for row, source in enumerate(sources):
+            assert source.endswith(f"AC {1 if row == column else 0}")
+        assert "wrdata pcb_boundary_y.dat" in deck
+        assert "R_P_0_0 " in deck
+        assert "R_N_3_3 " in deck
+        assert "RBUS_" in deck and "RVIA_" in deck

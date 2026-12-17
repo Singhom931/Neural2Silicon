@@ -568,3 +568,149 @@ def generate_bus_aware_finite_gain_frontend_spice_deck(
         "simulation_performed": False,
     }
     return "\n".join(lines), report
+
+def generate_bus_aware_multiport_admittance_decks(
+    design: dict[str, Any],
+    bus_network: dict[str, Any],
+    route_report: dict[str, Any],
+    *,
+    start_frequency_hz: float = 10.0,
+    stop_frequency_hz: float = 1e6,
+    points_per_decade: int = 30,
+) -> dict[str, Any]:
+    """Generate one-hot AC basis decks for the routed PCB's boundary-port Y matrix.
+
+    Every input and differential summing-bus trunk is treated as a port against
+    the common SPICE reference. One port is driven with 1 V AC per deck and all
+    other ports are held at 0 V AC. The negative of each source current is the
+    current entering the passive PCB network, so each run yields one Y-matrix
+    column. This is a passive interconnect admittance reference, not a TIA
+    feedback return-ratio or stability measurement.
+    """
+    import numpy as np
+
+    rows, columns = map(int, design["matrix_shape"])
+    if rows <= 0 or columns <= 0:
+        raise ValueError("matrix_shape dimensions must be positive.")
+    for name, value in (
+        ("start_frequency_hz", start_frequency_hz),
+        ("stop_frequency_hz", stop_frequency_hz),
+    ):
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    if start_frequency_hz <= 0 or stop_frequency_hz <= start_frequency_hz:
+        raise ValueError("AC frequency limits must be positive and increasing.")
+    if type(points_per_decade) is not int or points_per_decade < 10:
+        raise ValueError("points_per_decade must be an integer of at least 10.")
+    if bus_network.get("schema") != "n2s.pcb-copper-bus-resistance-network/v1":
+        raise ValueError("Unsupported bus resistance network schema.")
+
+    trunk_node: dict[str, str] = {}
+    for element in bus_network["elements"]:
+        if element.get("role") == "trunk":
+            trunk_node.setdefault(element["net"], element["node_a"])
+    ports = (
+        [f"VIN_{column}" for column in range(columns)]
+        + [
+            f"SUM_{polarity}_{row}"
+            for row in range(rows)
+            for polarity in ("P", "N")
+        ]
+    )
+    if set(trunk_node) != set(ports):
+        raise ValueError("Bus network does not contain exactly the expected boundary-port trunks.")
+
+    expected_pads = {
+        pad["pad_id"]
+        for route in route_report["routes"]
+        for pad in route["terminals"]
+    }
+    modeled_pads = [
+        element["node_a"].removeprefix("PAD:")
+        for element in bus_network["elements"]
+        if element.get("kind") == "via_barrel_segment"
+        and element.get("node_a", "").startswith("PAD:")
+    ]
+    if len(modeled_pads) != len(set(modeled_pads)) or set(modeled_pads) != expected_pads:
+        raise ValueError("Bus via network does not connect every matrix endpoint pad exactly once.")
+
+    cell_by_index = {
+        (int(cell["output_index"]), int(cell["input_index"])): cell
+        for cell in design["cells"]
+    }
+    if len(cell_by_index) != rows * columns:
+        raise ValueError("Design must contain exactly one matrix cell per row/column pair.")
+
+    def node(name: str) -> str:
+        return _spice_safe_node(name)
+
+    base_lines = [
+        "* Neural2Silicon passive distributed PCB boundary-port network.",
+        "* Geometry-derived matrix traces, bus copper and via barrels are resistive.",
+        "* No TIA, feedback loop, or vendor device is present in this reference.",
+        ".option numdgt=15",
+        f".temp {float(bus_network['stackup_assumption']['temperature_c']):.12g}",
+        "",
+    ]
+    for element in bus_network["elements"]:
+        resistance = float(element["resistance_ohm"])
+        if not math.isfinite(resistance) or resistance <= 0:
+            raise ValueError(f"Invalid bus resistance in {element.get('reference', 'unknown')}.")
+        base_lines.append(
+            f"{element['reference']} {node(element['node_a'])} "
+            f"{node(element['node_b'])} {resistance:.12g}"
+        )
+    for row in range(rows):
+        for column in range(columns):
+            cell = cell_by_index[(row, column)]
+            for polarity, suffix in (("positive", "P"), ("negative", "N")):
+                route_id = f"R{row}_C{column}_{suffix}"
+                resistance = float(cell[polarity]["actual_resistance_ohm"])
+                if not math.isfinite(resistance) or resistance <= 0:
+                    raise ValueError(f"Invalid matrix resistance for {route_id}.")
+                base_lines.append(
+                    f"R_{suffix}_{row}_{column} "
+                    f"{node('PAD:' + route_id + '_IN')} "
+                    f"{node('PAD:' + route_id + '_OUT')} {resistance:.12g}"
+                )
+
+    safe_ports = tuple(f"VPORT_{index:02d}" for index in range(len(ports)))
+    decks = []
+    for excited in range(len(ports)):
+        lines = list(base_lines)
+        lines.append("")
+        for index, port in enumerate(ports):
+            ac_value = 1 if index == excited else 0
+            lines.append(
+                f"{safe_ports[index]} {node(trunk_node[port])} 0 DC 0 AC {ac_value}"
+            )
+        current_vectors = " ".join(f"i({name})" for name in safe_ports)
+        lines.extend([
+            "",
+            ".control",
+            "set noaskquit",
+            "set wr_singlescale",
+            f"ac dec {points_per_decade} {start_frequency_hz:.12g} {stop_frequency_hz:.12g}",
+            f"wrdata pcb_boundary_y.dat {current_vectors}",
+            "quit",
+            ".endc",
+            ".end",
+            "",
+        ])
+        decks.append("\n".join(lines))
+
+    return {
+        "schema": "n2s.pcb-boundary-admittance-decks/v1",
+        "ports": ports,
+        "port_count": len(ports),
+        "basis_excitation_count": len(decks),
+        "decks": decks,
+        "frequency_range_hz": [float(start_frequency_hz), float(stop_frequency_hz)],
+        "points_per_decade": points_per_decade,
+        "source_current_sign_convention": "Y[row, column] = -I(VPORT_row) in the deck exciting VPORT_column with 1 V AC",
+        "measurement_kind": "passive_boundary_port_admittance_matrix",
+        "feedback_return_ratio_extracted": False,
+        "tia_stability_assessed": False,
+        "simulation_performed": False,
+        "stackup_assumption": bus_network["stackup_assumption"],
+    }

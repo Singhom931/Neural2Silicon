@@ -67,3 +67,20 @@ This is a repeatable CAD and lumped-network software prototype. It is not a fiel
 2. Add a technology-mapped SKY130 synthesis and OpenLane run when compute resources and a stable PDK environment are available; capture area, timing, congestion and physical verification reports.
 3. Define analog system-level requirements before selecting an op-amp. Add model-backed loop-gain/stability and noise analyses only after a real device and test topology are specified.
 4. Obtain board-house DFM feedback and, eventually, compare measured resistance and electrical behavior against the geometry/SPICE predictions.
+
+### Passive 12-port PCB boundary admittance reference
+
+The latest software extension adds
+`generate_bus_aware_multiport_admittance_decks()`. For the 4 × 4 matrix
+prototype it creates twelve ngspice AC basis decks: four input-bus ports and
+eight differential summing-bus ports. Each deck drives one boundary port at
+1 V AC and holds the other eleven at 0 V AC. The measured source currents,
+with the documented sign convention, form one column of the passive
+interconnect Y matrix.
+
+This closes the earlier software gap for generating a reproducible twelve-port
+passive-network reference. It includes the geometry-derived matrix resistors,
+bus segments and via-barrel resistors. It is not an Ansys SIwave result, does
+not include an active TIA or vendor model, and is not a feedback return-ratio
+matrix. The generated decks still need execution and comparison with an
+independent field-solver export before physical correlation can be claimed.
