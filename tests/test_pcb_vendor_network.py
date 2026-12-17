@@ -839,6 +839,79 @@ def test_two_loop_return_ratio_matrix_rejects_invalid_or_singular_inputs():
 
 
 
+def test_multi_loop_return_ratio_matrix_schur_decomposition_matches_determinant_for_all_orders():
+    from itertools import permutations
+
+    from n2s.backend.pcb_frontend import decompose_multi_loop_return_ratio_matrix
+
+    frequency = np.logspace(1, 5, 61)
+    s = 2j * np.pi * frequency
+    matrix = np.zeros((frequency.size, 3, 3), dtype=np.complex128)
+    gains = np.array([
+        [1.2, 0.20, -0.08],
+        [-0.15, 0.9, 0.12],
+        [0.07, -0.11, 0.7],
+    ])
+    poles = np.array([
+        [1e3, 4e3, 8e3],
+        [5e3, 2e4, 6e3],
+        [9e3, 3e3, 3e4],
+    ])
+    for row in range(3):
+        for column in range(3):
+            matrix[:, row, column] = gains[row, column] / (
+                1.0 + s / (2.0 * np.pi * poles[row, column])
+            )
+
+    names = ("input_bus", "positive_feedback", "negative_feedback")
+    reports = []
+    for order in permutations(names):
+        result = decompose_multi_loop_return_ratio_matrix(
+            frequency, matrix, loop_names=names, elimination_order=order
+        )
+        assert result["loop_elimination_order"] == list(order)
+        assert result["maximum_determinant_identity_error"] < 2e-12
+        assert result["loop_gain_extracted"] is False
+        assert result["all_loops_nulled_base_stability"] == "not_verified"
+        reports.append(
+            np.asarray(result["normalized_determinant_real"])
+            + 1j * np.asarray(result["normalized_determinant_imag"])
+        )
+
+    for report in reports[1:]:
+        np.testing.assert_allclose(report, reports[0], rtol=2e-12, atol=2e-12)
+
+
+def test_multi_loop_return_ratio_matrix_rejects_later_singular_schur_pivot():
+    from n2s.backend.pcb_frontend import decompose_multi_loop_return_ratio_matrix
+
+    frequency = np.array([10.0, 100.0, 1000.0])
+    matrix = np.zeros((3, 3, 3), dtype=np.complex128)
+    # First pivot is 2, but eliminating loop 1 leaves the second Schur
+    # pivot at -1 + 1 = 0. The routine must reject the later singular pivot.
+    matrix[:, 0, 0] = 1.0
+    matrix[:, 1, 1] = -0.5
+    matrix[:, 1, 0] = 1.0
+    matrix[:, 0, 1] = 1.0
+    with pytest.raises(ValueError, match="singular loop pivot for loop_2"):
+        decompose_multi_loop_return_ratio_matrix(frequency, matrix)
+
+
+def test_multi_loop_return_ratio_matrix_rejects_bad_order_and_pivot_tolerance():
+    from n2s.backend.pcb_frontend import decompose_multi_loop_return_ratio_matrix
+
+    frequency = np.array([10.0, 100.0, 1000.0])
+    matrix = np.zeros((3, 3, 3), dtype=np.complex128)
+    with pytest.raises(ValueError, match="permutation"):
+        decompose_multi_loop_return_ratio_matrix(
+            frequency, matrix, elimination_order=("loop_1", "loop_1", "loop_3")
+        )
+    with pytest.raises(ValueError, match="pivot_tolerance"):
+        decompose_multi_loop_return_ratio_matrix(
+            frequency, matrix, pivot_tolerance=0.0
+        )
+
+
 def test_generate_coupled_two_loop_reference_decks_uses_two_basis_excitations():
     from n2s.backend.pcb_frontend import generate_coupled_two_loop_reference_decks
 
