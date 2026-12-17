@@ -190,3 +190,33 @@ component qualification or stability signoff.
 ## Reproducible first simulation
 
 A deterministic end-to-end example, including input generation, all four ngspice simulation cases, output checks and a consolidated summary, is available in [`examples/pcb_copper_prototype/`](../examples/pcb_copper_prototype/README.md). Follow its README to run the prototype locally with Python and ngspice. The example is an exploratory simulation smoke test; it does not replace the electrical requirements, vendor-device qualification, stability analysis, board-house DFM or physical measurements described above.
+
+## Ansys SIwave handoff preparation
+
+The CI workflow now runs `scripts/ci/prepare_siwave_validation.py` after
+generating the reference PCB. It writes
+`artifacts/pcb-copper/generated/siwave_validation/` containing:
+
+- `copper_routes.csv`: all 32 weight-trace centerlines, widths, lengths,
+  polarity and endpoint identifiers.
+- `terminal_coordinates.csv`: coordinates and logical labels for all 64
+  plated-through-hole endpoints, including the target bus layer.
+- `siwave_handoff.json`: board dimensions, provisional stackup, terminal
+  labels, reference-model paths and mandatory import checks.
+- `README.md`: import and comparison procedure.
+
+The package identifies the geometry-only KiCad board as the primary import
+candidate and Gerber/Excellon as a fallback. The logical-net/net-tie board is
+not selected as the primary field-solver input because its net-tie semantics
+are a CAD connectivity construct. The geometry-only board has a single
+logical net code, so the SIwave import must explicitly be checked to ensure
+that the solver retains the physical copper geometry and does not collapse
+the net into an ideal zero-ohm connection. If that check fails, stop and
+change the import representation before running DC IR.
+
+This CI step validates package generation and terminal bookkeeping only. It
+does not install, invoke or validate Ansys SIwave. A real SIwave run still
+requires a licensed installation, import-topology inspection, confirmed
+fabricator stackup/plating data, mesh refinement and convergence evidence.
+Record the exact SIwave version, material temperature, terminal definitions,
+mesh settings and path-resistance output when that external run is performed.
