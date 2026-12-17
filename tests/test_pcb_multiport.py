@@ -254,3 +254,33 @@ def test_linear_base_pole_analysis_rejects_invalid_tolerance():
 
     with pytest.raises(ValueError, match="stability_tolerance"):
         analyze_linear_base_poles(np.array([[-1.0]]), stability_tolerance_per_s=-1.0)
+
+
+
+def test_linear_base_pole_analysis_reports_complex_conjugate_and_repeated_poles():
+    from n2s.backend.pcb_frontend import analyze_linear_base_poles
+
+    oscillatory = analyze_linear_base_poles(np.array([
+        [-2.0, -5.0],
+        [5.0, -2.0],
+    ]))
+    assert oscillatory["classification"] == "asymptotically_stable"
+    poles = oscillatory["poles_per_s"]
+    assert len(poles) == 2
+    assert poles[0]["real"] == pytest.approx(-2.0)
+    assert poles[1]["real"] == pytest.approx(-2.0)
+    assert poles[0]["imag"] == pytest.approx(-5.0)
+    assert poles[1]["imag"] == pytest.approx(5.0)
+    assert oscillatory["state_matrix_per_s"] == [[-2.0, -5.0], [5.0, -2.0]]
+
+    repeated = analyze_linear_base_poles(np.diag([-3.0, -3.0]))
+    assert repeated["classification"] == "asymptotically_stable"
+    assert [pole["real"] for pole in repeated["poles_per_s"]] == [-3.0, -3.0]
+    assert [pole["imag"] for pole in repeated["poles_per_s"]] == [0.0, 0.0]
+
+
+def test_linear_base_pole_analysis_deterministic_order_for_unsorted_eigenvalues():
+    from n2s.backend.pcb_frontend import analyze_linear_base_poles
+
+    result = analyze_linear_base_poles(np.diag([2.0, -4.0, 0.5]))
+    assert [pole["real"] for pole in result["poles_per_s"]] == [-4.0, 0.5, 2.0]
