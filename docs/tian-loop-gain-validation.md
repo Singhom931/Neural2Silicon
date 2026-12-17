@@ -350,3 +350,22 @@ network. The next gate remains to insert reviewed source pairs at audited
 feedback-branch terminals while preserving the actual Rf/Cf topology and all
 other channel terminations, then verify the complete measured return-ratio
 matrix against a coupled circuit with known stable and unstable behavior.
+
+
+
+## Caller-supplied linear base-pole analysis
+
+`analyze_linear_base_poles()` classifies the eigenvalues of an explicitly
+supplied continuous-time state matrix. It separates asymptotically stable,
+unstable, and marginal/unresolved cases using a configurable real-part
+tolerance. The tests cover stable, unstable, near-imaginary-axis and malformed
+models.
+
+This is only a state-space mathematical primitive. It does not derive the
+matrix from a generated SPICE deck, identify or null feedback loops, or prove
+that a supplied matrix represents the all-loops-nulled circuit. Therefore it
+cannot satisfy the all-loops-nulled stability gate in the vendor-TIA feedback
+manifest. The next required work is a topology-derived state-space or
+small-signal operating-point linearization for the controlled circuit fixture,
+followed by independent comparison with ngspice poles. Only after that
+derivation is validated should the same method be adapted to the vendor TIA.
