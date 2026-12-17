@@ -1200,6 +1200,130 @@ def decompose_two_loop_return_ratio_matrix(
 
 
 
+def generate_dc_restored_coupled_feedback_port_reference_decks(
+    *,
+    matrix_gains: tuple[tuple[float, float], tuple[float, float]] = (
+        (2.0, 0.35), (-0.2, 1.5)
+    ),
+    pole_frequencies_hz: tuple[tuple[float, float], tuple[float, float]] = (
+        (1e3, 5e3), (8e3, 2e4)
+    ),
+    reference_voltage_v: float = 0.5,
+    start_frequency_hz: float = 10.0,
+    stop_frequency_hz: float = 1e6,
+    points_per_decade: int = 50,
+    injection_resistance_ohm: float = 1e3,
+) -> dict[str, Any]:
+    """Generate a paired, DC-restored two-port feedback-branch reference.
+
+    Each feedback port contains a DC restoration resistor and an AC injection
+    source in series. The source is 0 V DC in both runs, preserving the same
+    operating point; one port receives 1 V AC while the other is AC-nulled.
+    The known controlled linear return map is provided as an independent
+    analytical oracle. This validates the port fixture and paired-run mechanics,
+    not a universal Tian mapping or a physical op-amp loop-break topology.
+    """
+    gains = np.asarray(matrix_gains, dtype=np.float64)
+    poles = np.asarray(pole_frequencies_hz, dtype=np.float64)
+    if gains.shape != (2, 2) or not np.all(np.isfinite(gains)):
+        raise ValueError("matrix_gains must be a finite 2x2 matrix.")
+    if poles.shape != (2, 2) or not np.all(np.isfinite(poles)) or np.any(poles <= 0):
+        raise ValueError("pole_frequencies_hz must be a positive finite 2x2 matrix.")
+    scalars = {
+        "reference_voltage_v": reference_voltage_v,
+        "start_frequency_hz": start_frequency_hz,
+        "stop_frequency_hz": stop_frequency_hz,
+        "injection_resistance_ohm": injection_resistance_ohm,
+    }
+    for name, value in scalars.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    if start_frequency_hz <= 0 or stop_frequency_hz <= start_frequency_hz:
+        raise ValueError("AC frequency limits must be positive and increasing.")
+    if injection_resistance_ohm <= 0:
+        raise ValueError("injection_resistance_ohm must be positive.")
+    if type(points_per_decade) is not int or points_per_decade < 10:
+        raise ValueError("points_per_decade must be an integer of at least 10.")
+
+    capacitances = 1.0 / (2.0 * np.pi * injection_resistance_ohm * poles)
+
+    def make_deck(excited_port: int) -> str:
+        lines = [
+            "* N2S DC-restored coupled feedback-port reference; not a physical TIA.",
+            ".option numdgt=15",
+            f"VREF REF 0 DC {reference_voltage_v:.16g}",
+        ]
+        for port in range(2):
+            # The series DC restoration resistor and injection source remain
+            # present in both runs. Only the AC source magnitude changes.
+            lines.extend([
+                f"V_INJ_{port + 1} port_src_{port + 1} port_ret_{port + 1} "
+                f"DC 0 AC {1 if port == excited_port else 0}",
+                f"R_RESTORE_{port + 1} port_ret_{port + 1} 0 "
+                f"{injection_resistance_ohm:.16g}",
+            ])
+        for row in range(2):
+            for column in range(2):
+                suffix = f"{row + 1}_{column + 1}"
+                lines.extend([
+                    f"E_MAP_{suffix} pre_{suffix} 0 port_src_{column + 1} 0 "
+                    f"{gains[row, column]:.16g}",
+                    f"R_POLE_{suffix} pre_{suffix} state_{suffix} "
+                    f"{injection_resistance_ohm:.16g}",
+                    f"C_POLE_{suffix} state_{suffix} 0 {capacitances[row, column]:.16g}",
+                ])
+            expression = "+".join(
+                f"V(state_{row + 1}_{column + 1})" for column in range(2)
+            )
+            lines.append(f"B_RETURN_{row + 1} ret_{row + 1} 0 V = {{{expression}}}")
+        lines.extend([
+            ".control",
+            "set noaskquit",
+            "set wr_singlescale",
+            "op",
+            "let dc_port_1 = v(port_src_1)",
+            "let dc_port_2 = v(port_src_2)",
+            "ac dec {} {} {}".format(
+                points_per_decade, start_frequency_hz, stop_frequency_hz
+            ),
+            "wrdata feedback_port_ac.dat v(ret_1) v(ret_2)",
+            "quit",
+            ".endc",
+            ".end",
+            "",
+        ])
+        return "\n".join(lines)
+
+    return {
+        "schema": "n2s.dc-restored-coupled-feedback-reference/v1",
+        "dimension": 2,
+        "matrix_gains": gains.tolist(),
+        "pole_frequencies_hz": poles.tolist(),
+        "reference_voltage_v": float(reference_voltage_v),
+        "injection_resistance_ohm": float(injection_resistance_ohm),
+        "frequency_range_hz": [float(start_frequency_hz), float(stop_frequency_hz)],
+        "points_per_decade": points_per_decade,
+        "voltage_injection_decks": [make_deck(0), make_deck(1)],
+        "injection_contract": {
+            "dc_source_value_v": 0.0,
+            "excited_ac_source_value_v": 1.0,
+            "non_excited_ac_source_value_v": 0.0,
+            "dc_restoration_resistor_per_port": True,
+            "dc_operating_point_preserved_by_source_pair": True,
+        },
+        "measurement_mapping": {
+            "column_1": "V(RET_1), V(RET_2) from port-1 excitation",
+            "column_2": "V(RET_1), V(RET_2) from port-2 excitation",
+        },
+        "scope": (
+            "DC-restored AC basis excitation of a controlled two-port reference; "
+            "not a Tian return-ratio extraction, not an op-amp feedback loop, "
+            "and not physical TIA stability qualification"
+        ),
+        "simulation_performed": False,
+    }
+
+
 def generate_coupled_two_loop_reference_decks(
     *,
     matrix_gains: tuple[tuple[float, float], tuple[float, float]] = (
