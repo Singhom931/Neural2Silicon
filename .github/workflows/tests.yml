@@ -29,6 +29,8 @@ jobs:
         run: python scripts/ci/generate_pcb_copper_prototype.py
       - name: Run documented PCB copper analog demo
         run: python examples/pcb_copper_prototype/run_demo.py --output artifacts/pcb-copper/documented-demo
+      - name: Run self-contained synthetic vendor TIA simulation
+        run: python examples/pcb_copper_prototype/run_synthetic_vendor_tia_demo.py --output artifacts/pcb-copper/synthetic-vendor-tia-demo
       - name: Generate and validate AC frontend characterization artifacts
         run: python scripts/ci/characterize_pcb_frontend.py
       - name: Execute integrated vendor-model distributed-copper characterization
