@@ -301,3 +301,21 @@ operating points, prove the all-loops-nulled base stable or make a Nyquist
 stability conclusion. The next gate is to implement and validate the paired
 source/probe equations against coupled stable and unstable ngspice references
 before modifying the actual TIA topology.
+
+
+## Fail-closed manifest readiness bookkeeping
+
+`evaluate_vendor_tia_feedback_manifest_readiness()` evaluates the manifest's
+required gate names against a caller-supplied evidence mapping. Every gate must
+be present with the literal boolean value `True`; missing, false, null, or
+non-boolean truthy values keep the result at `planning_only`. This prevents
+an incomplete evidence dictionary from being mistaken for a validated
+experiment plan. Extra evidence keys are reported but do not satisfy a
+required gate.
+
+The helper is deliberately not an evidence validator: it does not inspect a
+SPICE deck, prove DC operating-point equality, verify source/probe polarity,
+check terminations or establish all-loops-nulled stability. A caller must
+produce each evidence flag from separately tested circuit-level checks. Even
+when all flags are true, the result is only `ready_for_independent_review`,
+not a stability conclusion or permission to call the vendor TIA qualified.
