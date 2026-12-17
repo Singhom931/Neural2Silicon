@@ -92,7 +92,7 @@ def run_bus_aware_multiport_admittance(
 
     if frequency_reference is None:
         raise ValueError("No basis runs were executed.")
-    admittance = np.stack(matrix_columns, axis=2).transpose(2, 0, 1)
+    admittance = np.stack(matrix_columns, axis=2).transpose(1, 0, 2)
     reciprocal_delta = admittance - admittance.transpose(0, 2, 1)
     reciprocity_error = np.max(np.abs(reciprocal_delta), axis=(1, 2))
     max_magnitude = np.max(np.abs(admittance), axis=(1, 2))

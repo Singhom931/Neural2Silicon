@@ -477,9 +477,15 @@ def test_run_bus_aware_multiport_admittance_reconstructs_matrix_and_reports_reci
     assert report["reciprocity"]["within_tolerance"] is True
     assert report["reciprocity"]["absolute_error_siemens"] == pytest.approx([0.0, 0.0])
     matrix = report["admittance_siemens"]
-    assert matrix[0][0][0] == {"real": 2.0, "imag": 0.0}
-    assert matrix[0][0][1] == {"real": -0.5, "imag": 0.0}
-    assert matrix[1][1][1] == {"real": 1.5, "imag": 0.0}
+    assert len(matrix) == 2  # one [port, port] matrix per AC frequency
+    assert matrix[0] == [
+        [{"real": 2.0, "imag": 0.0}, {"real": -0.5, "imag": 0.0}],
+        [{"real": -0.5, "imag": 0.0}, {"real": 1.0, "imag": 0.0}],
+    ]
+    assert matrix[1] == [
+        [{"real": 3.0, "imag": 0.0}, {"real": -0.25, "imag": 0.0}],
+        [{"real": -0.25, "imag": 0.0}, {"real": 1.5, "imag": 0.0}],
+    ]
     assert report["feedback_return_ratio_extracted"] is False
     assert report["tia_stability_assessed"] is False
     assert (tmp_path / "pcb_boundary_admittance_report.json").is_file()
