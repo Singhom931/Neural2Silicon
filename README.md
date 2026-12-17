@@ -243,6 +243,32 @@ available. The generated Gerber/drill files are experimental outputs and
 must not be sent for fabrication until electrical qualification, stackup
 confirmation, current/thermal review and board-house DFM are complete.
 
+
+### Run the distributed-copper circuit with your own op-amp model
+
+The example runner now executes the full distributed matrix/bus/via network
+with a model file that you supply. Save a finite 2-D weight matrix and matching
+1-D input vector as NumPy `.npy` files, then run:
+
+    python examples/pcb_copper_prototype/run_vendor_tia.py \\
+      --weights weights.npy --input input.npy \\
+      --model /path/to/vendor_model.lib --subcircuit YOUR_OPAMP_SUBCKT \\
+      --pin-order inp,inn,vplus,vminus,out \\
+      --positive-rail 2.5 --negative-rail -2.5 \\
+      --feedback-resistance 100 --feedback-capacitance 1e-12 \\
+      --output output/vendor-tia
+
+The runner checks the declared five-pin subcircuit, writes and executes the
+ngspice deck, verifies every differential operating-point voltage, checks all
+AC/transient CSV data for finite values, and writes
+`simulation_summary.json` plus the deck, log and raw response files. Change the
+pin order and supply/feedback values to match the exact model and datasheet;
+the defaults are examples, not component recommendations. Use a vendor model
+file you obtained and verified yourself. CI exercises this runner with a
+synthetic behavioural amplifier to verify the workflow, not to claim that a
+real vendor amplifier has been selected or qualified. Closed-loop AC/transient
+results do not establish loop gain, phase margin or stability.
+
 ## Roadmap
 
 - [x] Repository and project skeleton
