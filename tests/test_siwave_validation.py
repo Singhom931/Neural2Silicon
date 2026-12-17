@@ -78,7 +78,7 @@ def _write_fixture(root):
 
 def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
     generated = tmp_path / "generated"
-    routes, _, _ = _write_fixture(generated)
+    routes, _, bus_network = _write_fixture(generated)
     output = prepare_siwave_validation_package(generated)
 
     with (output / "copper_routes.csv").open(newline="") as stream:
