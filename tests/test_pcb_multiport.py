@@ -158,6 +158,16 @@ def test_dc_restored_feedback_reference_reports_zero_injection_and_restoration_c
         run_dc_restored_coupled_feedback_port_reference_analysis(
             malformed_source, tmp_path / "malformed-source-declaration"
         )
+    wrong_vref = dict(reference)
+    wrong_vref["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
+    wrong_vref["voltage_injection_decks"][0] = wrong_vref["voltage_injection_decks"][0].replace(
+        "VREF REF 0 DC 0.5",
+        "VREF REF 1 DC 0.5",
+    )
+    with pytest.raises(ValueError, match="VREF source to ground"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            wrong_vref, tmp_path / "bad-reference-source-return"
+        )
     wrong_metadata = dict(reference)
     wrong_metadata["injection_contract"] = dict(reference["injection_contract"])
     wrong_metadata["injection_contract"]["dc_source_value_v"] = 0.01
