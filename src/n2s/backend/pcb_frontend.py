@@ -1283,10 +1283,14 @@ def generate_dc_restored_coupled_feedback_port_reference_decks(
             "op",
             "print v(port_src_1)",
             "print v(port_src_2)",
+            "print v(port_ret_1)",
+            "print v(port_ret_2)",
             "print v(ret_1)",
             "print v(ret_2)",
             "let dc_port_1 = v(port_src_1)",
             "let dc_port_2 = v(port_src_2)",
+            "let dc_restore_current_1 = (v(port_ret_1)-v(REF))/{:.16g}".format(injection_resistance_ohm),
+            "let dc_restore_current_2 = (v(port_ret_2)-v(REF))/{:.16g}".format(injection_resistance_ohm),
             "ac dec {} {} {}".format(
                 points_per_decade, start_frequency_hz, stop_frequency_hz
             ),
@@ -1395,7 +1399,9 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             if line.strip() and not line.lstrip().startswith("*")
         ]
         output_voltages = simulation.get("output_voltages", {})
-        required_op_nodes = ("port_src_1", "port_src_2", "ret_1", "ret_2")
+        required_op_nodes = (
+            "port_src_1", "port_src_2", "port_ret_1", "port_ret_2", "ret_1", "ret_2"
+        )
         if not simulation.get("all_output_voltages_parsed") or any(
             node not in output_voltages for node in required_op_nodes
         ):
@@ -1407,9 +1413,27 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             node: float(output_voltages[node]) for node in required_op_nodes
         }
         operating_points.append(operating_point)
+        source_voltages = {
+            node: operating_point[node]
+            for node in ("port_src_1", "port_src_2")
+        }
+        source_dc_errors = {
+            node: float(value)
+            for node, value in source_voltages.items()
+        }
+        restoration_currents = {
+            "port_1_a": (
+                operating_point["port_ret_1"] - float(reference["reference_voltage_v"])
+            ) / float(reference["injection_resistance_ohm"]),
+            "port_2_a": (
+                operating_point["port_ret_2"] - float(reference["reference_voltage_v"])
+            ) / float(reference["injection_resistance_ohm"]),
+        }
         dc_checks.append({
             "excitation_port": port_index + 1,
             "operating_point_v": operating_point,
+            "injection_source_dc_voltage_v": source_dc_errors,
+            "restoration_current_a": restoration_currents,
             "zero_dc_injection_sources": sum(
                 line.strip().upper().startswith("V_INJ_") and " DC 0 AC " in line.upper()
                 for line in deck_text.splitlines()
@@ -1465,12 +1489,39 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
     operating_point_maximum_delta = max(
         (abs(value) for value in operating_point_deltas.values()), default=0.0
     )
+    source_dc_voltage_maximum = max(
+        (
+            abs(value)
+            for check in dc_checks
+            for value in check["injection_source_dc_voltage_v"].values()
+        ),
+        default=0.0,
+    )
+    source_dc_voltage_matched = source_dc_voltage_maximum <= absolute_tolerance
+    restoration_current_maximum = max(
+        (
+            abs(value)
+            for check in dc_checks
+            for value in check["restoration_current_a"].values()
+        ),
+        default=0.0,
+    )
     operating_point_matched = bool(np.allclose(
         np.asarray(list(operating_points[0].values()), dtype=np.float64),
         np.asarray(list(operating_points[1].values()), dtype=np.float64),
         rtol=relative_tolerance,
         atol=absolute_tolerance,
     ))
+    if not source_dc_voltage_matched:
+        raise RuntimeError(
+            "DC injection source pairs changed the declared zero-DC source condition "
+            f"(maximum absolute source voltage {source_dc_voltage_maximum:.6g} V)."
+        )
+    if restoration_current_maximum > absolute_tolerance / float(reference["injection_resistance_ohm"]):
+        raise RuntimeError(
+            "DC restoration path carries unexpected current "
+            f"({restoration_current_maximum:.6g} A)."
+        )
     if not operating_point_matched:
         raise RuntimeError(
             "DC-restored paired excitations changed the reference operating point "
@@ -1489,6 +1540,9 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         "dc_injection_contract": reference["injection_contract"],
         "dc_checks": dc_checks,
         "operating_point_match": operating_point_matched,
+        "injection_source_dc_voltage_maximum_absolute_v": source_dc_voltage_maximum,
+        "injection_source_dc_voltage_match": source_dc_voltage_matched,
+        "restoration_current_maximum_absolute_a": restoration_current_maximum,
         "operating_point_reference_v": operating_point_reference,
         "operating_point_voltage_delta_v": operating_point_deltas,
         "operating_point_maximum_absolute_delta_v": operating_point_maximum_delta,
