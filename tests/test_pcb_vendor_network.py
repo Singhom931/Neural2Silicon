@@ -956,6 +956,43 @@ def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, 
 
 
 
+def test_vendor_tia_feedback_port_manifest_handles_resistor_only_and_reordered_pins(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "audit_amp_reordered.lib"
+    model.write_text(
+        ".subckt TESTAMP out vminus inp vplus inn\n"
+        "E1 out 0 inp inn 1e5\n"
+        ".ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    pin_order = ("out", "vminus", "inp", "vplus", "inn")
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design,
+        network,
+        routes,
+        np.ones(4),
+        str(model),
+        "TESTAMP",
+        instance_pin_order=pin_order,
+        feedback_capacitance_f=0.0,
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    assert audit["loop_count"] == 8
+    assert all(item["feedback_capacitor"] is None for item in audit["loops"])
+    for loop in audit["loops"]:
+        port = loop["candidate_break_port"]
+        assert port["terminal_positive"] == loop["opamp_output_node"]
+        assert port["terminal_negative"] == loop["summing_node"]
+        assert len(port["branches"]) == 1
+        assert port["branches"][0]["kind"] == "resistor"
+        assert port["branch_is_parallel"] is False
+        assert port["dc_restoration_required"] is True
+        assert port["injection_method"] == "not_selected"
+        assert port["return_ratio_measurement"] == "not_performed"
+
+
 def test_vendor_tia_feedback_topology_audit_tracks_zero_ohm_input_links(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
 
