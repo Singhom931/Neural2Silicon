@@ -49,13 +49,19 @@ print(json.dumps({
     try:
         result = subprocess.run(
             [sys.executable, "-c", script],
-            check=True,
+            check=False,
             capture_output=True,
             text=True,
             timeout=300,
         )
     except subprocess.TimeoutExpired:
         pytest.fail("16x16 geometry and bus routing exceeded the 300-second smoke-test budget.")
+
+    if result.returncode != 0:
+        pytest.fail(
+            "16x16 geometry/bus subprocess failed "
+            f"(exit {result.returncode}).\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
 
     import json
 
