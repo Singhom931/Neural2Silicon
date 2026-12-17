@@ -283,7 +283,8 @@ def compare_siwave_admittance_export(
     handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
 
     if reference.get("schema") != "n2s.pcb-boundary-admittance-results/v1":
-        raise ValueError("Unsupported CI passive admittance reference schema.")
+        raise ValueError("Unsupported CI passive admittance reference schema.")    if export.get("schema") != "n2s.siwave-admittance-export/v1":
+        raise ValueError("Unsupported SIwave admittance export schema.")
     if handoff.get("schema") != "n2s.siwave-validation-handoff/v1":
         raise ValueError("Unsupported SIwave handoff schema.")
     expected_bundle = handoff.get("reference_bundle_sha256")
@@ -322,6 +323,14 @@ def compare_siwave_admittance_export(
 
     expected_matrix = decode_matrices(reference.get("admittance_siemens"), "CI reference")
     actual_matrix = decode_matrices(export.get("admittance_siemens"), "SIwave")
+    if not ref_ports or len(set(ref_ports)) != len(ref_ports):
+        raise ValueError("CI reference port list must contain unique port names.")
+    if (
+        not np.all(np.isfinite(ref_frequency))
+        or np.any(ref_frequency <= 0)
+        or np.any(np.diff(ref_frequency) <= 0)
+    ):
+        raise ValueError("CI reference frequency grid must be positive and strictly increasing.")
     solver = export.get("solver")
     if not isinstance(solver, dict) or not all(
         isinstance(solver.get(key), str) and solver[key].strip()
