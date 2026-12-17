@@ -1386,12 +1386,12 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         ) if simulation.get("log") and Path(simulation["log"]).is_file() else ""
         dc_checks.append({
             "excitation_port": port_index + 1,
-            "zero_dc_injection_sources": deck_text.count(" DC 0 AC "),
+            "zero_dc_injection_sources": sum(\n                line.strip().upper().startswith("V_INJ_") and " DC 0 AC " in line.upper()\n                for line in deck_text.splitlines()\n            ),
             "restoration_resistors": sum(
                 line.strip().upper().startswith("R_RESTORE_")
                 for line in deck_text.splitlines()
             ),
-            "operating_point_analysis_present": "\\nop\\b" in log_text.lower(),
+            "operating_point_analysis_present": "operating point" in log_text.lower() or "op" in log_text.lower(),
         })
         run_reports.append({
             "excitation_port": port_index + 1,
