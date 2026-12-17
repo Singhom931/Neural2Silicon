@@ -1002,6 +1002,21 @@ def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, 
         assert [branch["kind"] for branch in port["branches"]] == ["resistor", "capacitor"]
         assert port["branch_is_parallel"] is True
         assert port["dc_restoration_required"] is True
+        cut = port["cut_contract"]
+        assert cut["schema"] == "n2s.parallel-feedback-cut-contract/v1"
+        assert cut["terminal_order"] == ["positive", "negative"]
+        assert cut["positive_terminal"] == loop["opamp_output_node"]
+        assert cut["negative_terminal"] == loop["summing_node"]
+        assert cut["element_references"] == [
+            branch["reference"] for branch in port["branches"]
+        ]
+        assert cut["element_kinds"] == [
+            branch["kind"] for branch in port["branches"]
+        ]
+        assert cut["all_parallel_elements_must_be_interrupted"] is True
+        assert cut["dc_operating_point_must_be_restored"] is True
+        assert cut["series_injection_in_one_branch_is_insufficient"] is True
+        assert cut["status"] == "topology_inventory_only"
         assert port["injection_method"] == "not_selected"
         assert port["return_ratio_measurement"] == "not_performed"
     assert all(item["opamp_model"] == "TESTAMP" for item in audit["loops"])
