@@ -92,6 +92,7 @@ def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
     assert len({row["pad_id"] for row in terminal_rows}) == 64
     assert manifest["terminal_assignment"]["logical_node_count"] == 12
     assert manifest["status"] == "prepared_not_solved"
+    assert manifest["stackup_assumptions"]["via_plating_thickness_um"] == bus_network["stackup_assumption"]["via_plating_thickness_um"] == 25.0
     assert len(manifest["reference_bundle_sha256"]) == 64
     assert set(manifest["reference_file_sha256"]) == {
         "crossbar.kicad_pcb", "geometry_report.json", "resistor_routes.json",
