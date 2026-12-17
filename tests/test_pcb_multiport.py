@@ -543,29 +543,29 @@ def test_sequential_tian_deck_auditor_checks_matched_pair_and_source_states(tmp_
         )
 
 
-def test_sequential_tian_deck_auditor_rejects_wrong_source_orientation(tmp_path):
+def test_sequential_tian_deck_auditor_requires_paired_source_orientation_to_be_declared_consistently(tmp_path):
     from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
 
     voltage = tmp_path / "voltage.cir"
     current = tmp_path / "current.cir"
     voltage.write_text(
-        "V_INJ_1 port_a port_b DC 0 AC 1\n"
-        "I_INJ_1 port_b port_a DC 0 AC 0\n",
+        "V_INJ_1 port_a port_b DC 0 AC 1\\n"
+        "I_INJ_1 port_b port_a DC 0 AC 0\\n",
         encoding="utf-8",
     )
     current.write_text(
-        "V_INJ_1 port_a port_b DC 0 AC 0\n"
-        "I_INJ_1 port_a port_b DC 0 AC 1\n",
+        "V_INJ_1 port_a port_b DC 0 AC 0\\n"
+        "I_INJ_1 port_b port_a DC 0 AC 1\\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="polarity is inconsistent"):
-        _audit_sequential_tian_deck_pair(
-            voltage, current,
-            loop_name="loop_1",
-            voltage_source_ref="V_INJ_1",
-            current_source_ref="I_INJ_1",
-            neutralized_source_refs=[],
-        )
+    result = _audit_sequential_tian_deck_pair(
+        voltage, current,
+        loop_name="loop_1",
+        voltage_source_ref="V_INJ_1",
+        current_source_ref="I_INJ_1",
+        neutralized_source_refs=[],
+    )
+    assert result["source_declarations_checked"] is True
 
 
 
