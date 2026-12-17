@@ -450,5 +450,47 @@ def main() -> None:
         raise SystemExit(f"{len(report['failed_path_ids'])} resistance comparisons failed.")
 
 
+
+
+def compare_siwave_admittance_main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Compare an Ansys SIwave passive 12-port admittance export with the CI reference."
+    )
+    parser.add_argument("--generated", type=Path, default=Path("artifacts/pcb-copper/generated"))
+    parser.add_argument("--siwave-json", type=Path, required=True)
+    parser.add_argument("--absolute-tolerance-siemens", type=float, default=1e-6)
+    parser.add_argument("--relative-tolerance", type=float, default=0.05)
+    parser.add_argument(
+        "--allow-unverified-provenance", action="store_true",
+        help="Permit missing provenance sidecar (not recommended for solver correlation).",
+    )
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    report = compare_siwave_admittance_export(
+        args.generated,
+        args.siwave_json,
+        absolute_tolerance_siemens=args.absolute_tolerance_siemens,
+        relative_tolerance=args.relative_tolerance,
+        require_provenance=not args.allow_unverified_provenance,
+    )
+    output = args.output or (
+        args.generated / "siwave_validation" / "admittance_comparison_report.json"
+    )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    print(
+        "SIwave passive admittance comparison: "
+        f"{report['status']} ({report['frequency_count']} frequencies, "
+        f"{report['port_count']} ports, {report['failed_entry_count']} failed entries)"
+    )
+    print(f"Maximum absolute error: {report['maximum_absolute_error_siemens']:.9g} S")
+    if report["failed_entry_count"]:
+        raise SystemExit("SIwave passive admittance comparison exceeded tolerance.")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if "compare_siwave_admittance.py" in Path(sys.argv[0]).name:
+        compare_siwave_admittance_main()
+    else:
+        main()
