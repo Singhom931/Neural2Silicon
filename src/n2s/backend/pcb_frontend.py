@@ -1182,6 +1182,11 @@ def decompose_multi_loop_return_ratio_matrix(
         singular = np.abs(pivot) <= tolerance * scale
         if np.any(singular):
             bad_frequency = float(frequency[int(np.flatnonzero(singular)[0])])
+            if index == 0:
+                raise ValueError(
+                    f"Sequential matrix decomposition has a singular first-loop pivot "
+                    f"for {name} at {bad_frequency:.12g} Hz."
+                )
             raise ValueError(
                 f"Sequential matrix decomposition has a singular loop pivot for {name} "
                 f"at {bad_frequency:.12g} Hz."
