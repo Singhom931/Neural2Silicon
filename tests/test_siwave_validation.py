@@ -104,7 +104,7 @@ def test_compare_siwave_export_accepts_matching_dc_resistances(tmp_path):
     for element in topology["elements"]:
         route = route_lookup[element["route_id"]]
         rows.append({
-            "path_id": element["route_id"],
+            "path_id": element["reference"],
             "terminal_a": route["terminals"][0]["pad_id"],
             "terminal_b": route["terminals"][1]["pad_id"],
             "resistance_ohm": element["resistance_ohm"],
@@ -145,7 +145,7 @@ def test_compare_siwave_export_rejects_wrong_terminal_mapping(tmp_path):
     csv_path = tmp_path / "bad.csv"
     csv_path.write_text(
         "path_id,terminal_a,terminal_b,resistance_ohm\n"
-        f"{element['route_id']},WRONG,{route['terminals'][1]['pad_id']},{element['resistance_ohm']}\n"
+        f"{element['reference']},WRONG,{route['terminals'][1]['pad_id']},{element['resistance_ohm']}\n"
     )
     with pytest.raises(ValueError, match="Terminal mismatch"):
         compare_siwave_resistance_export(generated, csv_path)
@@ -162,7 +162,7 @@ def test_compare_siwave_export_rejects_missing_and_duplicate_rows(tmp_path):
     element = topology["elements"][0]
     route = json.loads((generated / "resistor_routes.json").read_text())["routes"][0]
     row = (
-        f"{element['route_id']},{route['terminals'][0]['pad_id']},"
+        f"{element['reference']},{route['terminals'][0]['pad_id']},"
         f"{route['terminals'][1]['pad_id']},{element['resistance_ohm']}\n"
     )
     missing = tmp_path / "missing.csv"
