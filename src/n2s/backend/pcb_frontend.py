@@ -1386,12 +1386,13 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         ) if simulation.get("log") and Path(simulation["log"]).is_file() else ""
         dc_checks.append({
             "excitation_port": port_index + 1,
-            "zero_dc_injection_sources": sum(\n                line.strip().upper().startswith("V_INJ_") and " DC 0 AC " in line.upper()\n                for line in deck_text.splitlines()\n            ),
+            "zero_dc_injection_sources": sum(\n                line.strip().upper().startswith("V_INJ_") and " DC 0 AC " in line.upper()\n                for line in deck_text.splitlines()
+            ),
             "restoration_resistors": sum(
                 line.strip().upper().startswith("R_RESTORE_")
                 for line in deck_text.splitlines()
             ),
-            "operating_point_analysis_present": "operating point" in log_text.lower() or "op" in log_text.lower(),
+            "operating_point_analysis_present": "operating point" in log_text.lower(),
         })
         run_reports.append({
             "excitation_port": port_index + 1,
@@ -1419,6 +1420,13 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             f"Measured feedback-port matrix differs from analytical reference "
             f"(max error {maximum_error:.6g})."
         )
+    if any(
+        item["zero_dc_injection_sources"] != 2
+        or item["restoration_resistors"] != 2
+        or not item["operating_point_analysis_present"]
+        for item in dc_checks
+    ):
+        raise ValueError("Both runs must contain two zero-DC injections, two restoration resistors, and an ngspice operating-point solution.")
     report = {
         "schema": "n2s.dc-restored-coupled-feedback-analysis/v1",
         "dimension": 2,
@@ -1440,7 +1448,7 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         ),
     }
     (destination / "dc_restored_feedback_port_reference_report.json").write_text(
-        json.dumps(report, indent=2, sort_keys=True) + "\\n", encoding="utf-8"
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     return report
 
