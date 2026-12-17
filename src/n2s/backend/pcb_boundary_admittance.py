@@ -105,10 +105,11 @@ def run_bus_aware_multiport_admittance(
     scale = np.maximum(max_magnitude, np.finfo(np.float64).tiny)
     reciprocity_relative = reciprocity_error / scale
 
-    # This generator currently produces a resistor-only, passive reciprocal
-    # network. Check the electrical structure of the measured matrix rather
-    # than relying on reciprocity alone. Tolerances scale with matrix magnitude
-    # and machine precision; no values are corrected or symmetrized.
+    # The passive network includes a common-ground reference. Its port
+    # conductance matrix is expected to be symmetric positive semidefinite,
+    # but can be singular or poorly conditioned where a common-mode direction
+    # has very small conductance. Use the eigenvalue residual as a scale-aware
+    # numerical allowance and report it explicitly; never modify the matrix.
     conductance = admittance.real
     imaginary_magnitude = np.max(np.abs(admittance.imag), axis=(1, 2))
     symmetry_error = np.max(
@@ -125,19 +126,24 @@ def run_bus_aware_multiport_admittance(
         0.5 * (conductance + conductance.transpose(0, 2, 1))
     )
     minimum_eigenvalue = eigenvalues[:, 0]
+    eigenvalue_tolerance = np.maximum(
+        sign_tolerance, 1e-9 * scale
+    )
     structural_checks = {
         "real_diagonal_nonnegative": bool(np.all(np.min(diagonal, axis=1) >= -sign_tolerance)),
         "real_offdiagonal_nonpositive": bool(np.all(np.max(off_diagonal, axis=(1, 2)) <= sign_tolerance)),
         "imaginary_component_negligible": bool(np.all(imaginary_magnitude <= sign_tolerance)),
         "real_matrix_symmetric": bool(np.all(symmetry_error <= sign_tolerance)),
-        "conductance_positive_semidefinite": bool(np.all(minimum_eigenvalue >= -sign_tolerance)),
+        "conductance_positive_semidefinite": bool(np.all(minimum_eigenvalue >= -eigenvalue_tolerance)),
         "sign_tolerance_siemens": sign_tolerance.tolist(),
+        "eigenvalue_tolerance_siemens": eigenvalue_tolerance.tolist(),
         "maximum_imaginary_component_siemens": imaginary_magnitude.tolist(),
         "symmetry_error_siemens": symmetry_error.tolist(),
         "minimum_conductance_eigenvalue_siemens": minimum_eigenvalue.tolist(),
         "interpretation": (
-            "resistor-only passive-network structural checks; numerical tolerances "
-            "scale with measured admittance; matrix values are not modified"
+            "resistor-only passive-network structural checks; sign and eigenvalue "
+            "tolerances are separately scaled to measured admittance; matrix values "
+            "are not modified"
         ),
     }
     structural_checks["all_passed"] = all(
@@ -150,6 +156,7 @@ def run_bus_aware_multiport_admittance(
             "conductance_positive_semidefinite",
         )
     )
+
     report = {
         "schema": "n2s.pcb-boundary-admittance-results/v1",
         "ports": ports,
