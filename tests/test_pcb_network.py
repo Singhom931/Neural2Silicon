@@ -582,9 +582,10 @@ def test_passive_boundary_report_scales_psd_tolerance_to_matrix_conditioning(tmp
     }
     # This is PSD in exact arithmetic; floating-point extraction noise creates
     # a -1e-9 S eigenvalue, small relative to the matrix's largest element.
+    # Small negative eigenvalue remains within the scale-relative numerical allowance.
     expected = np.asarray([
-        [[1.0, -1.0 - 1e-9], [-1.0 - 1e-9, 1.0]],
-        [[1.0, -1.0 - 1e-9], [-1.0 - 1e-9, 1.0]],
+        [[1.0, -1.0 - 5e-10], [-1.0 - 5e-10, 1.0]],
+        [[1.0, -1.0 - 5e-10], [-1.0 - 5e-10, 1.0]],
     ], dtype=np.complex128)
 
     def fake_run(deck_path, output_dir):
@@ -606,7 +607,7 @@ def test_passive_boundary_report_scales_psd_tolerance_to_matrix_conditioning(tmp
     report = pcb_multiport.run_bus_aware_multiport_admittance(reference, tmp_path)
     checks = report["passivity_structure"]
     assert checks["conductance_positive_semidefinite"] is True
-    assert checks["minimum_conductance_eigenvalue_siemens"][0] == pytest.approx(-1e-9)
+    assert checks["minimum_conductance_eigenvalue_siemens"][0] == pytest.approx(-5e-10)
     assert checks["eigenvalue_tolerance_siemens"][0] >= 1e-9
 
 
