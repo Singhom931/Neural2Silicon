@@ -62,10 +62,10 @@ def _make_serpentine(
         raise ValueError("Requested length cannot be represented by this serpentine lane.")
 
     points: list[list[float]] = []
-    # Distribute the selected runs evenly over the usable vertical range.
-    # This preserves the transition pitch as a minimum clearance while using
-    # the remaining height to increase the available horizontal run length.
-    vertical_step = (y_max - y_min) / (runs - 1) if runs > 1 else 0.0
+    # Keep every transition at the required minimum centreline pitch.
+    # The horizontal segment length below is calculated against that exact
+    # transition length, so the emitted polyline remains length-preserving.
+    vertical_step = pitch
     route_start_x = x_min + (span - straight) / 2.0
     route_end_x = route_start_x + straight
     y = y_min
