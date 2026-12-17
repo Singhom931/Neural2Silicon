@@ -425,3 +425,107 @@ def test_generate_bus_aware_multiport_admittance_decks_builds_all_boundary_basis
         assert "R_P_0_0 " in deck
         assert "R_N_3_3 " in deck
         assert "RBUS_" in deck and "RVIA_" in deck
+
+
+
+def test_run_bus_aware_multiport_admittance_reconstructs_matrix_and_reports_reciprocity(
+    tmp_path, monkeypatch
+):
+    import numpy as np
+    from n2s.backend import pcb_multiport
+
+    ports = ["P0", "P1"]
+    reference = {
+        "schema": "n2s.pcb-boundary-admittance-decks/v1",
+        "ports": ports,
+        "port_count": 2,
+        "basis_excitation_count": 2,
+        "decks": [".endc\n.end\n", ".endc\n.end\n"],
+    }
+    frequency = [10.0, 100.0]
+    # Matrix is symmetric at both frequencies. Parser vectors are source
+    # currents, so the runner must negate them into network-entering currents.
+    expected = np.asarray([
+        [[2.0, -0.5], [-0.5, 1.0]],
+        [[3.0, -0.25], [-0.25, 1.5]],
+    ], dtype=np.complex128)
+    calls = []
+
+    def fake_run(deck_path, output_dir):
+        calls.append(str(deck_path))
+        index = int(Path(deck_path).parent.name.split("_")[-1])
+        (Path(output_dir) / "pcb_boundary_y.dat").write_text("synthetic", encoding="utf-8")
+        return {"exit_code": 0, "log": str(Path(output_dir) / "ngspice.log")}
+
+    def fake_parse(path, *, vector_names):
+        index = int(Path(path).parent.name.split("_")[-1])
+        return {
+            "frequency_hz": frequency,
+            "phasors": {
+                name: (-expected[:, row, index]).tolist()
+                for row, name in enumerate(vector_names)
+            },
+        }
+
+    monkeypatch.setattr(pcb_multiport, "run_ngspice", fake_run)
+    monkeypatch.setattr(pcb_multiport, "parse_ngspice_complex_ac_wrdata", fake_parse)
+    report = pcb_multiport.run_bus_aware_multiport_admittance(reference, tmp_path)
+
+    assert len(calls) == 2
+    assert report["basis_run_count"] == 2
+    assert report["simulation_performed"] is True
+    assert report["reciprocity"]["within_tolerance"] is True
+    matrix = report["admittance_siemens"]
+    assert matrix[0][0][0] == {"real": 2.0, "imag": 0.0}
+    assert matrix[0][0][1] == {"real": -0.5, "imag": 0.0}
+    assert matrix[1][1][1] == {"real": 1.5, "imag": 0.0}
+    assert report["feedback_return_ratio_extracted"] is False
+    assert report["tia_stability_assessed"] is False
+    assert (tmp_path / "pcb_boundary_admittance_report.json").is_file()
+
+
+def test_run_bus_aware_multiport_admittance_rejects_frequency_grid_mismatch(
+    tmp_path, monkeypatch
+):
+    from n2s.backend import pcb_multiport
+
+    reference = {
+        "schema": "n2s.pcb-boundary-admittance-decks/v1",
+        "ports": ["P0", "P1"],
+        "port_count": 2,
+        "basis_excitation_count": 2,
+        "decks": [".endc\n.end\n", ".endc\n.end\n"],
+    }
+    monkeypatch.setattr(
+        pcb_multiport,
+        "run_ngspice",
+        lambda deck_path, output_dir: (
+            (Path(output_dir) / "pcb_boundary_y.dat").write_text("synthetic", encoding="utf-8")
+            or {"exit_code": 0}
+        ),
+    )
+    count = {"value": 0}
+
+    def parse(path, *, vector_names):
+        count["value"] += 1
+        return {
+            "frequency_hz": [10.0, 100.0] if count["value"] == 1 else [10.0, 101.0],
+            "phasors": {name: [0j, 0j] for name in vector_names},
+        }
+
+    monkeypatch.setattr(pcb_multiport, "parse_ngspice_complex_ac_wrdata", parse)
+    with pytest.raises(ValueError, match="different AC frequency grid"):
+        pcb_multiport.run_bus_aware_multiport_admittance(reference, tmp_path)
+
+
+def test_run_bus_aware_multiport_admittance_rejects_invalid_basis_count(tmp_path):
+    from n2s.backend.pcb_multiport import run_bus_aware_multiport_admittance
+
+    with pytest.raises(ValueError, match="one uniquely named basis deck per port"):
+        run_bus_aware_multiport_admittance({
+            "schema": "n2s.pcb-boundary-admittance-decks/v1",
+            "ports": ["P0", "P1"],
+            "port_count": 2,
+            "basis_excitation_count": 1,
+            "decks": [".endc\n.end\n"],
+        }, tmp_path)
