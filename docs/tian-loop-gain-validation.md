@@ -47,27 +47,35 @@ feedback characteristic equation is
 For positive A0, the second-order polynomial has positive coefficients and
 stable poles. The deliberately unstable reference uses negative A0 with
 magnitude greater than one, making the constant term negative and producing
-one right-half-plane pole. Tests independently calculate the expected complex
-return ratio at every ngspice frequency sample and compare it with the
-recovered Tian result for both cases.
+one right-half-plane pole. The reference is a behavioral software fixture, not an amplifier macromodel.
+A positive gain is used for the stable negative-feedback case. A negative gain
+with magnitude greater than one gives the deliberately unstable positive-
+feedback case.
 
 ## What CI establishes
 
-CI #571 on commit `359939843e3f5a183a39bc3c5f8e64db0cd07250` passed all
-474 Python tests and the complete project workflow. The new tests execute both
-reference decks with ngspice, export complex source-current and probe-voltage
-phasors, run the paired analysis helper, and compare the recovered return
-ratio against the analytical two-pole transfer function.
+The current workflow contains an explicit real-ngspice integration test in
+`tests/test_pcb_copper.py`. It generates both injection decks using
+`generate_tian_reference_decks()`, executes them through
+`run_tian_dual_injection_analysis()`, parses the complex voltage-source
+current and feedback-node phasors, and compares the recovered complex return
+ratio against the analytical two-pole transfer function at every frequency
+sample. The test is parameterized for both positive and negative open-loop gain
+and is skipped only when ngspice is unavailable.
 
-This validates:
-- the reference fixture's paired-run source activation;
-- ngspice complex AC export and parsing;
-- the source-current sign convention for this exact source orientation;
-- the Tian algebra and paired-run orchestration against stable and unstable
-  behavioral reference cases.
+This is the evidence boundary of that test:
+- both ngspice injection decks execute for the controlled behavioral circuit;
+- complex AC export and parsing are exercised through the real simulator;
+- the source-current sign convention is checked for this exact source
+  orientation;
+- the Tian algebra and paired-run orchestration recover the declared
+  analytical two-pole reference in stable and deliberately unstable cases.
 
-It does **not** validate a physical amplifier, a vendor macromodel, or the
-loop-injection topology of the distributed-copper TIA.
+It does **not** validate a physical amplifier, a vendor macromodel, the
+injection topology of the distributed-copper TIA, or stability of that TIA.
+It also does not establish that a user-authored testbench preserves its DC
+operating point or isolates only one feedback loop. Those remain separate
+circuit-specific review and verification gates.
 
 ## Why the TIA needs a multi-loop assessment
 
