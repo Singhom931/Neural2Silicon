@@ -705,6 +705,7 @@ def audit_vendor_tia_feedback_topology(
     coupling_adjacency: dict[str, list[dict[str, Any]]] = {}
     coupling_resistor_prefixes = ("R_P_", "R_N_", "RBUS_", "RVIA_", "R_DRV_")
     coupling_resistor_count = 0
+    coupling_edges: list[dict[str, Any]] = []
     for tokens in devices.values():
         reference = tokens[0]
         if not reference.upper().startswith(coupling_resistor_prefixes):
@@ -727,6 +728,7 @@ def audit_vendor_tia_feedback_topology(
             "kind": "resistor",
             "resistance_ohm": resistance,
         }
+        coupling_edges.append({"node_a": node_a, "node_b": node_b, **edge})
         coupling_adjacency.setdefault(node_a.casefold(), []).append(
             {"node": node_b, **edge}
         )
@@ -757,11 +759,16 @@ def audit_vendor_tia_feedback_topology(
             # source between the signal source and the physical bus trunk.
             source_node, target_node = tokens[1], tokens[2]
             ideal_input_links.append(tokens[0])
-        coupling_adjacency.setdefault(source_node.casefold(), []).append({
-            "node": target_node,
+        source_edge = {
             "reference": tokens[0],
             "kind": "ideal_voltage_source_ac_short",
             "resistance_ohm": 0.0,
+        }
+        coupling_edges.append({
+            "node_a": source_node, "node_b": target_node, **source_edge
+        })
+        coupling_adjacency.setdefault(source_node.casefold(), []).append({
+            "node": target_node, **source_edge,
         })
         coupling_adjacency.setdefault(target_node.casefold(), []).append({
             "node": source_node,
@@ -821,6 +828,8 @@ def audit_vendor_tia_feedback_topology(
         "feedback_loop_ids": [item["loop_id"] for item in loop_nodes],
         "feedback_summing_nodes": loop_nodes,
         "coupling_resistor_count": coupling_resistor_count,
+        "edge_count": len(coupling_edges),
+        "edges": coupling_edges,
         "nulled_input_voltage_sources": nulled_input_sources,
         "ideal_input_voltage_links": ideal_input_links,
         "pairwise_path_count": len(pairwise_paths),
