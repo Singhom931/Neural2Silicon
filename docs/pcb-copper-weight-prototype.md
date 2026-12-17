@@ -241,3 +241,8 @@ CSV files. Preserve this manifest with any external SIwave export. These
 fingerprints make it possible to detect stale or mismatched reference inputs
 before comparing solver results; they do not prove that SIwave imported the
 same geometry correctly or that the solver converged.
+
+The unit test recomputes each per-file digest from the generated files and
+recomputes the aggregate bundle digest. This checks the fingerprint mechanism
+against the exact bytes written by the package generator, rather than merely
+checking digest formatting.
