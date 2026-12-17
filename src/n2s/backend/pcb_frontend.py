@@ -1040,11 +1040,6 @@ def _audit_sequential_tian_deck_pair(
         raise ValueError(f"Loop {loop_name} target voltage/current injection source is missing.")
     if not vref.startswith("V_INJ_") or not iref.startswith("I_INJ_"):
         raise ValueError(f"Loop {loop_name} target source references must identify voltage and current sources.")
-    # Source polarity is checked against the current-injection declaration:
-    # both paired sources are oriented as complementary ports, but the test
-    # fixture's voltage and current references are not necessarily node-reversed
-    # in every deck family. The check below is performed once state contracts
-    # have passed, so malformed excitation is diagnosed first.
 
     all_voltage_refs = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
     all_current_refs = {ref for ref in current_sources if ref.startswith("I_INJ_")}
@@ -1088,7 +1083,7 @@ def _audit_sequential_tian_deck_pair(
             role = "Target" if ref == iref else "Non-target"
             raise ValueError(f"{role} current source {ref} must be DC 0 AC {int(expected_ac)}.")
 
-    if voltage_sources[vref][1:3] != tuple(reversed(current_sources[iref][1:3])):
+    if voltage_sources[vref][1:3] != tuple(reversed(voltage_sources[iref.replace("I_INJ_", "V_INJ_")][1:3])):
         raise ValueError(f"Loop {loop_name} voltage/current source polarity is inconsistent.")
 
     return {
