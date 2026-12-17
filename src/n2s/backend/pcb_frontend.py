@@ -1525,22 +1525,19 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         for source_index in (1, 2):
             source = devices.get(f"v_inj_{source_index}")
             restore = devices.get(f"r_restore_{source_index}")
-            if source is None or len(source) != 6 or source[1].casefold() != f"port_src_{source_index}" or source[2].casefold() != f"port_ret_{source_index}":
-                raise ValueError(f"Feedback excitation {port_index} has an invalid V_INJ_{source_index} source topology.")
-            if source[3].casefold() != "dc":
-                raise ValueError(f"V_INJ_{source_index} must declare DC before AC.")
+            if (
+                source is None or len(source) != 7
+                or source[1].casefold() != f"port_src_{source_index}"
+                or source[2].casefold() != f"port_ret_{source_index}"
+                or source[3].casefold() != "dc"
+                or source[5].casefold() != "ac"
+            ):
+                raise ValueError(f"Feedback excitation {port_index} has an invalid V_INJ_{source_index} source topology or DC/AC declaration.")
             try:
                 source_dc = float(source[4])
-                source_ac = float(source[5]) if source[5].casefold() != "ac" else float(source[6])
-            except (ValueError, IndexError):
-                # The supported SPICE grammar is exactly: Vname n+ n- DC value AC value.
-                if len(source) == 7 and source[5].casefold() == "ac":
-                    try:
-                        source_ac = float(source[6])
-                    except ValueError:
-                        raise ValueError(f"V_INJ_{source_index} has a non-numeric AC value.") from None
-                else:
-                    raise ValueError(f"V_INJ_{source_index} has a malformed DC/AC declaration.") from None
+                source_ac = float(source[6])
+            except ValueError:
+                raise ValueError(f"V_INJ_{source_index} has a non-numeric DC/AC value.") from None
             if source_dc != 0.0 or not math.isfinite(source_ac):
                 raise ValueError(f"V_INJ_{source_index} must have finite AC magnitude and exactly zero DC.")
             if restore is None or len(restore) != 4 or restore[1].casefold() != f"port_ret_{source_index}" or restore[2].casefold() != "ref":
@@ -1553,17 +1550,17 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
                 raise ValueError(f"R_RESTORE_{source_index} differs from the declared injection resistance.")
             source_ac_values.append((port_index, source_index, source_ac))
         vref = devices.get("vref")
-        if vref is None or len(vref) != 6 or vref[1].casefold() != "ref" or vref[2] != "0":
-            raise ValueError(f"Feedback excitation {port_index} is missing the VREF source to ground.")
+        if (
+            vref is None or len(vref) != 7
+            or vref[1].casefold() != "ref" or vref[2] != "0"
+            or vref[3].casefold() != "dc" or vref[5].casefold() != "ac"
+        ):
+            raise ValueError(f"Feedback excitation {port_index} is missing the VREF source to ground or its DC/AC declaration.")
         try:
             vref_dc = float(vref[4])
-            vref_ac = float(vref[5]) if vref[5].casefold() != "ac" else float(vref[6])
-        except (ValueError, IndexError):
-            if len(vref) == 7 and vref[5].casefold() == "ac":
-                vref_ac = float(vref[6])
-                vref_dc = float(vref[4])
-            else:
-                raise ValueError("VREF must declare DC and AC values.") from None
+            vref_ac = float(vref[6])
+        except ValueError:
+            raise ValueError("VREF must declare numeric DC and AC values.") from None
         if vref_dc != declared_reference_voltage or vref_ac != 0.0:
             raise ValueError("VREF must retain its declared DC value and be AC-grounded.")
         if any(ref not in devices for ref in ("e_map_1_1", "e_map_1_2", "e_map_2_1", "e_map_2_2")):
