@@ -1043,6 +1043,19 @@ def _audit_sequential_tian_deck_pair(
     if not vref.startswith("V_INJ_") or not iref.startswith("I_INJ_"):
         raise ValueError(f"Loop {loop_name} target source references must identify voltage and current sources.")
 
+    # Tian's paired injections must represent the same oriented loop break:
+    # the series voltage source and shunt current source use opposite terminals.
+    # Check the target pair in both decks so a deck-specific polarity edit cannot
+    # silently reverse the measured return ratio.
+    for mode, declarations in (("voltage", voltage_sources), ("current", current_sources)):
+        vterminals = declarations[vref][1:3]
+        iterminals = declarations[iref][1:3]
+        if vterminals != tuple(reversed(iterminals)):
+            raise ValueError(
+                f"Loop {loop_name} voltage/current injection source polarity is inconsistent "
+                f"in the {mode}-injection deck."
+            )
+
     all_voltage_refs = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
     all_current_refs = {ref for ref in current_sources if ref.startswith("I_INJ_")}
     if vref in neutralized or iref in neutralized:
