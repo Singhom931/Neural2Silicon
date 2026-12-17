@@ -985,15 +985,14 @@ def _audit_sequential_tian_deck_pair(
     current_deck_path: str | Path,
     *,
     loop_name: str,
-    source_ref: str,
+    voltage_source_ref: str,
+    current_source_ref: str,
     neutralized_source_refs: list[str],
-    active_source_refs: list[str],
 ) -> dict[str, Any]:
-    """Fail-closed audit of paired injection deck source states.
+    """Audit paired deck source states and structural equivalence.
 
-    This checks declared source devices and exact AC/DC declarations. It does
-    not prove that the deck's surrounding network implements the declared
-    feedback topology or that source terminations preserve a physical loop.
+    This verifies source declarations only. It does not prove that the rest of
+    either deck implements the intended feedback network or physical loop cut.
     """
     import re
 
@@ -1005,84 +1004,77 @@ def _audit_sequential_tian_deck_pair(
         if not path.is_file():
             raise FileNotFoundError(f"{mode} injection deck for loop {loop_name} is missing: {path}")
 
-    def source_inventory(path: Path) -> dict[str, tuple[str, str, str, str]]:
-        inventory: dict[str, tuple[str, str, str, str]] = {}
-        for raw in path.read_text(encoding="utf-8").splitlines():
+    def read_deck(path: Path) -> tuple[list[str], dict[str, tuple[str, ...]]]:
+        raw_lines = path.read_text(encoding="utf-8").splitlines()
+        normalized: list[str] = []
+        sources: dict[str, tuple[str, ...]] = {}
+        for raw in raw_lines:
             line = raw.strip()
             if not line or line.startswith(("*", ";")):
                 continue
             tokens = line.split()
             ref = tokens[0].upper()
-            if not ref.startswith(("V_INJ_", "I_INJ_")):
-                continue
-            if ref in inventory:
-                raise ValueError(f"Duplicate injection source {ref} in {path}.")
-            if len(tokens) < 7:
-                raise ValueError(f"Injection source {ref} has an incomplete declaration in {path}.")
-            kind = ref[0]
-            if kind == "V":
+            if ref.startswith(("V_INJ_", "I_INJ_")):
+                if ref in sources:
+                    raise ValueError(f"Duplicate injection source {ref} in {path}.")
                 if len(tokens) != 8 or tokens[3].upper() != "DC" or tokens[5].upper() != "AC":
-                    raise ValueError(f"Voltage injection source {ref} has an invalid DC/AC declaration.")
-                declaration = (kind, tokens[1].casefold(), tokens[2].casefold(),
-                               tokens[4].casefold(), tokens[6].upper(), tokens[7].casefold())
+                    raise ValueError(f"Injection source {ref} has an invalid DC/AC declaration.")
+                sources[ref] = (
+                    tokens[0].upper(), tokens[1].casefold(), tokens[2].casefold(),
+                    tokens[3].upper(), tokens[4].casefold(), tokens[5].upper(),
+                    tokens[6].casefold(), tokens[7].casefold(),
+                )
             else:
-                if len(tokens) != 8 or tokens[3].upper() != "DC" or tokens[5].upper() != "AC":
-                    raise ValueError(f"Current injection source {ref} has an invalid DC/AC declaration.")
-                declaration = (kind, tokens[1].casefold(), tokens[2].casefold(),
-                               tokens[4].casefold(), tokens[6].upper(), tokens[7].casefold())
-            inventory[ref] = declaration
-        return inventory
+                normalized.append(" ".join(tokens).casefold())
+        return normalized, sources
 
-    voltage_sources = source_inventory(paths["voltage"])
-    current_sources = source_inventory(paths["current"])
-    all_refs = {source_ref.upper(), *(item.upper() for item in neutralized_source_refs),
-                *(item.upper() for item in active_source_refs)}
-    if not all_refs.issubset(voltage_sources) or not all_refs.issubset(current_sources):
-        missing_v = sorted(all_refs.difference(voltage_sources))
-        missing_i = sorted(all_refs.difference(current_sources))
-        raise ValueError(
-            f"Loop {loop_name} deck source inventory is incomplete "
-            f"(voltage missing={missing_v}, current missing={missing_i})."
-        )
+    voltage_lines, voltage_sources = read_deck(paths["voltage"])
+    current_lines, current_sources = read_deck(paths["current"])
+    if voltage_lines != current_lines:
+        raise ValueError(f"Loop {loop_name} paired decks differ outside injection source declarations.")
     if set(voltage_sources) != set(current_sources):
         raise ValueError(f"Loop {loop_name} voltage/current decks have different injection source inventories.")
 
-    target = source_ref.upper()
-    if voltage_sources[target][0] != "V" or current_sources[target][0] != "I":
-        raise ValueError(
-            f"Loop {loop_name} must use voltage injection source {target} and current injection source I{target[1:]}."
-        )
-    if voltage_sources[target][3] not in ("0", "0.0") or voltage_sources[target][5] not in ("1", "1.0"):
-        raise ValueError(f"Loop {loop_name} voltage source {target} must be DC 0 AC 1.")
-    current_ref = "I" + target[1:]
-    if current_sources[current_ref][3] not in ("0", "0.0") or current_sources[current_ref][5] not in ("0", "0.0"):
-        raise ValueError(f"Loop {loop_name} current source {current_ref} must be DC 0 AC 0 in voltage-injection run.")
+    vref = voltage_source_ref.upper()
+    iref = current_source_ref.upper()
+    neutralized = [item.upper() for item in neutralized_source_refs]
+    if vref not in voltage_sources or iref not in current_sources:
+        raise ValueError(f"Loop {loop_name} target voltage/current injection source is missing.")
+    if voltage_sources[vref][0] != "V" or current_sources[iref][0] != "I":
+        raise ValueError(f"Loop {loop_name} target source references must identify voltage and current sources.")
+    if voltage_sources[vref][3:5] != ("DC", "0") or voltage_sources[vref][5:8] != ("AC", "1", "1.0"):
+        raise ValueError(f"Loop {loop_name} target voltage source {vref} must be DC 0 AC 1.")
+    if current_sources[iref][3:5] != ("DC", "0") or current_sources[iref][5:8] != ("AC", "1", "1.0"):
+        raise ValueError(f"Loop {loop_name} target current source {iref} must be DC 0 AC 1.")
+    if voltage_sources[vref][1:3] != tuple(reversed(current_sources[iref][1:3])):
+        raise ValueError(f"Loop {loop_name} voltage/current source polarity is inconsistent.")
 
-    for ref in neutralized_source_refs:
-        key = ref.upper()
-        if voltage_sources[key][4] != "AC" or voltage_sources[key][5] not in ("0", "0.0"):
-            raise ValueError(f"Previously neutralized source {key} is not AC-nulled in voltage-injection deck.")
-        if current_sources[key][5] not in ("0", "0.0"):
-            raise ValueError(f"Previously neutralized source {key} is not AC-nulled in current-injection deck.")
-
-    for ref in active_source_refs:
-        key = ref.upper()
-        if key == target or key == current_ref:
+    expected = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
+    expected_neutralized = set(neutralized)
+    if vref in expected_neutralized:
+        raise ValueError(f"Loop {loop_name} target source cannot also be neutralized.")
+    if not expected_neutralized.issubset(expected):
+        raise ValueError(f"Loop {loop_name} neutralized source inventory is incomplete.")
+    for ref in expected:
+        if ref == vref:
             continue
-        if voltage_sources[key][5] not in ("0", "0.0") and current_sources[key][5] not in ("0", "0.0"):
-            raise ValueError(f"Unselected source {key} must remain AC-nulled in both paired decks.")
+        declaration = voltage_sources[ref]
+        if ref in expected_neutralized:
+            if declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "0", "0"):
+                raise ValueError(f"Previously neutralized source {ref} is not AC-nulled.")
+        elif declaration[5:8] != ("AC", "0", "0"):
+            raise ValueError(f"Non-target voltage source {ref} must be AC-nulled.")
 
     return {
         "loop_name": loop_name,
-        "voltage_deck": str(paths["voltage"]),
-        "current_deck": str(paths["current"]),
         "source_inventory": sorted(voltage_sources),
-        "target_voltage_source": target,
-        "target_current_source": current_ref,
-        "neutralized_source_refs": [item.upper() for item in neutralized_source_refs],
-        "source_declarations_checked": True,
+        "target_voltage_source": vref,
+        "target_current_source": iref,
+        "neutralized_source_refs": neutralized,
         "deck_pair_inventory_matches": True,
-        "scope": "source declaration audit only; not feedback topology or loop termination proof",
+        "deck_non_source_structure_matches": True,
+        "source_declarations_checked": True,
+        "scope": "source declaration and paired deck structural audit only; not feedback topology proof",
     }
 
 
