@@ -41,12 +41,21 @@ def _make_serpentine(
         raise ValueError("Trace does not fit inside its assigned copper lane.")
 
     max_runs = int(math.floor((y_max - y_min) / pitch + 1e-10)) + 1
-    runs = max(1, int(math.ceil((target_length_mm + pitch) / (span + pitch))))
+    # The simple ceil estimate assumes every U-turn consumes a full pitch
+    # horizontally as well as vertically. For narrow lanes that can
+    # overestimate the run count by one: choose the smallest feasible run
+    # count from the actual Manhattan path-length equation instead.
+    runs = max(1, int(math.ceil(target_length_mm / span)))
+    while runs <= max_runs:
+        straight = (target_length_mm - (runs - 1) * pitch) / runs
+        if 0 < straight <= span + 1e-8:
+            break
+        runs += 1
     if runs > max_runs:
         raise ValueError(
-            f"Required {runs} serpentine runs, but lane supports only {max_runs}."
+            f"Required more than {max_runs} serpentine runs for a "
+            f"{target_length_mm:.3f} mm path in the assigned lane."
         )
-    straight = (target_length_mm - (runs - 1) * pitch) / runs
     if straight <= 0 or straight > span + 1e-8:
         raise ValueError("Requested length cannot be represented by this serpentine lane.")
 

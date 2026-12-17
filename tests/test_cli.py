@@ -385,3 +385,26 @@ def test_pcb_copper_cli_simulates_distributed_bus_and_integrated_frontend(tmp_pa
         result = json.loads((output / case / "simulation_report.json").read_text())
         assert result["simulation_performed"] is True
         assert result["qualification_status"].startswith("Exploratory")
+
+
+def test_serpentine_run_count_uses_actual_path_length_feasibility():
+    from n2s.backend.pcb_route import _make_serpentine
+
+    points = _make_serpentine(
+        target_length_mm=443.6,
+        trace_width_mm=0.4,
+        lane_x_mm=25.0,
+        lane_width_mm=12.425,
+        cell_y_mm=0.0,
+        cell_height_mm=25.0,
+        spacing_mm=0.15,
+        edge_clearance_mm=1.0,
+    )
+    measured = sum(
+        math.hypot(b[0] - a[0], b[1] - a[1])
+        for a, b in zip(points, points[1:])
+    )
+    assert measured == pytest.approx(443.6, abs=1e-7)
+    y_values = [point[1] for point in points]
+    assert max(y_values) <= 23.0 - 0.2 + 1e-8
+    assert len([point for point in points if point[0] == points[0][0]]) >= 1
