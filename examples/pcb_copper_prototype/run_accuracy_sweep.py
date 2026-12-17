@@ -79,6 +79,7 @@ def run_sweep(output: Path) -> dict:
     weights_path = output / "weights.npy"
     np.save(weights_path, WEIGHTS)
     vectors: dict[str, dict] = {}
+    quantized_weights: np.ndarray | None = None
     per_case_errors: dict[str, list[dict[str, float]]] = {
         name: [] for name in CASE_REPORTS
     }
@@ -108,6 +109,10 @@ def run_sweep(output: Path) -> dict:
             geometry["reconstructed_weights_after_length_quantization"],
             dtype=np.float64,
         )
+        if quantized_weights is None:
+            quantized_weights = quantized
+        elif not np.array_equal(quantized_weights, quantized):
+            raise RuntimeError("Geometry quantization changed between input vectors.")
         python_output = quantized @ vector
         volts_per_unit = (
             1e-3 * 10.0
@@ -171,6 +176,7 @@ def run_sweep(output: Path) -> dict:
         "schema": "n2s.pcb-copper-accuracy-sweep/v1",
         "matrix_shape": list(WEIGHTS.shape),
         "weights": WEIGHTS.tolist(),
+        "quantized_weights": quantized_weights.tolist(),
         "vector_count": len(INPUT_CASES),
         "vector_labels": list(INPUT_CASES),
         "vectors": vectors,
