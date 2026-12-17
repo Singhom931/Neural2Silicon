@@ -120,33 +120,93 @@ def _validate_resistor_copper_clearances(
             if math.dist(start, end) > 1e-9:
                 segments.append((route_id, width, start, end, own_pad_ids))
 
+    # Broad-phase spatial index: only segment bounding boxes that overlap
+    # after the required clearance expansion can violate the rule. Exact
+    # segment distance is still evaluated for every candidate pair.
     min_track_gap = math.inf
     closest_track_pair = None
-    for index, first in enumerate(segments):
-        route_a, width_a, a, b, _ = first
-        for second in segments[index + 1:]:
-            route_b, width_b, c, d, _ = second
-            if route_a == route_b:
-                continue
-            edge_gap = _segment_distance(a, b, c, d) - (width_a + width_b) / 2.0
-            if edge_gap < min_track_gap:
-                min_track_gap = edge_gap
-                closest_track_pair = {
-                    "route_a": route_a, "route_b": route_b,
-                    "start_a_mm": list(a), "end_a_mm": list(b),
-                    "start_b_mm": list(c), "end_b_mm": list(d),
-                }
+    segment_cell_mm = 5.0
+    segment_buckets: dict[tuple[int, int], list[int]] = {}
+    segment_bounds = []
+    for index, (route_id, width, a, b, _) in enumerate(segments):
+        pad = track_clearance_mm + width
+        bounds = (
+            min(float(a[0]), float(b[0])) - pad,
+            min(float(a[1]), float(b[1])) - pad,
+            max(float(a[0]), float(b[0])) + pad,
+            max(float(a[1]), float(b[1])) + pad,
+        )
+        segment_bounds.append(bounds)
+        x0, y0, x1, y1 = bounds
+        for gx in range(math.floor(x0 / segment_cell_mm), math.floor(x1 / segment_cell_mm) + 1):
+            for gy in range(math.floor(y0 / segment_cell_mm), math.floor(y1 / segment_cell_mm) + 1):
+                segment_buckets.setdefault((gx, gy), []).append(index)
 
+    candidate_pairs: set[tuple[int, int]] = set()
+    for indices in segment_buckets.values():
+        unique = sorted(set(indices))
+        for offset, first_index in enumerate(unique):
+            for second_index in unique[offset + 1:]:
+                if segments[first_index][0] != segments[second_index][0]:
+                    candidate_pairs.add((first_index, second_index))
+
+    for first_index, second_index in candidate_pairs:
+        route_a, width_a, a, b, _ = segments[first_index]
+        route_b, width_b, c, d, _ = segments[second_index]
+        # Cell overlap is conservative; this exact AABB gate further removes
+        # candidates that cannot reach the required edge clearance.
+        bounds_a, bounds_b = segment_bounds[first_index], segment_bounds[second_index]
+        if (bounds_a[2] < min(c[0], d[0]) - track_clearance_mm - width_b / 2
+                or bounds_b[2] < min(a[0], b[0]) - track_clearance_mm - width_a / 2
+                or bounds_a[3] < min(c[1], d[1]) - track_clearance_mm - width_b / 2
+                or bounds_b[3] < min(a[1], b[1]) - track_clearance_mm - width_a / 2):
+            continue
+        edge_gap = _segment_distance(a, b, c, d) - (width_a + width_b) / 2.0
+        if edge_gap < min_track_gap:
+            min_track_gap = edge_gap
+            closest_track_pair = {
+                "route_a": route_a, "route_b": route_b,
+                "start_a_mm": list(a), "end_a_mm": list(b),
+                "start_b_mm": list(c), "end_b_mm": list(d),
+            }
+
+    # Pads are indexed separately. Segment/pad comparisons are limited to
+    # cells intersecting the pad's radius plus the trace radius and clearance.
     min_pad_gap = math.inf
     closest_pad_pair = None
+    pad_cell_mm = segment_cell_mm
+    pad_buckets: dict[tuple[int, int], list[tuple[str, dict[str, Any]]]] = {}
+    for pad_route_id, pad in pads:
+        x, y = map(float, pad["center_mm"])
+        key = (math.floor(x / pad_cell_mm), math.floor(y / pad_cell_mm))
+        pad_buckets.setdefault(key, []).append((pad_route_id, pad))
+
     for route_id, width, start, end, own_pad_ids in segments:
-        for pad_route_id, pad in pads:
+        search_radius = pad_clearance_mm + width / 2.0 + max(
+            (float(pad["diameter_mm"]) / 2.0 for _, pad in pads), default=0.0
+        )
+        bounds = (
+            min(float(start[0]), float(end[0])) - search_radius,
+            min(float(start[1]), float(end[1])) - search_radius,
+            max(float(start[0]), float(end[0])) + search_radius,
+            max(float(start[1]), float(end[1])) + search_radius,
+        )
+        nearby_pads = []
+        for gx in range(math.floor(bounds[0] / pad_cell_mm), math.floor(bounds[2] / pad_cell_mm) + 1):
+            for gy in range(math.floor(bounds[1] / pad_cell_mm), math.floor(bounds[3] / pad_cell_mm) + 1):
+                nearby_pads.extend(pad_buckets.get((gx, gy), []))
+        for pad_route_id, pad in nearby_pads:
             if pad_route_id == route_id or pad["pad_id"] in own_pad_ids:
                 continue
-            edge_gap = (
-                _point_segment_distance(pad["center_mm"], start, end)
-                - float(pad["diameter_mm"]) / 2.0 - width / 2.0
-            )
+            pad_radius = float(pad["diameter_mm"]) / 2.0
+            # AABB distance is a safe rejection test, not a replacement for
+            # exact point-to-segment distance.
+            px, py = map(float, pad["center_mm"])
+            dx = max(min(start[0], end[0]) - px, 0.0, px - max(start[0], end[0]))
+            dy = max(min(start[1], end[1]) - py, 0.0, py - max(start[1], end[1]))
+            if math.hypot(dx, dy) > pad_radius + width / 2.0 + pad_clearance_mm:
+                continue
+            edge_gap = _point_segment_distance(pad["center_mm"], start, end) - pad_radius - width / 2.0
             if edge_gap < min_pad_gap:
                 min_pad_gap = edge_gap
                 closest_pad_pair = {
