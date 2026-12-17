@@ -129,7 +129,7 @@ def test_dc_restored_feedback_reference_reports_zero_injection_and_restoration_c
     )
     for check in result["dc_checks"]:
         assert set(check["injection_source_dc_voltage_v"]) == {
-            "port_src_1", "port_src_2"
+            "port_1_v", "port_2_v"
         }
         assert set(check["restoration_current_a"]) == {
             "port_1_a", "port_2_a"
@@ -188,6 +188,9 @@ def test_dc_restored_feedback_reference_rejects_restoration_current_leakage(
             result["output_voltages"] = dict(result["output_voltages"])
             result["output_voltages"]["port_ret_1"] = (
                 float(result["output_voltages"]["port_ret_1"]) + 0.1
+            )
+            result["output_voltages"]["port_src_1"] = (
+                float(result["output_voltages"]["port_src_1"]) + 0.1
             )
         return result
 
