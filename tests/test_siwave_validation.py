@@ -184,11 +184,7 @@ def test_compare_siwave_export_accepts_matching_dc_resistances(tmp_path):
 def test_compare_siwave_export_rejects_wrong_terminal_mapping(tmp_path):
     generated = tmp_path / "generated"
     _, topology, bus = _write_fixture(generated)
-    handoff_dir = generated / "siwave_validation"
-    handoff_dir.mkdir()
-    (handoff_dir / "siwave_handoff.json").write_text(json.dumps({
-        "schema": "n2s.siwave-validation-handoff/v1"
-    }))
+    prepare_siwave_validation_package(generated)
     route_lookup = {
         route["route_id"]: route for route in json.loads(
             (generated / "resistor_routes.json").read_text()
@@ -253,12 +249,7 @@ def test_compare_siwave_export_rejects_missing_and_duplicate_rows(tmp_path):
 def test_compare_siwave_export_requires_matching_provenance_in_strict_mode(tmp_path):
     generated = tmp_path / "generated"
     _write_fixture(generated)
-    handoff_dir = generated / "siwave_validation"
-    handoff_dir.mkdir()
-    (handoff_dir / "siwave_handoff.json").write_text(json.dumps({
-        "schema": "n2s.siwave-validation-handoff/v1",
-        "reference_bundle_sha256": "a" * 64,
-    }))
+    prepare_siwave_validation_package(generated)
     csv_path = tmp_path / "empty.csv"
     csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\n")
     with pytest.raises(ValueError, match="sidecar is required"):
