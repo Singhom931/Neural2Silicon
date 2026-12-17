@@ -281,3 +281,23 @@ feedback endpoints and pin maps rather than silently describing a different
 circuit. The next implementation must establish the multiport source/probe
 equations and validate them against coupled ngspice reference circuits before
 altering the integrated TIA deck.
+
+
+
+## Ordered eight-port feedback experiment manifest
+
+The topology audit now emits
+`multiport_experiment_manifest`, an ordered eight-port plan assembled from
+the audited feedback resistor/capacitor endpoints. Each entry records its
+port terminals and branch references, requires a DC-restoration path, and
+states that every non-injected feedback loop must remain terminated. The
+manifest also provides a sequential loop order, listing prior loops to
+neutralize and later loops that must remain terminated at each step.
+
+This is a planning artifact, not an instrumented circuit. Injection source
+pairs, source polarity, probe mapping and return-ratio columns remain
+explicitly unvalidated. It does not rewrite the vendor deck, claim matched
+operating points, prove the all-loops-nulled base stable or make a Nyquist
+stability conclusion. The next gate is to implement and validate the paired
+source/probe equations against coupled stable and unstable ngspice references
+before modifying the actual TIA topology.
