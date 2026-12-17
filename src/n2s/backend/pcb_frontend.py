@@ -1333,6 +1333,7 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
 ) -> dict[str, Any]:
     """Run paired DC-restored port excitations and verify the complex matrix."""
     import json
+    import re
     from .spice import run_ngspice
 
     if not isinstance(reference, dict) or reference.get("schema") != (
