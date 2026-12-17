@@ -342,7 +342,7 @@ def test_compare_siwave_admittance_accepts_matching_12_port_matrix(tmp_path):
     assert report["status"] == "passed"
     assert report["provenance_status"] == "verified"
     assert report["failed_entry_count"] == 0
-    assert report["matrix_shape"] == [2, 2, 2]
+    assert report["matrix_shape"] == [2, 12, 12]
 
 
 def test_compare_siwave_admittance_rejects_port_order_mismatch(tmp_path):
@@ -420,7 +420,7 @@ def test_compare_siwave_admittance_reports_material_matrix_mismatch(tmp_path):
         relative_tolerance=1e-4,
     )
     assert report["status"] == "failed"
-    assert report["failed_entry_count"] == 2
+    assert report["failed_entry_count"] == 1
     assert report["maximum_absolute_error_siemens"] == pytest.approx(0.15)
 
 
