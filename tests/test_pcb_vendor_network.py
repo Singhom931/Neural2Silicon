@@ -927,6 +927,19 @@ def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, 
     assert audit["loop_breakpoint_status"] == "not_instrumented"
     assert audit["return_ratio_matrix_extracted"] is False
     assert audit["all_loops_nulled_base_stability"] == "not_verified"
+    graph = audit["passive_coupling_graph"]
+    assert graph["schema"] == "n2s.vendor-tia-passive-coupling-graph/v1"
+    assert graph["pairwise_path_count"] == 28
+    assert graph["unreachable_feedback_loop_pairs"] == []
+    assert graph["all_feedback_summing_nodes_passively_coupled"] is True
+    assert len(graph["nulled_input_voltage_sources"]) == 4
+    assert all(graph["pairwise_shortest_paths"].values())
+    assert any(
+        edge["kind"] == "independent_voltage_source_nulled_to_ac_short"
+        for path in graph["pairwise_shortest_paths"].values()
+        for edge in path
+    )
+
 
 
 def test_vendor_tia_feedback_topology_audit_rejects_mismatched_feedback_endpoint(prototype, tmp_path):
