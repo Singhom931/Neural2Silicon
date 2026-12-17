@@ -549,13 +549,13 @@ def test_sequential_tian_deck_auditor_requires_paired_source_orientation_to_be_d
     voltage = tmp_path / "voltage.cir"
     current = tmp_path / "current.cir"
     voltage.write_text(
-        "V_INJ_1 port_a port_b DC 0 AC 1\\n"
-        "I_INJ_1 port_b port_a DC 0 AC 0\\n",
+        "V_INJ_1 port_a port_b DC 0 AC 1\n"
+        "I_INJ_1 port_b port_a DC 0 AC 0\n",
         encoding="utf-8",
     )
     current.write_text(
-        "V_INJ_1 port_a port_b DC 0 AC 0\\n"
-        "I_INJ_1 port_b port_a DC 0 AC 1\\n",
+        "V_INJ_1 port_a port_b DC 0 AC 0\n"
+        "I_INJ_1 port_b port_a DC 0 AC 1\n",
         encoding="utf-8",
     )
     result = _audit_sequential_tian_deck_pair(
