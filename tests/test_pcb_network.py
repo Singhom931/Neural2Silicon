@@ -580,9 +580,8 @@ def test_passive_boundary_report_scales_psd_tolerance_to_matrix_conditioning(tmp
         "basis_excitation_count": 2,
         "decks": [".endc\\n.end\\n", ".endc\\n.end\\n"],
     }
-    # This is PSD in exact arithmetic; floating-point extraction noise creates
-    # a -1e-9 S eigenvalue, small relative to the matrix's largest element.
-    # Small negative eigenvalue remains within the scale-relative numerical allowance.
+    # This fixture represents a small -5e-10 S numerical eigenvalue, below
+    # the scale-relative acceptance allowance used by the passive-network check.
     expected = np.asarray([
         [[1.0, -1.0 - 5e-10], [-1.0 - 5e-10, 1.0]],
         [[1.0, -1.0 - 5e-10], [-1.0 - 5e-10, 1.0]],
