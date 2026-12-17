@@ -238,6 +238,46 @@ The manifest also records per-file SHA-256 digests for the exact board,
 geometry, electrical models and terminal CSV inputs. Keep the manifest with
 solver exports so later comparisons can identify the exact reference bundle.
 
+## Resistance export provenance
+
+For a solver-derived resistance CSV, create a sidecar next to the CSV named
+`<export.csv>.provenance.json`. Its JSON contract is:
+
+```json
+{
+  "schema": "n2s.siwave-resistance-export-provenance/v1",
+  "reference_bundle_sha256": "<copy reference_bundle_sha256 from siwave_handoff.json>",
+  "solver": {
+    "name": "Ansys SIwave",
+    "version": "<exact installed solver version>"
+  },
+  "export_sha256": "<SHA-256 of the exact CSV bytes>"
+}
+```
+
+Compute the digest after the CSV export is finalized (for example,
+`sha256sum export.csv` on Linux or
+`Get-FileHash export.csv -Algorithm SHA256` in PowerShell). Do not edit or
+re-save the CSV after creating the sidecar; any byte change invalidates the
+digest. Keep the handoff manifest, original solver project, solver setup and
+the exact exported CSV together as the measurement record.
+
+Run the comparison in strict mode:
+
+```bash
+python scripts/ci/compare_siwave_resistance.py \\
+  --generated artifacts/pcb-copper/generated \\
+  --siwave-csv path/to/export.csv \\
+  --require-provenance
+```
+
+Strict mode rejects a missing sidecar, a schema mismatch, a different
+reference-bundle fingerprint, an absent solver name/version, or a CSV digest
+mismatch. A successful comparison still means only that the supplied
+per-element/two-terminal DC resistances fall within the configured analytical
+tolerances; it does not prove mesh convergence, assembled-network equivalence,
+or physical board correlation.
+
 Files:
 - copper_routes.csv: dimensions and endpoint mapping for all weight traces.
 - terminal_coordinates.csv: pad coordinates, node labels and via target layers.
