@@ -162,6 +162,32 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
             "No mesh-convergence, thermal, field-solver or physical-measurement evidence is included."
         ]
     }
+        "dc_ir_test_plan": {
+            "required_measurement_groups": [
+                {
+                    "group": "isolated_weight_trace",
+                    "purpose": "Validate all 32 individual matrix copper weights.",
+                    "terminal_pairs_source": "copper_routes.csv input_pad_id/output_pad_id",
+                    "expected_paths": 32,
+                    "boundary_conditions": "Isolate one copper route between its two endpoint pads; exclude bus branches and shared trunks."
+                },
+                {
+                    "group": "distributed_bus_element",
+                    "purpose": "Validate 113 bus-trace elements and 64 partial via-barrel elements.",
+                    "terminal_pairs_source": "bus_resistance_network.json elements node_a/node_b",
+                    "expected_paths": 177,
+                    "boundary_conditions": "Use exact element endpoints and isolate other branches where required so current division does not change an individual element resistance."
+                },
+                {
+                    "group": "assembled_network",
+                    "purpose": "Validate effective network behaviour and current distribution.",
+                    "terminal_pairs_source": "12 named matrix nodes in terminal_coordinates.csv",
+                    "expected_paths": "Run documented one-source-at-a-time excitation cases.",
+                    "boundary_conditions": "Define all source and measurement terminations explicitly and compare node voltages/currents against the distributed SPICE network."
+                }
+            ],
+            "warning": "Never compare an assembled-network equivalent resistance with an isolated copper-element resistance; they are different measurements."
+        },
     (output / "siwave_handoff.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     readme = """# SIwave validation handoff
 
