@@ -273,12 +273,19 @@ def _write_admittance_reference(generated):
 
     reference_dir = generated / "boundary_admittance"
     reference_dir.mkdir(parents=True, exist_ok=True)
-    ports = ["VIN_0", "SUM_P_0"]
+    ports = [
+        "VIN_0", "VIN_1", "VIN_2", "VIN_3",
+        "SUM_P_0", "SUM_N_0", "SUM_P_1", "SUM_N_1",
+        "SUM_P_2", "SUM_N_2", "SUM_P_3", "SUM_N_3",
+    ]
     frequency = [10.0, 100.0]
-    matrix = np.asarray([
-        [[2.0 + 0j, -0.5 + 0j], [-0.5 + 0j, 1.0 + 0j]],
-        [[3.0 + 0j, -0.25 + 0j], [-0.25 + 0j, 1.5 + 0j]],
-    ])
+    matrix = np.zeros((2, 12, 12), dtype=np.complex128)
+    for k in range(2):
+        for i in range(12):
+            matrix[k, i, i] = 2.0 + k + i * 0.01
+        for i in range(12):
+            for j in range(i + 1, 12):
+                matrix[k, i, j] = matrix[k, j, i] = -0.01 * (i + j + 1)
     encoded = [
         [[{"real": float(x.real), "imag": float(x.imag)} for x in row] for row in mat]
         for mat in matrix
