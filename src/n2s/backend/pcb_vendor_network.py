@@ -794,9 +794,26 @@ def audit_vendor_tia_feedback_topology(
                     "dc_restoration_required": True,
                     "injection_method": "not_selected",
                     "return_ratio_measurement": "not_performed",
+                    "cut_contract": {
+                        "schema": "n2s.parallel-feedback-cut-contract/v1",
+                        "terminal_order": ["positive", "negative"],
+                        "positive_terminal": output_node,
+                        "negative_terminal": summing_node,
+                        "element_references": [
+                            resistor[0],
+                            *([capacitor[0]] if capacitor is not None else []),
+                        ],
+                        "element_kinds": [
+                            "resistor",
+                            *(["capacitor"] if capacitor is not None else []),
+                        ],
+                        "all_parallel_elements_must_be_interrupted": True,
+                        "dc_operating_point_must_be_restored": True,
+                        "series_injection_in_one_branch_is_insufficient": capacitor is not None,
+                        "status": "topology_inventory_only",
+                    },
                 },
             })
-
     # Build the passive interconnect coupling graph with independent input
     # voltage sources nulled (ideal voltage sources become AC shorts). Keep
     # feedback and output-load resistors out of this graph: this is an
