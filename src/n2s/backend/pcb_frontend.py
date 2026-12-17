@@ -1551,18 +1551,19 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             source_ac_values.append((port_index, source_index, source_ac))
         vref = devices.get("vref")
         if (
-            vref is None or len(vref) != 7
+            vref is None or len(vref) != 5
             or vref[1].casefold() != "ref" or vref[2] != "0"
-            or vref[3].casefold() != "dc" or vref[5].casefold() != "ac"
+            or vref[3].casefold() != "dc"
         ):
-            raise ValueError(f"Feedback excitation {port_index} is missing the VREF source to ground or its DC/AC declaration.")
+            raise ValueError(f"Feedback excitation {port_index} is missing the VREF source to ground or its DC declaration.")
         try:
             vref_dc = float(vref[4])
-            vref_ac = float(vref[6])
         except ValueError:
-            raise ValueError("VREF must declare numeric DC and AC values.") from None
-        if vref_dc != declared_reference_voltage or vref_ac != 0.0:
-            raise ValueError("VREF must retain its declared DC value and be AC-grounded.")
+            raise ValueError("VREF must declare a numeric DC value.") from None
+        if vref_dc != declared_reference_voltage:
+            raise ValueError("VREF must retain its declared DC value.")
+        if "ac" in [token.casefold() for token in vref[5:]]:
+            raise ValueError("VREF is DC-only in this reference and must therefore be AC-grounded.")
         if any(ref not in devices for ref in ("e_map_1_1", "e_map_1_2", "e_map_2_1", "e_map_2_2")):
             raise ValueError(f"Feedback excitation {port_index} is missing a controlled map branch.")
         controls = [line.strip().casefold() for line in deck_text.splitlines() if line.strip().casefold() == ".control"]
