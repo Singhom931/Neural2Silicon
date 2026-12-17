@@ -206,3 +206,51 @@ def test_dc_restored_feedback_reference_rejects_restoration_current_leakage(
             reference, tmp_path / "restoration-current-leak"
         )
 
+
+
+
+def test_linear_base_pole_analysis_classifies_stable_unstable_and_marginal_models():
+    from n2s.backend.pcb_frontend import analyze_linear_base_poles
+
+    stable = analyze_linear_base_poles(np.array([
+        [-10.0, 0.0],
+        [0.0, -2.0],
+    ]))
+    assert stable["classification"] == "asymptotically_stable"
+    assert stable["all_poles_strictly_left_of_tolerance"] is True
+
+    unstable = analyze_linear_base_poles(np.array([
+        [-10.0, 0.0],
+        [0.0, 0.25],
+    ]))
+    assert unstable["classification"] == "unstable"
+    assert unstable["all_poles_strictly_left_of_tolerance"] is False
+
+    marginal = analyze_linear_base_poles(np.array([
+        [-10.0, 0.0],
+        [0.0, -1e-10],
+    ]))
+    assert marginal["classification"] == "marginal_or_unresolved"
+    assert marginal["all_poles_strictly_left_of_tolerance"] is False
+
+
+@pytest.mark.parametrize(
+    "matrix",
+    [
+        np.array([]),
+        np.ones((2, 3)),
+        np.array([[np.nan]]),
+    ],
+)
+def test_linear_base_pole_analysis_rejects_invalid_state_matrices(matrix):
+    from n2s.backend.pcb_frontend import analyze_linear_base_poles
+
+    with pytest.raises(ValueError, match="state_matrix"):
+        analyze_linear_base_poles(matrix)
+
+
+def test_linear_base_pole_analysis_rejects_invalid_tolerance():
+    from n2s.backend.pcb_frontend import analyze_linear_base_poles
+
+    with pytest.raises(ValueError, match="stability_tolerance"):
+        analyze_linear_base_poles(np.array([[-1.0]]), stability_tolerance_per_s=-1.0)
