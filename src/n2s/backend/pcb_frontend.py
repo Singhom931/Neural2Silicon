@@ -1055,15 +1055,34 @@ def _audit_sequential_tian_deck_pair(
         raise ValueError(f"Loop {loop_name} target source cannot also be neutralized.")
     if not expected_neutralized.issubset(expected):
         raise ValueError(f"Loop {loop_name} neutralized source inventory is incomplete.")
-    for ref in expected:
-        if ref == vref:
-            continue
+    expected_voltage_refs = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
+    expected_current_refs = {ref for ref in current_sources if ref.startswith("I_INJ_")}
+    expected_neutralized_v = set(neutralized)
+    expected_neutralized_i = {"I" + ref[1:] for ref in neutralized}
+    if vref in expected_neutralized_v or iref in expected_neutralized_i:
+        raise ValueError(f"Loop {loop_name} target source cannot also be neutralized.")
+    if not expected_neutralized_v.issubset(expected_voltage_refs):
+        raise ValueError(f"Loop {loop_name} neutralized voltage-source inventory is incomplete.")
+    if not expected_neutralized_i.issubset(expected_current_refs):
+        raise ValueError(f"Loop {loop_name} neutralized current-source inventory is incomplete.")
+
+    for ref in expected_voltage_refs:
         declaration = voltage_sources[ref]
-        if ref in expected_neutralized:
-            if declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "0", "0"):
-                raise ValueError(f"Previously neutralized source {ref} is not AC-nulled.")
-        elif declaration[5:8] != ("AC", "0", "0"):
-            raise ValueError(f"Non-target voltage source {ref} must be AC-nulled.")
+        if ref == vref:
+            if declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "1", "1.0"):
+                raise ValueError(f"Target voltage source {ref} must be DC 0 AC 1.")
+        elif declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "0", "0"):
+            state = "previously neutralized" if ref in expected_neutralized_v else "non-target"
+            raise ValueError(f"{state.capitalize()} voltage source {ref} must be DC 0 AC 0.")
+
+    for ref in expected_current_refs:
+        declaration = current_sources[ref]
+        if ref == iref:
+            if declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "1", "1.0"):
+                raise ValueError(f"Target current source {ref} must be DC 0 AC 1.")
+        elif declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "0", "0"):
+            state = "previously neutralized" if ref in expected_neutralized_i else "non-target"
+            raise ValueError(f"{state.capitalize()} current source {ref} must be DC 0 AC 0.")
 
     return {
         "loop_name": loop_name,
