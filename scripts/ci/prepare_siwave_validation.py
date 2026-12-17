@@ -157,7 +157,7 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
             "copper_material": "copper",
             "reference_resistivity_ohm_m_at_20c": 1.724e-8,
             "reference_temperature_c": 20.0,
-            "via_plating_thickness_um": bus_network.get("via_plating_thickness_um"),
+            "via_plating_thickness_um": bus_network["stackup_assumption"]["via_plating_thickness_um"],
             "warning": "Provisional only; confirm copper weight, dielectric construction, finished drill and plating with the fabricator."
         },
         "terminal_assignment": {
