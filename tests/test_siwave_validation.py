@@ -113,6 +113,10 @@ def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
     assert sum(row["kind"] != "weight_trace" for row in expected_rows) == 177
     assert manifest["terminal_assignment"]["logical_node_count"] == 12
     assert manifest["status"] == "prepared_not_solved"
+    assembled = next(group for group in manifest["dc_ir_test_plan"]["required_measurement_groups"] if group["group"] == "assembled_network")
+    assert assembled["reference_status"] == "planned_not_generated"
+    assert assembled["reference_artifacts"] == []
+    assert "source_currents_a" in assembled["required_reference_fields"]
     assert manifest["stackup_assumptions"]["via_plating_thickness_um"] == bus_network["stackup_assumption"]["via_plating_thickness_um"] == 25.0
     assert len(manifest["reference_bundle_sha256"]) == 64
     assert set(manifest["reference_file_sha256"]) == {
