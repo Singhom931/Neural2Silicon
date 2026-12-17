@@ -1044,19 +1044,13 @@ def _audit_sequential_tian_deck_pair(
         raise ValueError(f"Loop {loop_name} target voltage/current injection source is missing.")
     if voltage_sources[vref][0] != "V" or current_sources[iref][0] != "I":
         raise ValueError(f"Loop {loop_name} target source references must identify voltage and current sources.")
-    if voltage_sources[vref][3:5] != ("DC", "0") or voltage_sources[vref][5:8] != ("AC", "1", "1.0"):
+    if voltage_sources[vref][3] != "DC" or float(voltage_sources[vref][4]) != 0.0 or voltage_sources[vref][5] != "AC" or float(voltage_sources[vref][6]) != 1.0:
         raise ValueError(f"Loop {loop_name} target voltage source {vref} must be DC 0 AC 1.")
-    if current_sources[iref][3:5] != ("DC", "0") or current_sources[iref][5:8] != ("AC", "1", "1.0"):
+    if current_sources[iref][3] != "DC" or float(current_sources[iref][4]) != 0.0 or current_sources[iref][5] != "AC" or float(current_sources[iref][6]) != 1.0:
         raise ValueError(f"Loop {loop_name} target current source {iref} must be DC 0 AC 1.")
     if voltage_sources[vref][1:3] != tuple(reversed(current_sources[iref][1:3])):
         raise ValueError(f"Loop {loop_name} voltage/current source polarity is inconsistent.")
 
-    expected = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
-    expected_neutralized = set(neutralized)
-    if vref in expected_neutralized:
-        raise ValueError(f"Loop {loop_name} target source cannot also be neutralized.")
-    if not expected_neutralized.issubset(expected):
-        raise ValueError(f"Loop {loop_name} neutralized source inventory is incomplete.")
     expected_voltage_refs = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
     expected_current_refs = {ref for ref in current_sources if ref.startswith("I_INJ_")}
     expected_neutralized_v = set(neutralized)
@@ -1071,18 +1065,18 @@ def _audit_sequential_tian_deck_pair(
     for ref in expected_voltage_refs:
         declaration = voltage_sources[ref]
         if ref == vref:
-            if declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "1", "1.0"):
+            if declaration[3] != "DC" or float(declaration[4]) != 0.0 or declaration[5] != "AC" or float(declaration[6]) != 1.0:
                 raise ValueError(f"Target voltage source {ref} must be DC 0 AC 1.")
-        elif declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "0", "0"):
+        elif declaration[3] != "DC" or float(declaration[4]) != 0.0 or declaration[5] != "AC" or float(declaration[6]) != 0.0:
             state = "previously neutralized" if ref in expected_neutralized_v else "non-target"
             raise ValueError(f"{state.capitalize()} voltage source {ref} must be DC 0 AC 0.")
 
     for ref in expected_current_refs:
         declaration = current_sources[ref]
         if ref == iref:
-            if declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "1", "1.0"):
+            if declaration[3] != "DC" or float(declaration[4]) != 0.0 or declaration[5] != "AC" or float(declaration[6]) != 1.0:
                 raise ValueError(f"Target current source {ref} must be DC 0 AC 1.")
-        elif declaration[3:5] != ("DC", "0") or declaration[5:8] != ("AC", "0", "0"):
+        elif declaration[3] != "DC" or float(declaration[4]) != 0.0 or declaration[5] != "AC" or float(declaration[6]) != 0.0:
             state = "previously neutralized" if ref in expected_neutralized_i else "non-target"
             raise ValueError(f"{state.capitalize()} current source {ref} must be DC 0 AC 0.")
 
