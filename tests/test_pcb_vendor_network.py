@@ -1326,6 +1326,16 @@ def test_vendor_tia_feedback_cut_plan_rejects_partial_or_unsafe_restoration(prot
     with pytest.raises(ValueError, match="contract element inventory"):
         validate_vendor_tia_feedback_cut_plan(invalid_contract, refs, restoration)
 
+    reused_restoration = {**restoration, "reference": refs[0].swapcase()}
+    with pytest.raises(ValueError, match="DC restoration"):
+        validate_vendor_tia_feedback_cut_plan(port, refs, reused_restoration)
+
+    malformed_terminal = {**port, "cut_contract": {
+        **port["cut_contract"], "positive_terminal": None
+    }}
+    with pytest.raises(ValueError, match="terminals"):
+        validate_vendor_tia_feedback_cut_plan(malformed_terminal, refs, restoration)
+
 
 def test_vendor_tia_feedback_manifest_readiness_fails_closed(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import (
