@@ -1070,7 +1070,7 @@ def _audit_sequential_tian_deck_pair(
         expected_ac = 1.0 if ref == vref else 0.0
         if not is_state(voltage_sources[ref], 0.0, expected_ac):
             role = "Target" if ref == vref else ("Previously neutralized" if ref in neutralized else "Non-target")
-            raise ValueError(f"{role} voltage source {ref} must be DC 0 AC {int(expected_ac)}.")
+            raise ValueError(f"{role} voltage source {ref} is not AC-nulled; it must be DC 0 AC {int(expected_ac)}.")
     for ref in all_current_refs:
         if not is_state(voltage_sources[ref], 0.0, 0.0):
             raise ValueError(f"Non-target current source {ref} must be DC 0 AC 0 in the voltage-injection deck.")
