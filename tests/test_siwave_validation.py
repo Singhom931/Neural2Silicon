@@ -159,13 +159,39 @@ def test_compare_siwave_export_rejects_wrong_terminal_mapping(tmp_path):
     (handoff_dir / "siwave_handoff.json").write_text(json.dumps({
         "schema": "n2s.siwave-validation-handoff/v1"
     }))
-    route = json.loads((generated / "resistor_routes.json").read_text())["routes"][0]
-    element = topology["elements"][0]
+    route_lookup = {
+        route["route_id"]: route for route in json.loads(
+            (generated / "resistor_routes.json").read_text()
+        )["routes"]
+    }
+    rows = []
+    for element in topology["elements"]:
+        route = route_lookup[element["route_id"]]
+        terminal_a = route["terminals"][0]["pad_id"]
+        terminal_b = route["terminals"][1]["pad_id"]
+        if not rows:
+            terminal_a = "WRONG"
+        rows.append({
+            "path_id": element["route_id"],
+            "terminal_a": terminal_a,
+            "terminal_b": terminal_b,
+            "resistance_ohm": element["resistance_ohm"],
+        })
+    for element in bus["elements"]:
+        rows.append({
+            "path_id": element["reference"],
+            "terminal_a": element["node_a"],
+            "terminal_b": element["node_b"],
+            "resistance_ohm": element["resistance_ohm"],
+        })
     csv_path = tmp_path / "bad.csv"
-    csv_path.write_text(
-        "path_id,terminal_a,terminal_b,resistance_ohm\n"
-        f"{element['route_id']},WRONG,{route['terminals'][1]['pad_id']},{element['resistance_ohm']}\n"
-    )
+    with csv_path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=[
+            "path_id", "terminal_a", "terminal_b", "resistance_ohm"
+        ])
+        writer.writeheader()
+        writer.writerows(rows)
+
     with pytest.raises(ValueError, match="Terminal mismatch"):
         compare_siwave_resistance_export(generated, csv_path)
 
