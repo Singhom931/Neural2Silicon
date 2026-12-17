@@ -407,5 +407,6 @@ def test_serpentine_run_count_uses_actual_path_length_feasibility():
     )
     assert measured == pytest.approx(443.6, abs=1e-7)
     y_values = [point[1] for point in points]
-    assert max(y_values) <= 23.0 - 0.2 + 1e-8
+    assert min(y_values) >= 1.0 + 0.2 - 1e-8
+    assert max(y_values) <= 25.0 - 1.0 - 0.2 + 1e-8
     assert len([point for point in points if point[0] == points[0][0]]) >= 1
