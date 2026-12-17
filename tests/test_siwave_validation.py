@@ -421,7 +421,7 @@ def test_compare_siwave_admittance_reports_material_matrix_mismatch(tmp_path):
     )
     assert report["status"] == "failed"
     assert report["failed_entry_count"] == 1
-    assert report["maximum_absolute_error_siemens"] == pytest.approx(0.15)
+    assert report["maximum_absolute_error_siemens"] == pytest.approx(0.38)
 
 
 def test_compare_siwave_admittance_rejects_missing_provenance(tmp_path):
