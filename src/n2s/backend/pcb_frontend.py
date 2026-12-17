@@ -1204,11 +1204,11 @@ def analyze_linear_base_poles(
     *,
     stability_tolerance_per_s: float = 1e-9,
 ) -> dict[str, Any]:
-    """Classify the poles of an explicitly supplied continuous-time base model.
+    """Classify poles of an explicitly supplied continuous-time state model.
 
-    This is a mathematical state-space check only. It does not derive the
-    state matrix from a SPICE deck or prove that a caller's model represents
-    the all-loops-nulled circuit.
+    The matrix is interpreted as x_dot = A x. This is a mathematical
+    state-space check only: the function does not derive A from a SPICE deck
+    or prove that the matrix represents an all-loops-nulled circuit.
     """
     matrix = np.asarray(state_matrix, dtype=np.float64)
     if (
@@ -1218,41 +1218,44 @@ def analyze_linear_base_poles(
         or not np.all(np.isfinite(matrix))
     ):
         raise ValueError("state_matrix must be a non-empty finite square matrix.")
-    if (
-        not math.isfinite(float(stability_tolerance_per_s))
-        or stability_tolerance_per_s < 0
-    ):
+    tolerance = float(stability_tolerance_per_s)
+    if not math.isfinite(tolerance) or tolerance < 0:
         raise ValueError("stability_tolerance_per_s must be finite and non-negative.")
 
-    poles = np.linalg.eigvals(matrix.astype(np.complex128))
-    max_real = float(np.max(poles.real))
-    if max_real < -stability_tolerance_per_s:
+    raw_poles = np.linalg.eigvals(matrix.astype(np.complex128))
+    # Sort deterministically by real part then imaginary part. Keep conjugate
+    # pairs explicit; rounding is presentation-only and never affects verdict.
+    poles = sorted(
+        (complex(pole) for pole in raw_poles),
+        key=lambda pole: (float(pole.real), float(pole.imag)),
+    )
+    max_real = float(max(pole.real for pole in poles))
+    if max_real < -tolerance:
         classification = "asymptotically_stable"
-    elif max_real > stability_tolerance_per_s:
+    elif max_real > tolerance:
         classification = "unstable"
     else:
         classification = "marginal_or_unresolved"
 
+    pole_records = [
+        {"real": float(pole.real), "imag": float(pole.imag)}
+        for pole in poles
+    ]
     return {
         "schema": "n2s.linear-base-pole-analysis/v1",
         "state_dimension": int(matrix.shape[0]),
-        "poles_per_s": [
-            {"real": float(pole.real), "imag": float(pole.imag)}
-            for pole in poles
-        ],
+        "state_matrix_per_s": matrix.tolist(),
+        "poles_per_s": pole_records,
         "maximum_pole_real_part_per_s": max_real,
-        "stability_tolerance_per_s": float(stability_tolerance_per_s),
+        "stability_tolerance_per_s": tolerance,
         "classification": classification,
-        "all_poles_strictly_left_of_tolerance": bool(
-            max_real < -stability_tolerance_per_s
-        ),
+        "all_poles_strictly_left_of_tolerance": bool(max_real < -tolerance),
         "interpretation": (
-            "State-space eigenvalue classification for the caller-supplied model; "
-            "not a SPICE topology audit, not proof of an all-loops-nulled circuit, "
-            "and not a physical TIA stability conclusion."
+            "Eigenvalue classification for the caller-supplied continuous-time "
+            "state model; not a SPICE topology audit, not proof of an all-loops-"
+            "nulled circuit, and not a physical TIA stability conclusion."
         ),
     }
-
 
 
 def generate_dc_restored_coupled_feedback_port_reference_decks(
