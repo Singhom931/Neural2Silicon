@@ -270,42 +270,78 @@ def test_compare_siwave_export_rejects_duplicate_csv_headers(tmp_path):
 
 def test_compare_siwave_export_rejects_nonfinite_reference_resistance(tmp_path):
     generated = tmp_path / "generated"
-    _write_fixture(generated)
+    _, topology, bus = _write_fixture(generated)
     prepare_siwave_validation_package(generated)
     topology_path = generated / "electrical_topology.json"
-    data = json.loads(topology_path.read_text())
-    data["elements"][0]["resistance_ohm"] = float("nan")
-    topology_path.write_text(json.dumps(data))
+    topology_data = json.loads(topology_path.read_text())
+    topology_data["elements"][0]["resistance_ohm"] = float("nan")
+    topology_path.write_text(json.dumps(topology_data))
     _refresh_siwave_reference_fingerprints(generated)
-    route = json.loads((generated / "resistor_routes.json").read_text())["routes"][0]
+
+    routes = json.loads((generated / "resistor_routes.json").read_text())["routes"]
+    route_lookup = {route["route_id"]: route for route in routes}
+    rows = []
+    for element in topology["elements"]:
+        route = route_lookup[element["route_id"]]
+        rows.append({
+            "path_id": element["route_id"],
+            "terminal_a": route["terminals"][0]["pad_id"],
+            "terminal_b": route["terminals"][1]["pad_id"],
+            "resistance_ohm": element["resistance_ohm"],
+        })
+    for element in bus["elements"]:
+        rows.append({
+            "path_id": element["reference"],
+            "terminal_a": element["node_a"],
+            "terminal_b": element["node_b"],
+            "resistance_ohm": element["resistance_ohm"],
+        })
     csv_path = tmp_path / "measurements.csv"
-    with csv_path.open("w") as stream:
-        stream.write("path_id,terminal_a,terminal_b,resistance_ohm\n")
-        stream.write(",".join([
-            route["route_id"], route["terminals"][0]["pad_id"],
-            route["terminals"][1]["pad_id"], "1.0"
-        ]) + "\n")
+    with csv_path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=[
+            "path_id", "terminal_a", "terminal_b", "resistance_ohm"
+        ])
+        writer.writeheader()
+        writer.writerows(rows)
     with pytest.raises(ValueError, match="finite and positive"):
         compare_siwave_resistance_export(generated, csv_path)
 
 
 def test_compare_siwave_export_rejects_nonfinite_reference_temperature(tmp_path):
     generated = tmp_path / "generated"
-    _write_fixture(generated)
+    _, topology, bus = _write_fixture(generated)
     prepare_siwave_validation_package(generated)
     network_path = generated / "bus_resistance_network.json"
-    data = json.loads(network_path.read_text())
-    data["stackup_assumption"]["temperature_c"] = float("nan")
-    network_path.write_text(json.dumps(data))
+    network_data = json.loads(network_path.read_text())
+    network_data["stackup_assumption"]["temperature_c"] = float("nan")
+    network_path.write_text(json.dumps(network_data))
     _refresh_siwave_reference_fingerprints(generated)
-    route = json.loads((generated / "resistor_routes.json").read_text())["routes"][0]
+
+    routes = json.loads((generated / "resistor_routes.json").read_text())["routes"]
+    route_lookup = {route["route_id"]: route for route in routes}
+    rows = []
+    for element in topology["elements"]:
+        route = route_lookup[element["route_id"]]
+        rows.append({
+            "path_id": element["route_id"],
+            "terminal_a": route["terminals"][0]["pad_id"],
+            "terminal_b": route["terminals"][1]["pad_id"],
+            "resistance_ohm": element["resistance_ohm"],
+        })
+    for element in bus["elements"]:
+        rows.append({
+            "path_id": element["reference"],
+            "terminal_a": element["node_a"],
+            "terminal_b": element["node_b"],
+            "resistance_ohm": element["resistance_ohm"],
+        })
     csv_path = tmp_path / "measurements.csv"
-    with csv_path.open("w") as stream:
-        stream.write("path_id,terminal_a,terminal_b,resistance_ohm\n")
-        stream.write(",".join([
-            route["route_id"], route["terminals"][0]["pad_id"],
-            route["terminals"][1]["pad_id"], "1.0"
-        ]) + "\n")
+    with csv_path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=[
+            "path_id", "terminal_a", "terminal_b", "resistance_ohm"
+        ])
+        writer.writeheader()
+        writer.writerows(rows)
     with pytest.raises(ValueError, match="Reference stackup temperature"):
         compare_siwave_resistance_export(generated, csv_path)
 
