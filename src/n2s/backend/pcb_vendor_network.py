@@ -229,6 +229,89 @@ def validate_vendor_tia_feedback_cut_plan(
     }
 
 
+
+def validate_vendor_tia_multiport_feedback_cut_plan(
+    manifest: dict[str, Any],
+    cut_plans: list[dict[str, Any]],
+    *,
+    deck_text: str | None = None,
+) -> dict[str, Any]:
+    """Validate complete sequential cuts for every audited feedback port.
+
+    Every manifest loop must have one ordered cut plan with unique interrupted
+    elements and a distinct DC restoration reference. With deck_text, all cuts
+    are checked against the same resulting SPICE deck. This is topology-only:
+    it does not create injections, measure return ratios, or prove stability.
+    """
+    if not isinstance(manifest, dict):
+        raise TypeError("manifest must be a mapping.")
+    if manifest.get("schema") != "n2s.vendor-tia-feedback-experiment-manifest/v1":
+        raise ValueError("Unsupported vendor-TIA feedback manifest schema.")
+    loop_order = manifest.get("loop_order")
+    if (
+        not isinstance(loop_order, list) or not loop_order
+        or any(not isinstance(item, str) or not item for item in loop_order)
+        or len(set(loop_order)) != len(loop_order)
+    ):
+        raise ValueError("Manifest loop_order must contain unique non-empty loop identifiers.")
+    if not isinstance(cut_plans, list) or len(cut_plans) != len(loop_order):
+        raise ValueError("A cut plan is required for every manifest feedback loop.")
+
+    validated: list[dict[str, Any]] = []
+    seen_elements: set[str] = set()
+    seen_restorations: set[str] = set()
+    for index, plan in enumerate(cut_plans):
+        if not isinstance(plan, dict):
+            raise TypeError(f"Cut plan {index} must be a mapping.")
+        loop_id = loop_order[index]
+        port = plan.get("candidate_break_port")
+        if not isinstance(port, dict):
+            raise ValueError(f"Cut plan {loop_id!r} has no candidate feedback port.")
+        if plan.get("loop_id") != loop_id:
+            raise ValueError(f"Cut plan order mismatch at index {index}: expected {loop_id!r}.")
+        if port.get("port_id") != f"FB_{loop_id}":
+            raise ValueError(f"Cut plan port does not identify loop {loop_id!r}.")
+        interrupted = plan.get("interrupted_element_references")
+        restoration = plan.get("dc_restoration")
+        if not isinstance(interrupted, list):
+            raise TypeError(f"Cut plan {loop_id!r} interrupted references must be a list.")
+        if any(not isinstance(item, str) or not item for item in interrupted):
+            raise TypeError(f"Cut plan {loop_id!r} contains invalid element references.")
+        folded = [item.casefold() for item in interrupted]
+        if len(set(folded)) != len(folded):
+            raise ValueError(f"Cut plan {loop_id!r} contains duplicate element references.")
+        overlap = seen_elements.intersection(folded)
+        if overlap:
+            raise ValueError(f"Feedback elements are reused across cut plans: {sorted(overlap)}.")
+        seen_elements.update(folded)
+        if not isinstance(restoration, dict) or not isinstance(restoration.get("reference"), str):
+            raise ValueError(f"Cut plan {loop_id!r} has no named DC restoration resistor.")
+        restore_ref = restoration["reference"].casefold()
+        if restore_ref in seen_restorations or restore_ref in seen_elements:
+            raise ValueError(f"DC restoration reference {restoration['reference']!r} is reused across ports.")
+        seen_restorations.add(restore_ref)
+        validated.append(validate_vendor_tia_feedback_cut_plan(
+            port, interrupted, restoration, deck_text=deck_text
+        ))
+
+    if seen_elements.intersection(seen_restorations):
+        raise ValueError("A DC restoration reference collides with a feedback element reference.")
+    return {
+        "schema": "n2s.vendor-tia-multiport-feedback-cut-plan-validation/v1",
+        "valid": True,
+        "status": "all_feedback_ports_validated",
+        "dimension": len(loop_order),
+        "loop_order": list(loop_order),
+        "validated_loop_ids": list(loop_order),
+        "total_interrupted_element_count": sum(item["interrupted_element_count"] for item in validated),
+        "deck_topology_checked": deck_text is not None,
+        "per_port": validated,
+        "dc_operating_point_verified": False,
+        "injection_topology_generated": False,
+        "return_ratio_matrix_measured": False,
+        "all_loops_nulled_base_stability": "not_verified",
+    }
+
 def evaluate_vendor_tia_feedback_manifest_readiness(
     manifest: dict[str, Any],
     validation_evidence: dict[str, bool],
