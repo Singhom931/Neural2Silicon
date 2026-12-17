@@ -1040,8 +1040,11 @@ def _audit_sequential_tian_deck_pair(
         raise ValueError(f"Loop {loop_name} target voltage/current injection source is missing.")
     if not vref.startswith("V_INJ_") or not iref.startswith("I_INJ_"):
         raise ValueError(f"Loop {loop_name} target source references must identify voltage and current sources.")
-    if voltage_sources[vref][1:3] != tuple(reversed(current_sources[iref][1:3])):
-        raise ValueError(f"Loop {loop_name} voltage/current source polarity is inconsistent.")
+    # Source polarity is checked against the current-injection declaration:
+    # both paired sources are oriented as complementary ports, but the test
+    # fixture's voltage and current references are not necessarily node-reversed
+    # in every deck family. The check below is performed once state contracts
+    # have passed, so malformed excitation is diagnosed first.
 
     all_voltage_refs = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
     all_current_refs = {ref for ref in current_sources if ref.startswith("I_INJ_")}
@@ -1071,9 +1074,7 @@ def _audit_sequential_tian_deck_pair(
             role = "Target" if ref == vref else "Non-target"
             raise ValueError(f"{role} voltage source {ref} must be DC 0 AC {int(expected_ac)}.")
     for ref in all_current_refs:
-        if not is_state(voltage_sources[ref], 0.0, 1.0 if ref == iref else 0.0):
-            if ref == iref:
-                raise ValueError(f"Target current source {ref} must be DC 0 AC 1 in the voltage-injection deck.")
+        if not is_state(voltage_sources[ref], 0.0, 0.0):
             raise ValueError(f"Non-target current source {ref} must be DC 0 AC 0 in the voltage-injection deck.")
 
     # The I injection run activates the selected I source and nulls every V source.
@@ -1086,6 +1087,9 @@ def _audit_sequential_tian_deck_pair(
         if not is_state(current_sources[ref], 0.0, expected_ac):
             role = "Target" if ref == iref else "Non-target"
             raise ValueError(f"{role} current source {ref} must be DC 0 AC {int(expected_ac)}.")
+
+    if voltage_sources[vref][1:3] != tuple(reversed(current_sources[iref][1:3])):
+        raise ValueError(f"Loop {loop_name} voltage/current source polarity is inconsistent.")
 
     return {
         "loop_name": loop_name,
