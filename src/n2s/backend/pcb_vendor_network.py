@@ -7,6 +7,153 @@ operating limits must be checked against its datasheet.
 from __future__ import annotations
 
 
+def validate_vendor_tia_feedback_cut_plan(
+    candidate_break_port: dict[str, Any],
+    interrupted_element_references: list[str],
+    dc_restoration: dict[str, Any],
+) -> dict[str, Any]:
+    """Validate a proposed feedback cut against an audited physical branch.
+
+    Every parallel feedback element must be interrupted. The restoration path
+    must be a separately named, positive, finite resistor from the positive
+    port terminal to the negative terminal, preserving the DC connection
+    without silently bypassing the proposed AC injection port.
+
+    This is a topology-contract check only: it does not generate a SPICE deck,
+    select injection impedances, prove operating-point equality, or establish
+    loop-gain/stability validity.
+    """
+    if not isinstance(candidate_break_port, dict):
+        raise TypeError("candidate_break_port must be a mapping.")
+    if not isinstance(dc_restoration, dict):
+        raise TypeError("dc_restoration must be a mapping.")
+    contract = candidate_break_port.get("cut_contract")
+    branches = candidate_break_port.get("branches")
+    if not isinstance(contract, dict) or contract.get("schema") != (
+        "n2s.parallel-feedback-cut-contract/v1"
+    ):
+        raise ValueError("candidate_break_port must contain a supported cut contract.")
+    if not isinstance(branches, list) or not branches:
+        raise ValueError("candidate_break_port must contain at least one physical branch.")
+    if (
+        contract.get("all_parallel_elements_must_be_interrupted") is not True
+        or contract.get("dc_operating_point_must_be_restored") is not True
+    ):
+        raise ValueError("Cut contract must require complete interruption and DC restoration.")
+
+    positive = candidate_break_port.get("terminal_positive")
+    negative = candidate_break_port.get("terminal_negative")
+    if (
+        not isinstance(positive, str) or not positive
+        or not isinstance(negative, str) or not negative
+        or positive.casefold() == negative.casefold()
+        or contract.get("positive_terminal", "").casefold() != positive.casefold()
+        or contract.get("negative_terminal", "").casefold() != negative.casefold()
+    ):
+        raise ValueError("Cut contract terminals do not match the audited feedback port.")
+
+    expected: dict[str, str] = {}
+    for branch in branches:
+        if not isinstance(branch, dict):
+            raise ValueError("Every feedback branch must be a mapping.")
+        reference, kind = branch.get("reference"), branch.get("kind")
+        node_a, node_b = branch.get("node_a"), branch.get("node_b")
+        if (
+            not isinstance(reference, str) or not reference
+            or not isinstance(kind, str) or not kind
+            or not isinstance(node_a, str) or not isinstance(node_b, str)
+            or {node_a.casefold(), node_b.casefold()}
+            != {positive.casefold(), negative.casefold()}
+        ):
+            raise ValueError("Feedback branch endpoints must span the complete audited port.")
+        folded = reference.casefold()
+        if folded in expected:
+            raise ValueError("Audited feedback branch references must be unique.")
+        expected[folded] = reference
+
+    contract_refs = contract.get("element_references")
+    contract_kinds = contract.get("element_kinds")
+    if (
+        not isinstance(contract_refs, list)
+        or [str(item).casefold() for item in contract_refs] != list(expected)
+        or not isinstance(contract_kinds, list)
+        or [branch["kind"].casefold() for branch in branches] != [
+            str(item).casefold() for item in contract_kinds
+        ]
+    ):
+        raise ValueError("Cut contract element inventory differs from audited branches.")
+
+    if not isinstance(interrupted_element_references, list) or any(
+        not isinstance(item, str) or not item for item in interrupted_element_references
+    ):
+        raise TypeError("interrupted_element_references must be a list of non-empty references.")
+    actual = [item.casefold() for item in interrupted_element_references]
+    if len(actual) != len(set(actual)):
+        raise ValueError("Interrupted feedback element references must be unique.")
+    missing = [reference for folded, reference in expected.items() if folded not in actual]
+    unexpected = [
+        item for item in interrupted_element_references if item.casefold() not in expected
+    ]
+    complete = not missing and not unexpected
+    if not complete:
+        raise ValueError(
+            "Proposed cut must interrupt every parallel feedback element "
+            f"(missing={missing}, unexpected={unexpected})."
+        )
+
+    restoration_reference = dc_restoration.get("reference")
+    restoration_kind = dc_restoration.get("kind")
+    restoration_positive = dc_restoration.get("node_a")
+    restoration_negative = dc_restoration.get("node_b")
+    restoration_resistance = dc_restoration.get("resistance_ohm")
+    if (
+        not isinstance(restoration_reference, str)
+        or not re.fullmatch(r"R[A-Za-z0-9_]*", restoration_reference, re.IGNORECASE)
+        or restoration_reference.casefold() in expected
+        or restoration_kind != "resistor"
+        or not isinstance(restoration_positive, str)
+        or not isinstance(restoration_negative, str)
+        or restoration_positive.casefold() != positive.casefold()
+        or restoration_negative.casefold() != negative.casefold()
+        or isinstance(restoration_resistance, bool)
+        or not isinstance(restoration_resistance, (int, float))
+        or not math.isfinite(float(restoration_resistance))
+        or restoration_resistance <= 0
+    ):
+        raise ValueError(
+            "DC restoration must be a separate positive finite resistor from the "
+            "positive terminal to the negative terminal."
+        )
+
+    return {
+        "schema": "n2s.vendor-tia-feedback-cut-plan-validation/v1",
+        "valid": True,
+        "status": "topology_contract_satisfied",
+        "port_id": candidate_break_port.get("port_id"),
+        "interrupted_element_references": [
+            expected[item] for item in actual
+        ],
+        "interrupted_element_count": len(actual),
+        "dc_restoration": {
+            "reference": restoration_reference,
+            "kind": restoration_kind,
+            "node_a": restoration_positive,
+            "node_b": restoration_negative,
+            "resistance_ohm": float(restoration_resistance),
+        },
+        "dc_operating_point_verified": False,
+        "injection_topology_generated": False,
+        "return_ratio_measured": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "interpretation": (
+            "The proposed cut interrupts the complete audited parallel feedback "
+            "branch and declares a separate DC restoration resistor. This does not "
+            "verify bias equality, injection polarity, remaining-loop terminations, "
+            "return-ratio extraction, or stability."
+        ),
+    }
+
+
 def evaluate_vendor_tia_feedback_manifest_readiness(
     manifest: dict[str, Any],
     validation_evidence: dict[str, bool],
