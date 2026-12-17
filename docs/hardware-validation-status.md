@@ -70,17 +70,40 @@ This is a repeatable CAD and lumped-network software prototype. It is not a fiel
 
 ### Passive 12-port PCB boundary admittance reference
 
-The latest software extension adds
-`generate_bus_aware_multiport_admittance_decks()`. For the 4 × 4 matrix
-prototype it creates twelve ngspice AC basis decks: four input-bus ports and
-eight differential summing-bus ports. Each deck drives one boundary port at
+`generate_bus_aware_multiport_admittance_decks()` creates twelve ngspice
+AC basis decks for the 4 × 4 prototype: four input-bus ports and eight
+differential summing-bus ports. Each basis run drives one boundary port at
 1 V AC and holds the other eleven at 0 V AC. The measured source currents,
-with the documented sign convention, form one column of the passive
-interconnect Y matrix.
+using the documented sign convention, form one column of the passive
+interconnect admittance matrix.
 
-This closes the earlier software gap for generating a reproducible twelve-port
-passive-network reference. It includes the geometry-derived matrix resistors,
-bus segments and via-barrel resistors. It is not an Ansys SIwave result, does
-not include an active TIA or vendor model, and is not a feedback return-ratio
-matrix. The generated decks still need execution and comparison with an
-independent field-solver export before physical correlation can be claimed.
+**Execution is now covered by CI.** Workflow run
+[#793](https://github.com/Singhom931/Neural2Silicon/actions/runs/50182105415)
+on commit `2abdd5e917146eaad7477bb299ead3f07d13c631` passed the dedicated
+`Run passive PCB 12-port AC admittance simulation` step. It executed all
+12 one-hot ngspice basis cases and reconstructed a complex
+frequency-indexed 12 × 12 matrix at 151 frequency points from 10 Hz to
+1 MHz. The reported maximum absolute reciprocity error was 0 S, below the
+configured 1e-8 S tolerance. The whole workflow passed 596 Python tests,
+both KiCad DRC checks (0 violations / 0 unconnected items), and the existing
+prototype, sensitivity, export and synthesis stages.
+
+This is a **simulated passive lumped-network boundary-admittance result**.
+It includes the geometry-derived matrix resistors, bus segments and via-barrel
+resistors under the prototype's stated material and stackup assumptions. It
+is not an Ansys SIwave extraction, does not include an active TIA or vendor
+amplifier, and is not a feedback return-ratio matrix. The exact CI result and
+matrix are generated artifacts; no independent field-solver comparison has
+yet been performed.
+
+The next external correlation step is to import the geometry-only KiCad board
+(or the documented Gerber/Excellon fallback) into Ansys SIwave, verify that
+the importer preserves finite physical copper rather than collapsing the
+single logical net to an ideal short, confirm the actual fabricator stackup,
+and converge the DC IR / AC extraction mesh. Any comparison must use matching
+port locations, reference conductors, excitations, terminations and frequency
+points. The existing SIwave handoff and element-resistance comparator cover
+isolated two-terminal resistance only; an apples-to-apples full 12-port
+admittance comparison still needs a solver export adapter and a comparison
+routine. Do not interpret the reciprocity pass as physical correlation,
+fabrication signoff, TIA stability or hardware validation.
