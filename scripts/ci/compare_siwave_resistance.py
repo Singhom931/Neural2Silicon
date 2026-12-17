@@ -477,7 +477,7 @@ def compare_siwave_admittance_main() -> None:
         args.generated / "siwave_validation" / "admittance_comparison_report.json"
     )
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
+    output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(
         "SIwave passive admittance comparison: "
         f"{report['status']} ({report['frequency_count']} frequencies, "
