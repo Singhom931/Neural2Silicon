@@ -303,9 +303,6 @@ def test_sixteen_by_sixteen_distributed_bus_deck_scales_without_board_export():
     assert report["output_virtual_ground_clamp_count"] == 32
     assert report["input_and_output_sources_connected_at_bus_trunks"]
     assert report["all_matrix_endpoint_pads_connected_through_vias"]
-    assert len(report["output_nodes"]) if "output_nodes" in report else sum(
-        line.startswith("B_OUT_") for line in deck.splitlines()
-    ) == 16
     assert sum(line.startswith("B_OUT_") for line in deck.splitlines()) == 16
     assert sum(line.startswith("R_P_") for line in deck.splitlines()) == 256
     assert sum(line.startswith("R_N_") for line in deck.splitlines()) == 256
