@@ -283,7 +283,8 @@ def compare_siwave_admittance_export(
     handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
 
     if reference.get("schema") != "n2s.pcb-boundary-admittance-results/v1":
-        raise ValueError("Unsupported CI passive admittance reference schema.")    if export.get("schema") != "n2s.siwave-admittance-export/v1":
+        raise ValueError("Unsupported CI passive admittance reference schema.")
+    if export.get("schema") != "n2s.siwave-admittance-export/v1":
         raise ValueError("Unsupported SIwave admittance export schema.")
     if handoff.get("schema") != "n2s.siwave-validation-handoff/v1":
         raise ValueError("Unsupported SIwave handoff schema.")
