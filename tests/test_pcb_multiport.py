@@ -572,6 +572,53 @@ def test_sequential_tian_deck_auditor_rejects_wrong_source_orientation(tmp_path)
             neutralized_source_refs=[],
         )
 
+
+
+def test_sequential_tian_deck_auditor_requires_target_current_source_to_be_excited(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    voltage.write_text(
+        "V_INJ_1 a b DC 0 AC 1\nI_INJ_1 b a DC 0 AC 0\n",
+        encoding="utf-8",
+    )
+    current.write_text(
+        "V_INJ_1 a b DC 0 AC 0\nI_INJ_1 b a DC 0 AC 0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Target current source"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current,
+            loop_name="loop_1",
+            voltage_source_ref="V_INJ_1",
+            current_source_ref="I_INJ_1",
+            neutralized_source_refs=[],
+        )
+
+
+def test_sequential_tian_deck_auditor_rejects_unexpected_nonzero_current_sources(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    common_v = "V_INJ_1 a b DC 0 AC 1\nV_INJ_2 c d DC 0 AC 0\n"
+    common_i = "I_INJ_1 b a DC 0 AC 0\nI_INJ_2 d c DC 0 AC 0\n"
+    voltage.write_text(common_v + common_i, encoding="utf-8")
+    current.write_text(
+        "V_INJ_1 a b DC 0 AC 0\nV_INJ_2 c d DC 0 AC 0\n"
+        "I_INJ_1 b a DC 0 AC 1\nI_INJ_2 d c DC 0 AC 1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="Non-target current source I_INJ_2"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current,
+            loop_name="loop_1",
+            voltage_source_ref="V_INJ_1",
+            current_source_ref="I_INJ_1",
+            neutralized_source_refs=[],
+        )
+
 def test_linear_base_pole_analysis_classifies_stable_unstable_and_marginal_models():
     from n2s.backend.pcb_frontend import analyze_linear_base_poles
 
