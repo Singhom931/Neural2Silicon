@@ -1,0 +1,175 @@
+import csv
+import json
+
+import pytest
+
+from n2s.backend.pcb_copper import (
+    build_copper_electrical_topology,
+    encode_fixed_weight_matrix,
+)
+from n2s.backend.pcb_route import build_resistor_routes
+from n2s.backend.pcb_bus import build_bus_routes
+from n2s.backend.pcb_network import build_bus_resistance_network
+from scripts.ci.prepare_siwave_validation import prepare_siwave_validation_package
+from scripts.ci.compare_siwave_resistance import compare_siwave_resistance_export
+
+
+WEIGHTS = [
+    [1.0, -0.5, 0.25, 0.0],
+    [-0.25, 0.75, 0.0, -1.0],
+    [0.5, 0.125, -0.75, 0.25],
+    [0.0, -0.5, 1.0, -0.25],
+]
+
+
+def _write_fixture(root):
+    import numpy as np
+
+    design = encode_fixed_weight_matrix(np.asarray(WEIGHTS, dtype=np.float64))
+    routes = build_resistor_routes(design)
+    buses = build_bus_routes(routes)
+    bus_network = build_bus_resistance_network(buses)
+    topology = build_copper_electrical_topology(design)
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "crossbar.kicad_pcb").write_text("(kicad_pcb fixture)\n", encoding="utf-8")
+    (root / "geometry_report.json").write_text(json.dumps({
+        "physical_trace_count": len(routes["routes"]),
+        "matrix_shape": [4, 4],
+    }), encoding="utf-8")
+    (root / "resistor_routes.json").write_text(json.dumps(routes), encoding="utf-8")
+    (root / "bus_routes.json").write_text(json.dumps(buses), encoding="utf-8")
+    (root / "electrical_topology.json").write_text(json.dumps(topology), encoding="utf-8")
+    (root / "bus_resistance_network.json").write_text(json.dumps(bus_network), encoding="utf-8")
+    (root / "kicad_board_report.json").write_text(json.dumps({
+        "schema": "n2s.kicad-copper-board/v1",
+        "electrical_net_ties": False,
+        "board_size_mm": [100.0, 100.0],
+        "board_thickness_mm": 1.6,
+        "copper_layers": ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"],
+        "net_count": 1,
+        "stackup": {
+            "material": "FR-4",
+            "copper_thickness_um": 35.0,
+            "dielectric_layers_mm": [0.2, 1.06, 0.2],
+            "dielectric_total_mm": 1.46,
+        },
+    }), encoding="utf-8")
+    return routes, topology, bus_network
+
+
+def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
+    generated = tmp_path / "generated"
+    routes, _, _ = _write_fixture(generated)
+    output = prepare_siwave_validation_package(generated)
+
+    with (output / "copper_routes.csv").open(newline="") as stream:
+        route_rows = list(csv.DictReader(stream))
+    with (output / "terminal_coordinates.csv").open(newline="") as stream:
+        terminal_rows = list(csv.DictReader(stream))
+    manifest = json.loads((output / "siwave_handoff.json").read_text())
+
+    assert len(route_rows) == len(routes["routes"]) == 32
+    assert len(terminal_rows) == 64
+    assert len({row["pad_id"] for row in terminal_rows}) == 64
+    assert manifest["terminal_assignment"]["logical_node_count"] == 12
+    assert manifest["status"] == "prepared_not_solved"
+
+
+def test_prepare_siwave_rejects_net_tie_board_as_primary_import(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    report_path = generated / "kicad_board_report.json"
+    report = json.loads(report_path.read_text())
+    report["schema"] = "n2s.kicad-copper-board/v2"
+    report["electrical_net_ties"] = True
+    report_path.write_text(json.dumps(report))
+    with pytest.raises(ValueError, match="geometry-only"):
+        prepare_siwave_validation_package(generated)
+
+
+def test_compare_siwave_export_accepts_matching_dc_resistances(tmp_path):
+    generated = tmp_path / "generated"
+    _, topology, bus = _write_fixture(generated)
+    handoff_dir = generated / "siwave_validation"
+    handoff_dir.mkdir()
+    (handoff_dir / "siwave_handoff.json").write_text(json.dumps({
+        "schema": "n2s.siwave-validation-handoff/v1"
+    }))
+    rows = []
+    route_lookup = {
+        route["route_id"]: route for route in json.loads(
+            (generated / "resistor_routes.json").read_text()
+        )["routes"]
+    }
+    for element in topology["elements"]:
+        route = route_lookup[element["route_id"]]
+        rows.append({
+            "path_id": element["route_id"],
+            "terminal_a": route["terminals"][0]["pad_id"],
+            "terminal_b": route["terminals"][1]["pad_id"],
+            "resistance_ohm": element["resistance_ohm"],
+        })
+    for element in bus["elements"]:
+        rows.append({
+            "path_id": element["reference"],
+            "terminal_a": element["node_a"],
+            "terminal_b": element["node_b"],
+            "resistance_ohm": element["resistance_ohm"],
+        })
+    csv_path = tmp_path / "siwave.csv"
+    with csv_path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=[
+            "path_id", "terminal_a", "terminal_b", "resistance_ohm"
+        ])
+        writer.writeheader()
+        writer.writerows(rows)
+
+    report = compare_siwave_resistance_export(generated, csv_path)
+    assert report["status"] == "passed"
+    assert report["comparison_count"] == 209
+    assert report["weight_trace_count"] == 32
+    assert report["bus_and_via_count"] == 177
+    assert report["max_relative_error"] == pytest.approx(0.0)
+
+
+def test_compare_siwave_export_rejects_wrong_terminal_mapping(tmp_path):
+    generated = tmp_path / "generated"
+    _, topology, bus = _write_fixture(generated)
+    handoff_dir = generated / "siwave_validation"
+    handoff_dir.mkdir()
+    (handoff_dir / "siwave_handoff.json").write_text(json.dumps({
+        "schema": "n2s.siwave-validation-handoff/v1"
+    }))
+    route = json.loads((generated / "resistor_routes.json").read_text())["routes"][0]
+    element = topology["elements"][0]
+    csv_path = tmp_path / "bad.csv"
+    csv_path.write_text(
+        "path_id,terminal_a,terminal_b,resistance_ohm\n"
+        f"{element['route_id']},WRONG,{route['terminals'][1]['pad_id']},{element['resistance_ohm']}\n"
+    )
+    with pytest.raises(ValueError, match="Terminal mismatch"):
+        compare_siwave_resistance_export(generated, csv_path)
+
+
+def test_compare_siwave_export_rejects_missing_and_duplicate_rows(tmp_path):
+    generated = tmp_path / "generated"
+    _, topology, _ = _write_fixture(generated)
+    handoff_dir = generated / "siwave_validation"
+    handoff_dir.mkdir()
+    (handoff_dir / "siwave_handoff.json").write_text(json.dumps({
+        "schema": "n2s.siwave-validation-handoff/v1"
+    }))
+    element = topology["elements"][0]
+    route = json.loads((generated / "resistor_routes.json").read_text())["routes"][0]
+    row = (
+        f"{element['route_id']},{route['terminals'][0]['pad_id']},"
+        f"{route['terminals'][1]['pad_id']},{element['resistance_ohm']}\n"
+    )
+    missing = tmp_path / "missing.csv"
+    missing.write_text("path_id,terminal_a,terminal_b,resistance_ohm\n" + row)
+    with pytest.raises(ValueError, match="omits"):
+        compare_siwave_resistance_export(generated, missing)
+    duplicate = tmp_path / "duplicate.csv"
+    duplicate.write_text("path_id,terminal_a,terminal_b,resistance_ohm\n" + row + row)
+    with pytest.raises(ValueError, match="duplicate"):
+        compare_siwave_resistance_export(generated, duplicate)
