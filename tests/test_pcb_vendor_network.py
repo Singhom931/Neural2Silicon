@@ -1091,3 +1091,64 @@ def test_vendor_tia_feedback_topology_audit_rejects_wrong_model_declaration(prot
     model.write_text(".subckt TESTAMP inn inp vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
     with pytest.raises(ValueError, match="model pin"):
         audit_vendor_tia_feedback_topology(deck, report)
+
+
+
+def test_vendor_tia_feedback_audit_builds_ordered_multiport_experiment_manifest(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "manifest_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n"
+        ".ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    manifest = audit["multiport_experiment_manifest"]
+
+    expected_order = [
+        f"{polarity}_{row}"
+        for row in range(4)
+        for polarity in ("P", "N")
+    ]
+    assert manifest["schema"] == "n2s.vendor-tia-feedback-experiment-manifest/v1"
+    assert manifest["dimension"] == 8
+    assert manifest["loop_order"] == expected_order
+    assert [port["port_index"] for port in manifest["ports"]] == list(range(8))
+    assert [port["loop_id"] for port in manifest["ports"]] == expected_order
+    for port, loop in zip(manifest["ports"], audit["loops"]):
+        assert port["positive_terminal"] == loop["opamp_output_node"]
+        assert port["negative_terminal"] == loop["summing_node"]
+        assert port["physical_branch_elements"] == [
+            {
+                "reference": branch["reference"],
+                "kind": branch["kind"],
+                "node_a": branch["node_a"],
+                "node_b": branch["node_b"],
+            }
+            for branch in loop["candidate_break_port"]["branches"]
+        ]
+        assert port["dc_restoration_required"] is True
+        assert port["non_injected_loops_must_remain_terminated"] is True
+        assert port["injection_source_pair"] == "not_designed"
+        assert port["source_polarity"] == "not_validated"
+        assert port["probe_mapping"] == "not_validated"
+        assert port["return_ratio_column"] == "not_extracted"
+
+    sequence = manifest["sequential_neutralization_order"]
+    assert len(sequence) == 8
+    for index, step in enumerate(sequence):
+        assert step["step"] == index
+        assert step["measured_loop"] == expected_order[index]
+        assert step["previously_neutralized_loops"] == expected_order[:index]
+        assert step["remaining_loops_terminated"] == expected_order[index + 1:]
+        assert step["deck_topology_verified"] is False
+    assert manifest["status"] == "planning_only"
+    assert manifest["return_ratio_matrix_extracted"] is False
+    assert len(manifest["required_validation_gates"]) == 6
+    assert audit["loop_breakpoint_status"] == "not_instrumented"
+    assert audit["stability_conclusion"] == "not_provided"
