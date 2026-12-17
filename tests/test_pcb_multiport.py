@@ -424,8 +424,7 @@ def test_sequential_tian_deck_auditor_rejects_mismatched_pair_source_inventory(t
     )
     result = _audit_sequential_tian_deck_pair(
         voltage, current, loop_name="loop_1",
-        source_ref="V_INJ_1", neutralized_source_refs=[],
-        active_source_refs=[],
+        voltage_source_ref="V_INJ_1", current_source_ref="I_INJ_1", neutralized_source_refs=[],
     )
     assert result["source_declarations_checked"] is True
     assert result["deck_pair_inventory_matches"] is True
@@ -437,8 +436,7 @@ def test_sequential_tian_deck_auditor_rejects_mismatched_pair_source_inventory(t
     with pytest.raises(ValueError, match="different injection source inventories"):
         _audit_sequential_tian_deck_pair(
             voltage, current, loop_name="loop_1",
-            source_ref="V_INJ_1", neutralized_source_refs=[],
-            active_source_refs=[],
+            voltage_source_ref="V_INJ_1", current_source_ref="I_INJ_1", neutralized_source_refs=[],
         )
 
 
@@ -458,8 +456,7 @@ def test_sequential_tian_deck_auditor_rejects_nonzero_dc_or_bad_ac_polarity(tmp_
     with pytest.raises(ValueError, match="must be DC 0 AC 1"):
         _audit_sequential_tian_deck_pair(
             voltage, current, loop_name="loop_1",
-            source_ref="V_INJ_1", neutralized_source_refs=[],
-            active_source_refs=[],
+            voltage_source_ref="V_INJ_1", current_source_ref="I_INJ_1", neutralized_source_refs=[],
         )
 
 
@@ -480,8 +477,7 @@ def test_sequential_tian_deck_auditor_requires_prior_sources_to_be_nulled(tmp_pa
     )
     result = _audit_sequential_tian_deck_pair(
         voltage, current, loop_name="loop_2",
-        source_ref="V_INJ_2", neutralized_source_refs=["V_INJ_1"],
-        active_source_refs=[],
+        voltage_source_ref="V_INJ_2", current_source_ref="I_INJ_2", neutralized_source_refs=["V_INJ_1"],
     )
     assert result["neutralized_source_refs"] == ["V_INJ_1"]
 
@@ -492,8 +488,7 @@ def test_sequential_tian_deck_auditor_requires_prior_sources_to_be_nulled(tmp_pa
     with pytest.raises(ValueError, match="not AC-nulled"):
         _audit_sequential_tian_deck_pair(
             voltage, current, loop_name="loop_2",
-            source_ref="V_INJ_2", neutralized_source_refs=["V_INJ_1"],
-            active_source_refs=[],
+            voltage_source_ref="V_INJ_2", current_source_ref="I_INJ_2", neutralized_source_refs=["V_INJ_1"],
         )
 
 
