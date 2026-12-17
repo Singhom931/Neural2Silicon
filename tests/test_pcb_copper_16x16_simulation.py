@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from n2s.backend.pcb_copper import write_pcb_copper_prototype
+from n2s.backend.pcb_copper import encode_fixed_weight_matrix, generate_matrix_spice_deck
 from n2s.backend.spice import run_ngspice
 
 seed = np.asarray([
@@ -31,7 +31,11 @@ seed = np.asarray([
 weights = np.resize(seed, (16, 16))
 vector = np.resize(np.asarray([1.0, -0.5, 0.25, 0.0], dtype=np.float64), 16)
 output = Path(sys.argv[1])
-design = write_pcb_copper_prototype(weights, vector, output)
+output.mkdir(parents=True, exist_ok=True)
+design = encode_fixed_weight_matrix(weights)
+deck, electrical = generate_matrix_spice_deck(design, vector)
+(output / "matrix.spice").write_text(deck, encoding="utf-8")
+design["electrical_reference"] = electrical
 simulation = run_ngspice(output / "matrix.spice", output / "ideal_simulation")
 if not simulation.get("all_output_voltages_parsed"):
     raise RuntimeError("ngspice did not parse every 16x16 ideal-matrix output.")
