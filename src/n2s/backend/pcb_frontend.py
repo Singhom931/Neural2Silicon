@@ -1434,7 +1434,7 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
     if any(
         item["zero_dc_injection_sources"] != 2
         or item["restoration_resistors"] != 2
-        or not item["operating_point_analysis_present"]
+        or not item["operating_point_analysis_command_present"]
         for item in dc_checks
     ):
         raise ValueError("Both runs must contain two zero-DC injections, two REF-connected restoration resistors, and an operating-point analysis command.")
