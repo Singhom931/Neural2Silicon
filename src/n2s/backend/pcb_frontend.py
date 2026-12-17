@@ -991,11 +991,11 @@ def _audit_sequential_tian_deck_pair(
 ) -> dict[str, Any]:
     """Audit paired deck source states and structural equivalence.
 
-    This verifies source declarations only. It does not prove that the rest of
-    either deck implements the intended feedback network or physical loop cut.
+    Both injection decks must contain the same V_INJ_* and I_INJ_* inventory.
+    The voltage deck excites only the selected voltage source; the current
+    deck excites only the selected current source. This checks declarations,
+    not feedback topology or physical loop-break placement.
     """
-    import re
-
     paths = {
         "voltage": Path(voltage_deck_path).expanduser().resolve(),
         "current": Path(current_deck_path).expanduser().resolve(),
@@ -1005,10 +1005,9 @@ def _audit_sequential_tian_deck_pair(
             raise FileNotFoundError(f"{mode} injection deck for loop {loop_name} is missing: {path}")
 
     def read_deck(path: Path) -> tuple[list[str], dict[str, tuple[str, ...]]]:
-        raw_lines = path.read_text(encoding="utf-8").splitlines()
         normalized: list[str] = []
         sources: dict[str, tuple[str, ...]] = {}
-        for raw in raw_lines:
+        for raw in path.read_text(encoding="utf-8").splitlines():
             line = raw.strip()
             if not line or line.startswith(("*", ";")):
                 continue
@@ -1019,12 +1018,9 @@ def _audit_sequential_tian_deck_pair(
                     raise ValueError(f"Duplicate injection source {ref} in {path}.")
                 if len(tokens) != 7 or tokens[3].upper() != "DC" or tokens[5].upper() != "AC":
                     raise ValueError(f"Injection source {ref} has an invalid DC/AC declaration.")
-                ac_value = tokens[6]
                 sources[ref] = (
-                    tokens[0].upper(), tokens[1].casefold(), tokens[2].casefold(),
-                    tokens[3].upper(), tokens[4].casefold(), tokens[5].upper(),
-                    ac_value.casefold(),
-                    ac_value.casefold(),
+                    ref, tokens[1].casefold(), tokens[2].casefold(),
+                    "DC", tokens[4].casefold(), "AC", tokens[6].casefold(),
                 )
             else:
                 normalized.append(" ".join(tokens).casefold())
@@ -1042,43 +1038,52 @@ def _audit_sequential_tian_deck_pair(
     neutralized = [item.upper() for item in neutralized_source_refs]
     if vref not in voltage_sources or iref not in current_sources:
         raise ValueError(f"Loop {loop_name} target voltage/current injection source is missing.")
-    if voltage_sources[vref][0] != "V" or current_sources[iref][0] != "I":
+    if not vref.startswith("V_INJ_") or not iref.startswith("I_INJ_"):
         raise ValueError(f"Loop {loop_name} target source references must identify voltage and current sources.")
-    if voltage_sources[vref][3] != "DC" or float(voltage_sources[vref][4]) != 0.0 or voltage_sources[vref][5] != "AC" or float(voltage_sources[vref][6]) != 1.0:
-        raise ValueError(f"Loop {loop_name} target voltage source {vref} must be DC 0 AC 1.")
-    if current_sources[iref][3] != "DC" or float(current_sources[iref][4]) != 0.0 or current_sources[iref][5] != "AC" or float(current_sources[iref][6]) != 1.0:
-        raise ValueError(f"Loop {loop_name} target current source {iref} must be DC 0 AC 1.")
     if voltage_sources[vref][1:3] != tuple(reversed(current_sources[iref][1:3])):
         raise ValueError(f"Loop {loop_name} voltage/current source polarity is inconsistent.")
 
-    expected_voltage_refs = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
-    expected_current_refs = {ref for ref in current_sources if ref.startswith("I_INJ_")}
-    expected_neutralized_v = set(neutralized)
-    expected_neutralized_i = {"I" + ref[1:] for ref in neutralized}
-    if vref in expected_neutralized_v or iref in expected_neutralized_i:
+    all_voltage_refs = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
+    all_current_refs = {ref for ref in current_sources if ref.startswith("I_INJ_")}
+    if vref in neutralized or iref in neutralized:
         raise ValueError(f"Loop {loop_name} target source cannot also be neutralized.")
-    if not expected_neutralized_v.issubset(expected_voltage_refs):
+    if not set(neutralized).issubset(all_voltage_refs):
         raise ValueError(f"Loop {loop_name} neutralized voltage-source inventory is incomplete.")
-    if not expected_neutralized_i.issubset(expected_current_refs):
+    expected_current_neutralized = {"I" + ref[1:] for ref in neutralized}
+    if not expected_current_neutralized.issubset(all_current_refs):
         raise ValueError(f"Loop {loop_name} neutralized current-source inventory is incomplete.")
 
-    for ref in expected_voltage_refs:
-        declaration = voltage_sources[ref]
-        if ref == vref:
-            if declaration[3] != "DC" or float(declaration[4]) != 0.0 or declaration[5] != "AC" or float(declaration[6]) != 1.0:
-                raise ValueError(f"Target voltage source {ref} must be DC 0 AC 1.")
-        elif declaration[3] != "DC" or float(declaration[4]) != 0.0 or declaration[5] != "AC" or float(declaration[6]) != 0.0:
-            state = "previously neutralized" if ref in expected_neutralized_v else "non-target"
-            raise ValueError(f"{state.capitalize()} voltage source {ref} must be DC 0 AC 0.")
+    def is_state(declaration: tuple[str, ...], dc: float, ac: float) -> bool:
+        try:
+            return (
+                declaration[3] == "DC"
+                and float(declaration[4]) == dc
+                and declaration[5] == "AC"
+                and float(declaration[6]) == ac
+            )
+        except (TypeError, ValueError):
+            return False
 
-    for ref in expected_current_refs:
-        declaration = current_sources[ref]
-        if ref == iref:
-            if declaration[3] != "DC" or float(declaration[4]) != 0.0 or declaration[5] != "AC" or float(declaration[6]) != 1.0:
-                raise ValueError(f"Target current source {ref} must be DC 0 AC 1.")
-        elif declaration[3] != "DC" or float(declaration[4]) != 0.0 or declaration[5] != "AC" or float(declaration[6]) != 0.0:
-            state = "previously neutralized" if ref in expected_neutralized_i else "non-target"
-            raise ValueError(f"{state.capitalize()} current source {ref} must be DC 0 AC 0.")
+    # The V injection run activates the selected V source and nulls every I source.
+    for ref in all_voltage_refs:
+        expected_ac = 1.0 if ref == vref else 0.0
+        if not is_state(voltage_sources[ref], 0.0, expected_ac):
+            role = "Target" if ref == vref else "Non-target"
+            raise ValueError(f"{role} voltage source {ref} must be DC 0 AC {int(expected_ac)}.")
+    for ref in all_current_refs:
+        if not is_state(voltage_sources[ref], 0.0, 0.0):
+            raise ValueError(f"Current source {ref} must be DC 0 AC 0 in the voltage-injection deck.")
+
+    # The I injection run activates the selected I source and nulls every V source.
+    for ref in all_voltage_refs:
+        if not is_state(current_sources[ref], 0.0, 0.0):
+            state = "Previously neutralized" if ref in neutralized else "Non-target"
+            raise ValueError(f"{state} voltage source {ref} must be DC 0 AC 0.")
+    for ref in all_current_refs:
+        expected_ac = 1.0 if ref == iref else 0.0
+        if not is_state(current_sources[ref], 0.0, expected_ac):
+            role = "Target" if ref == iref else "Non-target"
+            raise ValueError(f"{role} current source {ref} must be DC 0 AC {int(expected_ac)}.")
 
     return {
         "loop_name": loop_name,
@@ -1091,7 +1096,6 @@ def _audit_sequential_tian_deck_pair(
         "source_declarations_checked": True,
         "scope": "source declaration and paired deck structural audit only; not feedback topology proof",
     }
-
 
 def run_sequential_multi_loop_tian_analysis(
     loop_experiments: list[dict[str, Any]],
