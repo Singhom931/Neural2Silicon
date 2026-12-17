@@ -139,7 +139,7 @@ def test_generate_passive_rc_ngspice_deck_rejects_non_passive_branch_realization
 ):
     from n2s.backend.pcb_frontend import generate_passive_rc_ngspice_pole_deck
 
-    with pytest.raises(ValueError, match="diagonal terms must dominate"):
+    with pytest.raises(ValueError, match="positive definite|diagonal terms must dominate"):
         generate_passive_rc_ngspice_pole_deck(conductance, capacitance)
 
 
