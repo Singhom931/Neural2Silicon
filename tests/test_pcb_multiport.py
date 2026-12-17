@@ -148,6 +148,33 @@ def test_dc_restored_feedback_reference_reports_zero_injection_and_restoration_c
         run_dc_restored_coupled_feedback_port_reference_analysis(
             wrong_restore, tmp_path / "bad-restoration-topology"
         )
+    malformed_source = dict(reference)
+    malformed_source["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
+    malformed_source["voltage_injection_decks"][0] = malformed_source["voltage_injection_decks"][0].replace(
+        "V_INJ_1 port_src_1 port_ret_1 DC 0 AC 1",
+        "V_INJ_1 port_src_1 port_ret_1 DC 0 1",
+    )
+    with pytest.raises(ValueError, match="invalid V_INJ_1 source topology or DC/AC declaration"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            malformed_source, tmp_path / "malformed-source-declaration"
+        )
+    wrong_metadata = dict(reference)
+    wrong_metadata["injection_contract"] = dict(reference["injection_contract"])
+    wrong_metadata["injection_contract"]["dc_source_value_v"] = 0.01
+    with pytest.raises(ValueError, match="injection_contract"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            wrong_metadata, tmp_path / "bad-contract-metadata"
+        )
+    wrong_resistance = dict(reference)
+    wrong_resistance["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
+    wrong_resistance["voltage_injection_decks"][0] = wrong_resistance["voltage_injection_decks"][0].replace(
+        "R_RESTORE_1 port_ret_1 REF 1000",
+        "R_RESTORE_1 port_ret_1 REF 500",
+    )
+    with pytest.raises(ValueError, match="differs from the declared injection resistance"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            wrong_resistance, tmp_path / "mismatched-restoration-resistance"
+        )
     wrong_pattern = dict(reference)
     wrong_pattern["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
     wrong_pattern["voltage_injection_decks"][0] = wrong_pattern["voltage_injection_decks"][0].replace(
