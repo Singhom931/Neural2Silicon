@@ -54,3 +54,23 @@ def test_user_vendor_tia_example_runs_and_writes_summary(tmp_path):
     assert len(report["artifacts"]["ac"]) == 4
     assert len(report["artifacts"]["transient"]) == 4
     assert "no loop-gain" in report["qualification"].lower()
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_synthetic_vendor_tia_demo_is_self_contained(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    example = root / "examples" / "pcb_copper_prototype" / "run_synthetic_vendor_tia_demo.py"
+    output = tmp_path / "synthetic-demo"
+    completed = subprocess.run(
+        [sys.executable, str(example), "--output", str(output)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stdout + "\\n" + completed.stderr
+    report_path = output / "simulation" / "simulation_summary.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    assert report["simulation_performed"] is True
+    assert report["model"]["subcircuit"] == "TESTAMP"
+    assert "no loop-gain" in report["qualification"].lower()
