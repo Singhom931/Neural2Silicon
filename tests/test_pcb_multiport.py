@@ -406,6 +406,96 @@ def test_dc_restored_feedback_reference_rejects_restoration_current_leakage(
 
 
 
+
+
+
+def test_sequential_tian_deck_auditor_rejects_mismatched_pair_source_inventory(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    voltage.write_text(
+        "V_INJ_1 src ret DC 0 AC 1\nI_INJ_1 0 ret DC 0 AC 0\n",
+        encoding="utf-8",
+    )
+    current.write_text(
+        "V_INJ_1 src ret DC 0 AC 0\nI_INJ_1 0 ret DC 0 AC 1\n",
+        encoding="utf-8",
+    )
+    result = _audit_sequential_tian_deck_pair(
+        voltage, current, loop_name="loop_1",
+        source_ref="V_INJ_1", neutralized_source_refs=[],
+        active_source_refs=[],
+    )
+    assert result["source_declarations_checked"] is True
+    assert result["deck_pair_inventory_matches"] is True
+
+    current.write_text(
+        "V_INJ_1 src ret DC 0 AC 0\nI_INJ_2 0 ret DC 0 AC 1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="different injection source inventories"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current, loop_name="loop_1",
+            source_ref="V_INJ_1", neutralized_source_refs=[],
+            active_source_refs=[],
+        )
+
+
+def test_sequential_tian_deck_auditor_rejects_nonzero_dc_or_bad_ac_polarity(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    voltage.write_text(
+        "V_INJ_1 src ret DC 0.01 AC 1\nI_INJ_1 0 ret DC 0 AC 0\n",
+        encoding="utf-8",
+    )
+    current.write_text(
+        "V_INJ_1 src ret DC 0 AC 0\nI_INJ_1 0 ret DC 0 AC 1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="must be DC 0 AC 1"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current, loop_name="loop_1",
+            source_ref="V_INJ_1", neutralized_source_refs=[],
+            active_source_refs=[],
+        )
+
+
+def test_sequential_tian_deck_auditor_requires_prior_sources_to_be_nulled(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    voltage.write_text(
+        "V_INJ_1 a b DC 0 AC 1\nI_INJ_1 0 b DC 0 AC 0\n"
+        "V_INJ_2 c d DC 0 AC 0\nI_INJ_2 0 d DC 0 AC 0\n",
+        encoding="utf-8",
+    )
+    current.write_text(
+        "V_INJ_1 a b DC 0 AC 0\nI_INJ_1 0 b DC 0 AC 0\n"
+        "V_INJ_2 c d DC 0 AC 0\nI_INJ_2 0 d DC 0 AC 1\n",
+        encoding="utf-8",
+    )
+    result = _audit_sequential_tian_deck_pair(
+        voltage, current, loop_name="loop_2",
+        source_ref="V_INJ_2", neutralized_source_refs=["V_INJ_1"],
+        active_source_refs=[],
+    )
+    assert result["neutralized_source_refs"] == ["V_INJ_1"]
+
+    voltage.write_text(
+        voltage.read_text(encoding="utf-8").replace("V_INJ_1 a b DC 0 AC 0", "V_INJ_1 a b DC 0 AC 1"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="not AC-nulled"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current, loop_name="loop_2",
+            source_ref="V_INJ_2", neutralized_source_refs=["V_INJ_1"],
+            active_source_refs=[],
+        )
+
 def test_linear_base_pole_analysis_classifies_stable_unstable_and_marginal_models():
     from n2s.backend.pcb_frontend import analyze_linear_base_poles
 
