@@ -220,3 +220,13 @@ requires a licensed installation, import-topology inspection, confirmed
 fabricator stackup/plating data, mesh refinement and convergence evidence.
 Record the exact SIwave version, material temperature, terminal definitions,
 mesh settings and path-resistance output when that external run is performed.
+
+### SIwave DC IR measurement definitions
+
+The generated handoff now includes a three-part measurement plan to avoid comparing unlike resistance quantities:
+
+1. **Isolated matrix traces:** measure each of the 32 copper weight paths between its two endpoint pads, with bus branches and shared trunks excluded. These values validate the weight resistor geometry.
+2. **Bus and via elements:** measure the 113 routed bus-trace elements and 64 partial via-barrel elements using the endpoint pairs in `bus_resistance_network.json`. Where shared branches exist, isolate the element or account for network current division explicitly.
+3. **Assembled network:** run documented one-source-at-a-time DC excitation cases at the 12 named logical nodes. Compare node voltages and currents against the distributed SPICE network using identical source and termination conditions.
+
+An isolated trace resistance must never be compared directly with an assembled-network equivalent resistance. They are different measurements. The SIwave handoff manifest records these measurement groups and their required boundary conditions; the external user must record SIwave port/terminal definitions, mesh convergence and the imported copper continuity check.
