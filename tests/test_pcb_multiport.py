@@ -1,3 +1,4 @@
+from pathlib import Path
 import shutil
 
 import numpy as np
@@ -74,3 +75,34 @@ def test_ngspice_coupled_eight_port_reference_recovers_full_complex_matrix(tmp_p
     assert np.max(np.abs(measured[:, 0, 1])) > 1e-3
     assert result["maximum_absolute_matrix_error"] < 2e-7
     assert (tmp_path / "multiport" / "coupled_multiport_reference_report.json").is_file()
+
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_dc_restored_feedback_runner_fails_when_op_probe_is_missing(tmp_path, monkeypatch):
+    from n2s.backend import spice
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+        run_dc_restored_coupled_feedback_port_reference_analysis,
+    )
+
+    original = spice.run_ngspice
+    calls = 0
+
+    def run_with_missing_probe(deck_path, output_dir):
+        nonlocal calls
+        result = original(deck_path, output_dir)
+        calls += 1
+        if calls == 1:
+            # Corrupt only the first run's generated OP log after ngspice executes.
+            log_path = Path(output_dir) / "ngspice.log"
+            if log_path.exists():
+                log_path.write_text("No operating-point data available\\n", encoding="utf-8")
+        return result
+
+    monkeypatch.setattr(spice, "run_ngspice", run_with_missing_probe)
+    reference = generate_dc_restored_coupled_feedback_port_reference_decks()
+    with pytest.raises((ValueError, RuntimeError), match="operating-point|probe|DC"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            reference, tmp_path / "missing-op-probe"
+        )
