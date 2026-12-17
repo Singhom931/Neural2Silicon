@@ -225,11 +225,7 @@ def test_compare_siwave_export_rejects_wrong_terminal_mapping(tmp_path):
 def test_compare_siwave_export_rejects_missing_and_duplicate_rows(tmp_path):
     generated = tmp_path / "generated"
     _, topology, _ = _write_fixture(generated)
-    handoff_dir = generated / "siwave_validation"
-    handoff_dir.mkdir()
-    (handoff_dir / "siwave_handoff.json").write_text(json.dumps({
-        "schema": "n2s.siwave-validation-handoff/v1"
-    }))
+    prepare_siwave_validation_package(generated)
     element = topology["elements"][0]
     route = json.loads((generated / "resistor_routes.json").read_text())["routes"][0]
     row = (
