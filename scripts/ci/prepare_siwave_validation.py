@@ -113,9 +113,33 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
 
     write_csv("copper_routes.csv", route_rows)
     write_csv("terminal_coordinates.csv", terminal_rows)
+
+    # Content-address the generated files so external solver results can
+    # identify the exact reference board/model bundle that was validated.
+    import hashlib
+    reference_files = [
+        "crossbar.kicad_pcb",
+        "geometry_report.json",
+        "resistor_routes.json",
+        "bus_routes.json",
+        "electrical_topology.json",
+        "bus_resistance_network.json",
+        "kicad_board_report.json",
+        "siwave_validation/copper_routes.csv",
+        "siwave_validation/terminal_coordinates.csv",
+    ]
+    reference_hashes = {
+        name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+        for name in reference_files
+    }
+    bundle_digest = hashlib.sha256(
+        json.dumps(reference_hashes, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
     manifest = {
         "schema": "n2s.siwave-validation-handoff/v1",
         "status": "prepared_not_solved",
+        "reference_bundle_sha256": bundle_digest,
+        "reference_file_sha256": reference_hashes,
         "solver_intent": "Ansys SIwave DC IR",
         "primary_import_board": "../crossbar.kicad_pcb",
         "gerber_fallback": {"copper_directory": "../gerbers/", "drill_directory": "../drill/"},
@@ -207,6 +231,12 @@ Ansys SIwave simulation result.
    terminal definitions, mesh settings and resistance convergence.
 6. Compare path-resistance data and DC voltage/current maps against the
    electrical_topology.json and bus_resistance_network.json references.
+
+Reference bundle SHA-256: <manifest reference_bundle_sha256>
+
+The manifest also records per-file SHA-256 digests for the exact board,
+geometry, electrical models and terminal CSV inputs. Keep the manifest with
+solver exports so later comparisons can identify the exact reference bundle.
 
 Files:
 - copper_routes.csv: dimensions and endpoint mapping for all weight traces.
