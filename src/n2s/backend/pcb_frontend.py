@@ -1187,7 +1187,7 @@ def decompose_multi_loop_return_ratio_matrix(
                 f"at {bad_frequency:.12g} Hz."
             )
         minimum_pivot_magnitude = min(
-            minimum_pivot_magnitude, float(np.min(np.abs(pivot))
+            minimum_pivot_magnitude, float(np.min(np.abs(pivot)))
         )
         sequential[name] = reduced[:, 0, 0].copy()
         if reduced.shape[1] > 1:
