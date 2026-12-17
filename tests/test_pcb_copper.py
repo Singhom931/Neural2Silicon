@@ -524,3 +524,60 @@ def test_geometry_solver_preserves_target_resistance_at_configured_temperature()
 def test_copper_temperature_model_rejects_nonphysical_linear_extrapolation():
     with pytest.raises(ValueError, match="outside the supported linear copper model"):
         copper_trace_resistance_ohm(10.0, 0.2, 35.0, temperature_c=-300.0)
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+@pytest.mark.parametrize("open_loop_gain", [10.0, -10.0])
+def test_real_ngspice_tian_reference_recovers_known_two_pole_return_ratio(
+    tmp_path, open_loop_gain
+):
+    from n2s.backend.pcb_frontend import (
+        generate_tian_reference_decks,
+        run_tian_dual_injection_analysis,
+    )
+
+    reference = generate_tian_reference_decks(
+        open_loop_gain=open_loop_gain,
+        first_pole_hz=1e3,
+        second_pole_hz=1e4,
+        start_frequency_hz=10.0,
+        stop_frequency_hz=1e6,
+        points_per_decade=30,
+    )
+    voltage_dir = tmp_path / "voltage-deck"
+    current_dir = tmp_path / "current-deck"
+    voltage_dir.mkdir()
+    current_dir.mkdir()
+    voltage_deck = voltage_dir / "tian_reference.cir"
+    current_deck = current_dir / "tian_reference.cir"
+    voltage_deck.write_text(reference["voltage_injection_deck"], encoding="utf-8")
+    current_deck.write_text(reference["current_injection_deck"], encoding="utf-8")
+
+    report = run_tian_dual_injection_analysis(
+        voltage_deck,
+        current_deck,
+        tmp_path / "analysis",
+        voltage_data_filename="voltage_injection_ac.dat",
+        current_data_filename="current_injection_ac.dat",
+        voltage_vector_names=("i_vinj", "v_nfb"),
+        current_vector_names=("i_vinj", "v_nfb"),
+    )
+
+    frequency = np.asarray(report["frequency_hz"], dtype=np.float64)
+    measured = (
+        np.asarray(report["return_ratio_real"], dtype=np.float64)
+        + 1j * np.asarray(report["return_ratio_imag"], dtype=np.float64)
+    )
+    s = 1j * 2.0 * np.pi * frequency
+    expected = open_loop_gain / (
+        (1.0 + s / (2.0 * np.pi * 1e3))
+        * (1.0 + s / (2.0 * np.pi * 1e4))
+    )
+    assert frequency.size >= 150
+    assert np.allclose(measured, expected, rtol=2e-4, atol=2e-7)
+    persisted = json.loads(
+        (tmp_path / "analysis" / "tian_loop_gain_report.json").read_text()
+    )
+    assert persisted["schema"] == "n2s.tian-dual-injection-analysis/v1"
+    assert len(persisted["voltage_injection_run"]["stdout"]) >= 0
+    assert len(persisted["current_injection_run"]["stdout"]) >= 0
