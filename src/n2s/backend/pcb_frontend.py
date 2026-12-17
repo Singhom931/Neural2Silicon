@@ -1078,7 +1078,7 @@ def _audit_sequential_tian_deck_pair(
     for ref in all_voltage_refs:
         if not is_state(current_sources[ref], 0.0, 0.0):
             role = "Previously neutralized" if ref in neutralized else "Non-target"
-            raise ValueError(f"{role} voltage source {ref} must be DC 0 AC 0.")
+            raise ValueError(f"{role} voltage source {ref} is not AC-nulled; it must be DC 0 AC 0.")
     for ref in all_current_refs:
         expected_ac = 1.0 if ref == iref else 0.0
         if not is_state(current_sources[ref], 0.0, expected_ac):
