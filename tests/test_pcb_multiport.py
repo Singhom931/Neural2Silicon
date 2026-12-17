@@ -99,7 +99,7 @@ def test_generate_dc_restored_feedback_port_reference_has_matched_bias_and_excit
         for port in range(2):
             expected = 1 if port == excited_port else 0
             assert f"V_INJ_{port + 1} port_src_{port + 1} port_ret_{port + 1} DC 0 AC {expected}" in deck
-        assert ".control" in deck and "\\nop\\n" in deck
+        assert ".control" in deck and "\nop\n" in deck
 
 
 @pytest.mark.parametrize(
