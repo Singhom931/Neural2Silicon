@@ -100,9 +100,19 @@ def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
         "siwave_validation/copper_routes.csv",
         "siwave_validation/terminal_coordinates.csv",
     }
-    for digest in manifest["reference_file_sha256"].values():
-        assert len(digest) == 64
-        assert all(character in "0123456789abcdef" for character in digest)
+    import hashlib
+
+    recomputed_hashes = {
+        name: hashlib.sha256((generated / name).read_bytes()).hexdigest()
+        for name in manifest["reference_file_sha256"]
+    }
+    assert recomputed_hashes == manifest["reference_file_sha256"]
+    expected_bundle_digest = hashlib.sha256(
+        json.dumps(
+            recomputed_hashes, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
+    assert manifest["reference_bundle_sha256"] == expected_bundle_digest
 
 
 def test_prepare_siwave_rejects_net_tie_board_as_primary_import(tmp_path):
