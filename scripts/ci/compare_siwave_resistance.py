@@ -48,6 +48,29 @@ def compare_siwave_resistance_export(
     if bus.get("schema") != "n2s.pcb-copper-bus-resistance-network/v1":
         raise ValueError("Unsupported bus resistance schema.")
 
+    # Recompute the source bundle fingerprint before trusting any export.
+    # This catches a stale handoff manifest or changed board/model files even
+    # when the CSV sidecar repeats an old bundle digest.
+    reference_hashes = handoff.get("reference_file_sha256")
+    if not isinstance(reference_hashes, dict) or not reference_hashes:
+        raise ValueError("SIwave handoff is missing reference-file fingerprints.")
+    recomputed_hashes: dict[str, str] = {}
+    for relative_name, expected_digest in reference_hashes.items():
+        source_path = root / relative_name
+        if not source_path.is_file():
+            raise ValueError(f"SIwave reference file is missing: {relative_name}")
+        actual_digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        if actual_digest != expected_digest:
+            raise ValueError(f"SIwave reference file fingerprint mismatch: {relative_name}")
+        recomputed_hashes[relative_name] = actual_digest
+    computed_bundle_digest = hashlib.sha256(
+        json.dumps(
+            recomputed_hashes, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
+    if computed_bundle_digest != handoff.get("reference_bundle_sha256"):
+        raise ValueError("SIwave handoff reference-bundle fingerprint is inconsistent.")
+
     # Bind solver measurements to the exact generated handoff bundle.  The
     # sidecar is supplied alongside the exported CSV as <csv>.provenance.json.
     provenance_path = Path(f"{siwave_csv}.provenance.json")
