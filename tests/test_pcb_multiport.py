@@ -496,6 +496,82 @@ def test_sequential_tian_deck_auditor_requires_prior_sources_to_be_nulled(tmp_pa
             active_source_refs=[],
         )
 
+
+
+
+def test_sequential_tian_deck_auditor_checks_matched_pair_and_source_states(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    common = (
+        "RLOAD out 0 1k\n"
+        "R_FB_1 out nfb 10k\n"
+    )
+    voltage.write_text(
+        common
+        + "V_INJ_1 port_a port_b DC 0 AC 1\n"
+        + "I_INJ_1 port_b port_a DC 0 AC 0\n"
+        + "V_INJ_2 port_c port_d DC 0 AC 0\n"
+        + "I_INJ_2 port_d port_c DC 0 AC 0\n",
+        encoding="utf-8",
+    )
+    current.write_text(
+        common
+        + "V_INJ_1 port_a port_b DC 0 AC 0\n"
+        + "I_INJ_1 port_b port_a DC 0 AC 1\n"
+        + "V_INJ_2 port_c port_d DC 0 AC 0\n"
+        + "I_INJ_2 port_d port_c DC 0 AC 0\n",
+        encoding="utf-8",
+    )
+    result = _audit_sequential_tian_deck_pair(
+        voltage, current,
+        loop_name="loop_1",
+        voltage_source_ref="V_INJ_1",
+        current_source_ref="I_INJ_1",
+        neutralized_source_refs=[],
+    )
+    assert result["deck_pair_inventory_matches"] is True
+    assert result["deck_non_source_structure_matches"] is True
+
+    current.write_text(
+        current.read_text(encoding="utf-8").replace("R_FB_1 out nfb 10k", "R_FB_1 out nfb 20k"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="differ outside injection source declarations"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current,
+            loop_name="loop_1",
+            voltage_source_ref="V_INJ_1",
+            current_source_ref="I_INJ_1",
+            neutralized_source_refs=[],
+        )
+
+
+def test_sequential_tian_deck_auditor_rejects_wrong_source_orientation(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    voltage.write_text(
+        "V_INJ_1 port_a port_b DC 0 AC 1\n"
+        "I_INJ_1 port_b port_a DC 0 AC 0\n",
+        encoding="utf-8",
+    )
+    current.write_text(
+        "V_INJ_1 port_a port_b DC 0 AC 0\n"
+        "I_INJ_1 port_a port_b DC 0 AC 1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="polarity is inconsistent"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current,
+            loop_name="loop_1",
+            voltage_source_ref="V_INJ_1",
+            current_source_ref="I_INJ_1",
+            neutralized_source_refs=[],
+        )
+
 def test_linear_base_pole_analysis_classifies_stable_unstable_and_marginal_models():
     from n2s.backend.pcb_frontend import analyze_linear_base_poles
 
