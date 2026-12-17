@@ -369,3 +369,13 @@ manifest. The next required work is a topology-derived state-space or
 small-signal operating-point linearization for the controlled circuit fixture,
 followed by independent comparison with ngspice poles. Only after that
 derivation is validated should the same method be adapted to the vendor TIA.
+
+
+### Deterministic pole report contract
+
+The linear base-pole report now retains the supplied state matrix (in
+per-second units), emits poles sorted by real part and then imaginary part,
+and keeps conjugate/repeated poles explicit. Sorting is deterministic and
+does not round poles or alter the stability decision. This improves evidence
+traceability when comparing independently computed state-space and simulator
+results; it still does not derive the state matrix from SPICE.
