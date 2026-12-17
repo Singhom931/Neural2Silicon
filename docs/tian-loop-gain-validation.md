@@ -184,6 +184,25 @@ bookkeeping needed for a future coupled SPICE fixture, but does not validate
 how a physical circuit's return-ratio matrix is obtained.
 
 
+## General N-loop Schur-complement bookkeeping
+
+The analytical helper `decompose_multi_loop_return_ratio_matrix()` generalizes
+the two-loop Schur reduction to an arbitrary supplied N×N complex return-ratio
+matrix. It applies the selected loop permutation, records each pivot, and
+successively forms the Schur complement. The product of the resulting
+sequential factors is checked against `det(I + L)` at every frequency sample.
+The legacy `decompose_two_loop_return_ratio_matrix()` entry point remains as a
+backward-compatible wrapper.
+
+Regression coverage uses a coupled three-loop frequency-dependent matrix and
+checks all six elimination orders, determinant invariance, malformed order
+rejection, invalid pivot tolerance, and a singular pivot that appears only
+after the first reduction. This is a generalization of matrix algebra only:
+the supplied matrix is still assumed to be a return-ratio matrix. The routine
+does not derive it from the copper network or ngspice, prove that loops were
+physically neutralized, establish all-loops-nulled base stability, or qualify
+the TIA.
+
 ## ngspice coupled two-port matrix reference
 
 `generate_coupled_two_loop_reference_decks()` creates two independent
