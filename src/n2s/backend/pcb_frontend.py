@@ -1047,7 +1047,7 @@ def _audit_sequential_tian_deck_pair(
     all_current_refs = {ref for ref in current_sources if ref.startswith("I_INJ_")}
     if vref in neutralized or iref in neutralized:
         raise ValueError(f"Loop {loop_name} target source cannot also be neutralized.")
-    if not set(neutralized).issubset(all_voltage_refs):
+    if not {"V" + ref[1:] for ref in neutralized}.issubset(all_voltage_refs):
         raise ValueError(f"Loop {loop_name} neutralized voltage-source inventory is incomplete.")
     expected_current_neutralized = {"I" + ref[1:] for ref in neutralized}
     if not expected_current_neutralized.issubset(all_current_refs):
@@ -1071,8 +1071,10 @@ def _audit_sequential_tian_deck_pair(
             role = "Target" if ref == vref else "Non-target"
             raise ValueError(f"{role} voltage source {ref} must be DC 0 AC {int(expected_ac)}.")
     for ref in all_current_refs:
-        if not is_state(voltage_sources[ref], 0.0, 0.0):
-            raise ValueError(f"Current source {ref} must be DC 0 AC 0 in the voltage-injection deck.")
+        if not is_state(voltage_sources[ref], 0.0, 1.0 if ref == iref else 0.0):
+            if ref == iref:
+                raise ValueError(f"Target current source {ref} must be DC 0 AC 1 in the voltage-injection deck.")
+            raise ValueError(f"Non-target current source {ref} must be DC 0 AC 0 in the voltage-injection deck.")
 
     # The I injection run activates the selected I source and nulls every V source.
     for ref in all_voltage_refs:
