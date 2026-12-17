@@ -53,4 +53,4 @@ def test_user_vendor_tia_example_runs_and_writes_summary(tmp_path):
     assert len(report["operating_point_volts"]) == 4
     assert len(report["artifacts"]["ac"]) == 4
     assert len(report["artifacts"]["transient"]) == 4
-    assert "no loop-gain" in report["qualification"]
+    assert "no loop-gain" in report["qualification"].lower()
