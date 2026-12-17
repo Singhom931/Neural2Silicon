@@ -156,6 +156,34 @@ def test_prepare_siwave_rejects_net_tie_board_as_primary_import(tmp_path):
         prepare_siwave_validation_package(generated)
 
 
+def test_compare_siwave_rejects_duplicate_route_source_ids(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    route_path = generated / "resistor_routes.json"
+    routes = json.loads(route_path.read_text())
+    routes["routes"].append(dict(routes["routes"][0]))
+    route_path.write_text(json.dumps(routes))
+    csv_path = tmp_path / "measurements.csv"
+    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\\n")
+    with pytest.raises(ValueError, match="duplicate route IDs"):
+        compare_siwave_resistance_export(generated, csv_path)
+
+
+def test_compare_siwave_rejects_bus_and_weight_id_collision(tmp_path):
+    generated = tmp_path / "generated"
+    _, topology, bus = _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    network_path = generated / "bus_resistance_network.json"
+    network = json.loads(network_path.read_text())
+    network["elements"][0]["reference"] = topology["elements"][0]["route_id"]
+    network_path.write_text(json.dumps(network))
+    csv_path = tmp_path / "measurements.csv"
+    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\\n")
+    with pytest.raises(ValueError, match="identifiers collide"):
+        compare_siwave_resistance_export(generated, csv_path)
+
+
 def test_compare_siwave_export_accepts_matching_dc_resistances(tmp_path):
     generated = tmp_path / "generated"
     _, topology, bus = _write_fixture(generated)

@@ -94,14 +94,28 @@ def compare_siwave_resistance_export(
     elif require_provenance:
         raise ValueError(f"SIwave export provenance sidecar is required: {provenance_path}")
 
-    # Match weight traces through the topology's stable route_id field.
-    reference: dict[str, dict[str, Any]] = {}
+    # Match every physical element exactly once. Reject ambiguous source IDs
+    # before building dictionaries, where duplicate keys would otherwise
+    # silently overwrite earlier reference elements.
+    route_ids = [route["route_id"] for route in routes["routes"]]
+    if len(route_ids) != len(set(route_ids)):
+        raise ValueError("Resistor route data contains duplicate route IDs.")
     route_by_id = {route["route_id"]: route for route in routes["routes"]}
+    topology_route_ids = [element["route_id"] for element in topology["elements"]]
+    if len(topology_route_ids) != len(set(topology_route_ids)):
+        raise ValueError("Electrical topology contains duplicate weight-trace elements.")
+    if set(topology_route_ids) != set(route_ids):
+        raise ValueError("Electrical topology does not cover every physical resistor route exactly once.")
+    bus_ids = [element["reference"] for element in bus["elements"]]
+    if len(bus_ids) != len(set(bus_ids)):
+        raise ValueError("Distributed bus network contains duplicate element references.")
+    if set(bus_ids) & set(route_ids):
+        raise ValueError("Weight-trace and bus/via element identifiers collide.")
+
+    reference: dict[str, dict[str, Any]] = {}
     for element in topology["elements"]:
         route_id = element["route_id"]
-        route = route_by_id.get(route_id)
-        if route is None:
-            raise ValueError(f"Topology references unknown physical route {route_id}.")
+        route = route_by_id[route_id]
         reference[route_id] = {
             "resistance_ohm": float(element["resistance_ohm"]),
             "terminal_a": route["terminals"][0]["pad_id"],
