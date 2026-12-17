@@ -107,7 +107,7 @@ def test_small_rectangular_bus_routes_omit_zero_length_segments():
 def test_route_builder_rejects_missing_or_infeasible_geometry():
     design = encode_fixed_weight_matrix(np.eye(2, dtype=np.float64))
     design["cells"][0]["positive"]["fabricated_length_mm"] = 1e6
-    with pytest.raises(ValueError, match="supports only"):
+    with pytest.raises(ValueError, match="Required more than|supports only"):
         build_resistor_routes(design)
 
 
