@@ -41,11 +41,11 @@ def _make_serpentine(
         raise ValueError("Trace does not fit inside its assigned copper lane.")
 
     max_runs = int(math.floor((y_max - y_min) / pitch + 1e-10)) + 1
-    # The simple ceil estimate assumes every U-turn consumes a full pitch
-    # horizontally as well as vertically. For narrow lanes that can
-    # overestimate the run count by one: choose the smallest feasible run
-    # count from the actual Manhattan path-length equation instead.
+    # For N runs, the Manhattan length is N*straight + (N-1)*pitch.
+    # Start from the minimum run count that could span the target length,
+    # then increase until the exact transition-inclusive equation fits.
     runs = max(1, int(math.ceil(target_length_mm / span)))
+    straight = 0.0
     while runs <= max_runs:
         straight = (target_length_mm - (runs - 1) * pitch) / runs
         if 0 < straight <= span + 1e-8:

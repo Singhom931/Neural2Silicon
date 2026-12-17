@@ -121,18 +121,19 @@ def max_serpentine_length_mm(
     spacing_mm: float = 0.15,
     edge_clearance_mm: float = 1.0,
 ) -> float:
-    """Estimate centerline length capacity of a rectangular serpentine cell.
+    """Return the maximum Manhattan centreline length routable in a cell.
 
-    The estimate uses parallel straight runs joined by square U-turns. It is
-    a packing bound, not a routed-copper or DRC result.
+    A route with N horizontal runs contains N straight spans and N-1
+    vertical transitions. Both dimensions use trace-centreline bounds, so
+    the result matches the geometric capacity enforced by the router.
     """
     values = (width_mm, cell_width_mm, cell_height_mm, spacing_mm, edge_clearance_mm)
     if not all(math.isfinite(float(value)) for value in values):
         raise ValueError("Serpentine dimensions must be finite.")
+    if cell_width_mm <= 0 or cell_height_mm <= 0:
+        raise ValueError("Cell dimensions must be positive.")
     if width_mm <= 0 or spacing_mm < 0 or edge_clearance_mm < 0:
         raise ValueError("Trace width must be positive; spacing and clearance cannot be negative.")
-    # Work with trace centerlines: the copper half-width must remain inside
-    # the edge clearance on both axes.
     straight = cell_width_mm - 2.0 * edge_clearance_mm - width_mm
     usable_height = cell_height_mm - 2.0 * edge_clearance_mm - width_mm
     if straight <= 0 or usable_height < 0:

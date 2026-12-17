@@ -587,3 +587,20 @@ def test_real_ngspice_tian_reference_recovers_known_two_pole_return_ratio(
         assert run["exit_code"] == 0
         assert run["simulation_performed"] is True
         assert (Path(run["log"])).is_file()
+
+
+def test_serpentine_capacity_matches_transition_inclusive_router_geometry():
+    capacity = max_serpentine_length_mm(
+        0.4, cell_width_mm=12.425, cell_height_mm=25.0,
+        spacing_mm=0.15, edge_clearance_mm=1.0,
+    )
+    assert capacity == pytest.approx(42 * 10.425 + 41 * 0.55)
+    assert max_serpentine_length_mm(
+        0.275, cell_width_mm=12.425, cell_height_mm=25.0,
+        spacing_mm=0.15, edge_clearance_mm=1.0,
+    ) == pytest.approx(
+        (int(math.floor((25.0 - 2.0 - 0.275) / (0.275 + 0.15))) + 1)
+        * (12.425 - 2.0 - 0.275)
+        + int(math.floor((25.0 - 2.0 - 0.275) / (0.275 + 0.15)))
+        * (0.275 + 0.15)
+    )
