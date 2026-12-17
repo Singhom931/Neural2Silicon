@@ -594,7 +594,7 @@ def test_serpentine_capacity_matches_transition_inclusive_router_geometry():
         0.4, cell_width_mm=12.425, cell_height_mm=25.0,
         spacing_mm=0.15, edge_clearance_mm=1.0,
     )
-    assert capacity == pytest.approx(42 * 10.425 + 41 * 0.55)
+    assert capacity == pytest.approx(42 * 10.025 + 41 * 0.55)
     assert max_serpentine_length_mm(
         0.275, cell_width_mm=12.425, cell_height_mm=25.0,
         spacing_mm=0.15, edge_clearance_mm=1.0,

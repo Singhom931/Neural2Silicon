@@ -42,9 +42,11 @@ def _make_serpentine(
 
     max_runs = int(math.floor((y_max - y_min) / pitch + 1e-10)) + 1
     # For N runs, the Manhattan length is N*straight + (N-1)*pitch.
-    # Start from the minimum run count that could span the target length,
-    # then increase until the exact transition-inclusive equation fits.
-    runs = max(1, int(math.ceil(target_length_mm / span)))
+    # Solve the transition-inclusive capacity equation directly. Subtract a
+    # tiny tolerance before ceil so an exactly-full lane is not rounded up
+    # because of floating-point representation.
+    minimum_runs = (target_length_mm + pitch) / (span + pitch)
+    runs = max(1, int(math.ceil(minimum_runs - 1e-10)))
     straight = 0.0
     while runs <= max_runs:
         straight = (target_length_mm - (runs - 1) * pitch) / runs

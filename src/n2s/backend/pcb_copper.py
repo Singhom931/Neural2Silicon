@@ -181,10 +181,12 @@ def solve_copper_trace_geometry(
         required = required_copper_length_mm(
             resistance_ohm, width, copper_thickness_um, temperature_c=temperature_c
         )
-        lane_width_mm=(cell_width_mm - spacing_mm) / 2.0
+        # The caller passes the actual per-polarity lane width. The
+        # differential pair has already been split by the matrix encoder;
+        # halving this dimension again would double-count that separation.
         capacity = max_serpentine_length_mm(
             width,
-            cell_width_mm=lane_width_mm,
+            cell_width_mm=cell_width_mm,
             cell_height_mm=cell_height_mm,
             spacing_mm=spacing_mm,
             edge_clearance_mm=edge_clearance_mm,
