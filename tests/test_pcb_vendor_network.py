@@ -1457,10 +1457,10 @@ def test_vendor_tia_feedback_manifest_readiness_rejects_unverified_sequence_even
     evidence = {gate: True for gate in manifest["required_validation_gates"]}
     forged = {**manifest, "status": "measurement_complete", "return_ratio_matrix_extracted": True}
     forged["ports"] = [
-        {**port, "injection_source_pair": "V_INJ_X/I_INJ_X",
+        {**port, "injection_source_pair": f"V_INJ_{index}/I_INJ_{index}",
          "source_polarity": "reviewed", "probe_mapping": "reviewed",
-         "return_ratio_column": "column_0"}
-        for port in manifest["ports"]
+         "return_ratio_column": f"column_{index}"}
+        for index, port in enumerate(manifest["ports"])
     ]
     forged["sequential_neutralization_order"] = [
         {**step, "deck_topology_verified": True}
@@ -1478,3 +1478,54 @@ def test_vendor_tia_feedback_manifest_readiness_rejects_unverified_sequence_even
     assert rejected["ready"] is False
     assert "sequence_step_1_is_not_topology_verified" in rejected["structural_failures"]
 
+
+
+@pytest.mark.parametrize(
+    ("mutation", "expected_failure"),
+    [
+        ("duplicate_injection_pair", "manifest_injection_source_pairs_are_not_unique"),
+        ("duplicate_ratio_column", "manifest_return_ratio_columns_are_not_unique"),
+        ("port_order_mismatch", "manifest_port_order_does_not_match_loop_order"),
+    ],
+)
+def test_vendor_tia_feedback_manifest_readiness_rejects_ambiguous_port_mapping(
+    prototype, tmp_path, mutation, expected_failure
+):
+    from copy import deepcopy
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        evaluate_vendor_tia_feedback_manifest_readiness,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "readiness_mapping_amp.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    manifest = audit_vendor_tia_feedback_topology(deck, report)["multiport_experiment_manifest"]
+    evidence = {gate: True for gate in manifest["required_validation_gates"]}
+    candidate = deepcopy(manifest)
+    candidate["status"] = "measurement_complete"
+    candidate["return_ratio_matrix_extracted"] = True
+    for index, port in enumerate(candidate["ports"]):
+        port.update({
+            "injection_source_pair": f"V_INJ_{index}/I_INJ_{index}",
+            "source_polarity": "reviewed",
+            "probe_mapping": "reviewed",
+            "return_ratio_column": f"column_{index}",
+        })
+    candidate["sequential_neutralization_order"] = [
+        {**step, "deck_topology_verified": True}
+        for step in candidate["sequential_neutralization_order"]
+    ]
+    if mutation == "duplicate_injection_pair":
+        candidate["ports"][1]["injection_source_pair"] = candidate["ports"][0]["injection_source_pair"]
+    elif mutation == "duplicate_ratio_column":
+        candidate["ports"][1]["return_ratio_column"] = candidate["ports"][0]["return_ratio_column"]
+    else:
+        candidate["ports"][0], candidate["ports"][1] = candidate["ports"][1], candidate["ports"][0]
+
+    result = evaluate_vendor_tia_feedback_manifest_readiness(candidate, evidence)
+    assert result["ready"] is False
+    assert expected_failure in result["structural_failures"]
