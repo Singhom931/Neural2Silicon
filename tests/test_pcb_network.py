@@ -454,16 +454,15 @@ def test_run_bus_aware_multiport_admittance_reconstructs_matrix_and_reports_reci
 
     def fake_run(deck_path, output_dir):
         calls.append(str(deck_path))
-        index = int(Path(deck_path).parent.name.split("_")[-1])
         (Path(output_dir) / "pcb_boundary_y.dat").write_text("synthetic", encoding="utf-8")
-        return {"exit_code": 0, "log": str(Path(output_dir) / "ngspice.log")}
+        return 0
 
     def fake_parse(path, *, vector_names):
-        index = int(Path(path).parent.name.split("_")[-1])
+        column = int(Path(path).parent.name.split("_")[-1])
         return {
             "frequency_hz": frequency,
             "phasors": {
-                name: (-expected[:, row, index]).tolist()
+                name: (-expected[:, row, column]).tolist()
                 for row, name in enumerate(vector_names)
             },
         }
@@ -501,9 +500,9 @@ def test_run_bus_aware_multiport_admittance_rejects_frequency_grid_mismatch(
         pcb_multiport,
         "run_ngspice",
         lambda deck_path, output_dir: (
-            (Path(output_dir) / "pcb_boundary_y.dat").write_text("synthetic", encoding="utf-8")
-            or {"exit_code": 0}
-        ),
+            (Path(output_dir) / "pcb_boundary_y.dat").write_text("synthetic", encoding="utf-8"),
+            0,
+        )[1],
     )
     count = {"value": 0}
 
