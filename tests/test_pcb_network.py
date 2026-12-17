@@ -433,7 +433,7 @@ def test_run_bus_aware_multiport_admittance_reconstructs_matrix_and_reports_reci
     tmp_path, monkeypatch
 ):
     import numpy as np
-    from n2s.backend import pcb_multiport
+    from n2s.backend import pcb_boundary_admittance as pcb_multiport
 
     ports = ["P0", "P1"]
     reference = {
@@ -488,7 +488,7 @@ def test_run_bus_aware_multiport_admittance_reconstructs_matrix_and_reports_reci
 def test_run_bus_aware_multiport_admittance_rejects_frequency_grid_mismatch(
     tmp_path, monkeypatch
 ):
-    from n2s.backend import pcb_multiport
+    from n2s.backend import pcb_boundary_admittance as pcb_multiport
 
     reference = {
         "schema": "n2s.pcb-boundary-admittance-decks/v1",
@@ -520,7 +520,7 @@ def test_run_bus_aware_multiport_admittance_rejects_frequency_grid_mismatch(
 
 
 def test_run_bus_aware_multiport_admittance_rejects_invalid_basis_count(tmp_path):
-    from n2s.backend.pcb_multiport import run_bus_aware_multiport_admittance
+    from n2s.backend.pcb_boundary_admittance import run_bus_aware_multiport_admittance
 
     with pytest.raises(ValueError, match="one uniquely named basis deck per port"):
         run_bus_aware_multiport_admittance({
