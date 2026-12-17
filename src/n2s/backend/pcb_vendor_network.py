@@ -197,6 +197,8 @@ def evaluate_vendor_tia_feedback_manifest_readiness(
         structural_failures.append("manifest_port_inventory_is_incomplete")
     else:
         seen_ids: set[str] = set()
+        injection_pairs: list[str] = []
+        ratio_columns: list[str] = []
         for port in ports:
             if not isinstance(port, dict):
                 structural_failures.append("manifest_port_entry_is_invalid")
@@ -208,6 +210,12 @@ def evaluate_vendor_tia_feedback_manifest_readiness(
                 seen_ids.add(loop_id)
             if not isinstance(port.get("physical_branch_elements"), list) or not port["physical_branch_elements"]:
                 structural_failures.append(f"{loop_id or 'unknown'}:physical_branch_inventory_missing")
+            injection_pair = port.get("injection_source_pair")
+            if isinstance(injection_pair, str) and injection_pair and injection_pair != "not_designed":
+                injection_pairs.append(injection_pair)
+            ratio_column = port.get("return_ratio_column")
+            if isinstance(ratio_column, str) and ratio_column and ratio_column != "not_extracted":
+                ratio_columns.append(ratio_column)
             for field, unresolved in (
                 ("injection_source_pair", "not_designed"),
                 ("source_polarity", "not_validated"),
@@ -220,9 +228,21 @@ def evaluate_vendor_tia_feedback_manifest_readiness(
                 structural_failures.append(f"{loop_id or 'unknown'}:dc_restoration_contract_missing")
             if port.get("non_injected_loops_must_remain_terminated") is not True:
                 structural_failures.append(f"{loop_id or 'unknown'}:termination_contract_missing")
+        if len(injection_pairs) == dimension and len(set(injection_pairs)) != dimension:
+            structural_failures.append("manifest_injection_source_pairs_are_not_unique")
+        if len(ratio_columns) == dimension and len(set(ratio_columns)) != dimension:
+            structural_failures.append("manifest_return_ratio_columns_are_not_unique")
     loop_order = manifest.get("loop_order")
-    if not isinstance(loop_order, list) or len(loop_order) != dimension or len(set(loop_order)) != dimension:
+    if (
+        not isinstance(loop_order, list)
+        or len(loop_order) != dimension
+        or any(not isinstance(item, str) or not item for item in loop_order)
+        or len(set(loop_order)) != dimension
+    ):
         structural_failures.append("manifest_loop_order_is_invalid")
+    elif isinstance(ports, list) and all(isinstance(port, dict) for port in ports):
+        if [port.get("loop_id") for port in ports] != loop_order:
+            structural_failures.append("manifest_port_order_does_not_match_loop_order")
     if not isinstance(sequence, list) or len(sequence) != dimension:
         structural_failures.append("manifest_sequential_order_is_incomplete")
     else:
