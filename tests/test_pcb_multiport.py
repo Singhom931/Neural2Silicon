@@ -466,8 +466,8 @@ def test_sequential_tian_deck_auditor_requires_prior_sources_to_be_nulled(tmp_pa
     voltage = tmp_path / "voltage.cir"
     current = tmp_path / "current.cir"
     voltage.write_text(
-        "V_INJ_1 a b DC 0 AC 1\nI_INJ_1 0 b DC 0 AC 0\n"
-        "V_INJ_2 c d DC 0 AC 0\nI_INJ_2 0 d DC 0 AC 0\n",
+        "V_INJ_1 a b DC 0 AC 0\nI_INJ_1 0 b DC 0 AC 0\n"
+        "V_INJ_2 c d DC 0 AC 1\nI_INJ_2 0 d DC 0 AC 0\n",
         encoding="utf-8",
     )
     current.write_text(
