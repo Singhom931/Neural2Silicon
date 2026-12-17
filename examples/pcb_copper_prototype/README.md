@@ -77,3 +77,26 @@ connectivity; finite resistor and bus resistance are represented in SPICE.
 Do not submit these files for fabrication without completing the electrical
 requirements, device-model, DFM and physical-validation work documented in the
 main PCB copper prototype guide.
+
+
+## Run the vendor-TIA software flow without a vendor model
+
+If you do not have a device macromodel yet, you can still run the complete
+vendor-TIA runner end to end using a generated synthetic behavioural amplifier:
+
+```bash
+python examples/pcb_copper_prototype/run_synthetic_vendor_tia_demo.py
+```
+
+This creates a deterministic 4 × 4 weight matrix, input vector and
+`TESTAMP` behavioural SPICE subcircuit, then invokes
+`run_vendor_tia.py` and runs ngspice. The generated
+`simulation_summary.json`, SPICE deck and AC/transient CSVs are written under
+`output/synthetic-vendor-tia-demo/simulation/`. Use `--output` to choose
+another directory.
+
+This is a software-pipeline smoke test only. `TESTAMP` is not a physical
+amplifier model and its output must not be used to predict a real circuit.
+For device-level experiments, use the `--model` and `--subcircuit`
+arguments with the exact model supplied by the manufacturer, after checking
+its pin order, supply requirements and operating limits.
