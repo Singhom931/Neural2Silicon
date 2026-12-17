@@ -89,6 +89,8 @@ def test_generate_dc_restored_feedback_port_reference_has_matched_bias_and_excit
     assert len(reference["voltage_injection_decks"]) == 2
     assert reference["injection_contract"]["dc_source_value_v"] == 0.0
     assert reference["injection_contract"]["dc_restoration_resistor_per_port"] is True
+    assert reference["injection_contract"]["restoration_reference_node"] == "REF"
+    assert reference["injection_contract"]["reference_node_ac_grounded"] is True
     assert reference["injection_contract"]["dc_operating_point_preserved_by_source_pair"] is True
     for excited_port, deck in enumerate(reference["voltage_injection_decks"]):
         assert "VREF REF 0 DC 0.625" in deck
@@ -96,6 +98,11 @@ def test_generate_dc_restored_feedback_port_reference_has_matched_bias_and_excit
         assert sum(
             line.startswith("R_RESTORE_") for line in deck.splitlines()
         ) == 2
+        assert all(
+            line.split()[2] == "REF"
+            for line in deck.splitlines()
+            if line.startswith("R_RESTORE_")
+        )
         for port in range(2):
             expected = 1 if port == excited_port else 0
             assert f"V_INJ_{port + 1} port_src_{port + 1} port_ret_{port + 1} DC 0 AC {expected}" in deck
