@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -31,6 +32,21 @@ compare_siwave_resistance_export = _load_ci_script(
     "compare_siwave_resistance", "compare_siwave_resistance.py"
 ).compare_siwave_resistance_export
 
+
+
+def _refresh_siwave_reference_fingerprints(generated):
+    """Re-fingerprint intentionally malformed fixtures for comparator tests."""
+    manifest_path = generated / "siwave_validation" / "siwave_handoff.json"
+    manifest = json.loads(manifest_path.read_text())
+    hashes = {
+        name: hashlib.sha256((generated / name).read_bytes()).hexdigest()
+        for name in manifest["reference_file_sha256"]
+    }
+    manifest["reference_file_sha256"] = hashes
+    manifest["reference_bundle_sha256"] = hashlib.sha256(
+        json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
 
 
 WEIGHTS = [
@@ -164,9 +180,8 @@ def test_compare_siwave_rejects_duplicate_route_source_ids(tmp_path):
     routes = json.loads(route_path.read_text())
     routes["routes"].append(dict(routes["routes"][0]))
     route_path.write_text(json.dumps(routes))
-    # Re-fingerprint the intentionally malformed source so the comparator
-    # reaches the duplicate-ID guard rather than stopping at provenance.
-    prepare_siwave_validation_package(generated)
+    # Keep the bundle valid so the comparator reaches the duplicate-ID guard.
+    _refresh_siwave_reference_fingerprints(generated)
     csv_path = tmp_path / "measurements.csv"
     csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\\n")
     with pytest.raises(ValueError, match="duplicate route IDs"):
@@ -181,8 +196,8 @@ def test_compare_siwave_rejects_bus_and_weight_id_collision(tmp_path):
     network = json.loads(network_path.read_text())
     network["elements"][0]["reference"] = topology["elements"][0]["route_id"]
     network_path.write_text(json.dumps(network))
-    # Rebuild the handoff fingerprint for this intentionally altered model.
-    prepare_siwave_validation_package(generated)
+    # Keep the bundle valid so the comparator reaches the cross-category guard.
+    _refresh_siwave_reference_fingerprints(generated)
     csv_path = tmp_path / "measurements.csv"
     csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\\n")
     with pytest.raises(ValueError, match="identifiers collide"):
