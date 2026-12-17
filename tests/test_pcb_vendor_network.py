@@ -1252,7 +1252,7 @@ def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototyp
     design, routes, network = prototype
     model = tmp_path / "cut_plan_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
@@ -1290,7 +1290,7 @@ def test_vendor_tia_feedback_cut_plan_rejects_partial_or_unsafe_restoration(prot
     design, routes, network = prototype
     model = tmp_path / "cut_plan_invalid_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
