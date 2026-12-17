@@ -1562,6 +1562,14 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             raise ValueError("VREF must declare a numeric DC value.") from None
         if vref_dc != declared_reference_voltage:
             raise ValueError("VREF must retain its declared DC value.")
+        unexpected_reference_sources = [
+            name for name in devices
+            if name.startswith("vref") and name != "vref"
+        ]
+        if unexpected_reference_sources:
+            raise ValueError(
+                "Feedback reference deck contains unexpected reference-voltage sources."
+            )
         if "ac" in [token.casefold() for token in vref[5:]]:
             raise ValueError("VREF is DC-only in this reference and must therefore be AC-grounded.")
         if any(ref not in devices for ref in ("e_map_1_1", "e_map_1_2", "e_map_2_1", "e_map_2_2")):
