@@ -55,6 +55,58 @@ def test_generate_coupled_multiport_reference_rejects_invalid_matrices(gains, po
         generate_coupled_multiport_reference_decks(gains, poles)
 
 
+def test_derive_passive_rc_state_matrix_matches_known_coupled_model():
+    from n2s.backend.pcb_frontend import (
+        analyze_linear_base_poles,
+        derive_passive_rc_state_matrix,
+    )
+
+    conductance = np.array([[3.0, -1.0], [-1.0, 2.0]]) * 1e-3
+    capacitance = np.array([[2.0, 0.25], [0.25, 1.0]]) * 1e-6
+    result = derive_passive_rc_state_matrix(
+        conductance, capacitance, node_names=("sum_p", "sum_n")
+    )
+    expected = -np.linalg.solve(capacitance, conductance)
+    assert result["schema"] == "n2s.passive-rc-state-model/v1"
+    assert result["node_names"] == ["sum_p", "sum_n"]
+    assert np.allclose(result["state_matrix_per_s"], expected)
+    assert result["classification"] == "asymptotically_stable"
+    assert all(result["passivity_checks"].values())
+    assert result["topology_inferred_from_spice"] is False
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
+
+    independent = analyze_linear_base_poles(expected)
+    assert np.allclose(
+        [pole["real"] + 1j * pole["imag"] for pole in result["poles_per_s"]],
+        [pole["real"] + 1j * pole["imag"] for pole in independent["poles_per_s"]],
+    )
+
+
+@pytest.mark.parametrize(
+    ("conductance", "capacitance", "message"),
+    [
+        (np.array([[1.0, 0.5], [0.0, 1.0]]), np.eye(2), "Conductance matrix must be symmetric"),
+        (np.diag([1.0, -1.0]), np.eye(2), "Conductance matrix must be positive definite"),
+        (np.eye(2), np.diag([1.0, 0.0]), "Capacitance matrix must be positive definite"),
+        (np.eye(2), np.array([[1.0, 0.2], [0.0, 1.0]]), "Capacitance matrix must be symmetric"),
+    ],
+)
+def test_derive_passive_rc_state_matrix_rejects_non_passive_or_singular_models(
+    conductance, capacitance, message
+):
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrix
+
+    with pytest.raises(ValueError, match=message):
+        derive_passive_rc_state_matrix(conductance, capacitance)
+
+
+def test_derive_passive_rc_state_matrix_rejects_invalid_node_names():
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrix
+
+    with pytest.raises(ValueError, match="node_names"):
+        derive_passive_rc_state_matrix(np.eye(2), np.eye(2), node_names=("same", "same"))
+
+
 @pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
 def test_ngspice_coupled_eight_port_reference_recovers_full_complex_matrix(tmp_path):
     from n2s.backend.pcb_multiport import (
