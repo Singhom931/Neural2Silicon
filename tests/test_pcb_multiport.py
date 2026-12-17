@@ -107,6 +107,70 @@ def test_derive_passive_rc_state_matrix_rejects_invalid_node_names():
         derive_passive_rc_state_matrix(np.eye(2), np.eye(2), node_names=("same", "same"))
 
 
+def test_generate_passive_rc_ngspice_deck_matches_nodal_matrices():
+    from n2s.backend.pcb_frontend import (
+        derive_passive_rc_state_matrix,
+        generate_passive_rc_ngspice_pole_deck,
+    )
+
+    conductance = np.array([[3.0, -1.0], [-1.0, 2.0]]) * 1e-3
+    capacitance = np.array([[2.0, -0.25], [-0.25, 1.0]]) * 1e-6
+    deck = generate_passive_rc_ngspice_pole_deck(
+        conductance, capacitance, output_node_names=("sum_p", "sum_n")
+    )
+    model = derive_passive_rc_state_matrix(conductance, capacitance)
+    assert deck["schema"] == "n2s.passive-rc-ngspice-pole-deck/v1"
+    assert deck["state_model"]["state_matrix_per_s"] == model["state_matrix_per_s"]
+    assert "RCOUP_1_2 sum_p sum_n" in deck["deck"]
+    assert "CCOUP_1_2 sum_p sum_n" in deck["deck"]
+    assert "pz v(sum_p) v(sum_n) 0 vol pz" in deck["deck"]
+    assert deck["all_loops_nulled_base_stability"] == "not_verified"
+
+
+@pytest.mark.parametrize(
+    ("conductance", "capacitance"),
+    [
+        (np.array([[1.0, 2.0], [2.0, 1.0]]), np.eye(2)),
+        (np.eye(2), np.array([[1.0, 2.0], [2.0, 1.0]])),
+    ],
+)
+def test_generate_passive_rc_ngspice_deck_rejects_non_passive_branch_realization(
+    conductance, capacitance
+):
+    from n2s.backend.pcb_frontend import generate_passive_rc_ngspice_pole_deck
+
+    with pytest.raises(ValueError, match="diagonal terms must dominate"):
+        generate_passive_rc_ngspice_pole_deck(conductance, capacitance)
+
+
+def test_generate_passive_rc_ngspice_deck_rejects_invalid_names():
+    from n2s.backend.pcb_frontend import generate_passive_rc_ngspice_pole_deck
+
+    with pytest.raises(ValueError, match="node names"):
+        generate_passive_rc_ngspice_pole_deck(
+            np.eye(2), np.eye(2), output_node_names=("n1", "bad node")
+        )
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_ngspice_passive_rc_poles_match_nodal_state_matrix(tmp_path):
+    from n2s.backend.pcb_frontend import (
+        generate_passive_rc_ngspice_pole_deck,
+        run_passive_rc_ngspice_pole_analysis,
+    )
+
+    conductance = np.array([[3.0, -1.0], [-1.0, 2.0]]) * 1e-3
+    capacitance = np.array([[2.0, -0.25], [-0.25, 1.0]]) * 1e-6
+    deck = generate_passive_rc_ngspice_pole_deck(conductance, capacitance)
+    result = run_passive_rc_ngspice_pole_analysis(deck, tmp_path / "passive-rc-poles")
+    assert result["simulation_performed"] is True
+    assert result["pole_match"] is True
+    assert result["pole_analysis_scope"] == "passive_rc_nodal_network_only"
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
+    assert result["hardware_qualification"] is False
+    assert len(result["ngspice_poles_per_s"]) == 2
+
+
 @pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
 def test_ngspice_coupled_eight_port_reference_recovers_full_complex_matrix(tmp_path):
     from n2s.backend.pcb_multiport import (
