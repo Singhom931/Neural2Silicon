@@ -106,3 +106,98 @@ def test_dc_restored_feedback_runner_fails_when_op_probe_is_missing(tmp_path, mo
         run_dc_restored_coupled_feedback_port_reference_analysis(
             reference, tmp_path / "missing-op-probe"
         )
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_dc_restored_feedback_reference_reports_zero_injection_and_restoration_current(tmp_path):
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+        run_dc_restored_coupled_feedback_port_reference_analysis,
+    )
+
+    reference = generate_dc_restored_coupled_feedback_port_reference_decks()
+    result = run_dc_restored_coupled_feedback_port_reference_analysis(
+        reference, tmp_path / "dc-restored-contract"
+    )
+
+    assert result["reference_match"] is True
+    assert result["operating_point_match"] is True
+    assert result["injection_source_dc_voltage_match"] is True
+    assert result["injection_source_dc_voltage_maximum_absolute_v"] <= 2e-7
+    assert result["restoration_current_maximum_absolute_a"] <= (
+        2e-7 / reference["injection_resistance_ohm"]
+    )
+    for check in result["dc_checks"]:
+        assert set(check["injection_source_dc_voltage_v"]) == {
+            "port_src_1", "port_src_2"
+        }
+        assert set(check["restoration_current_a"]) == {
+            "port_1_a", "port_2_a"
+        }
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_dc_restored_feedback_reference_rejects_nonzero_injection_source_bias(
+    tmp_path, monkeypatch
+):
+    from n2s.backend import spice
+
+    original = spice.run_ngspice
+    calls = 0
+
+    def run_with_dc_source_error(deck_path, output_dir):
+        nonlocal calls
+        result = original(deck_path, output_dir)
+        calls += 1
+        if calls == 1:
+            result = dict(result)
+            result["output_voltages"] = dict(result["output_voltages"])
+            result["output_voltages"]["port_src_1"] = 1e-3
+        return result
+
+    monkeypatch.setattr(spice, "run_ngspice", run_with_dc_source_error)
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+        run_dc_restored_coupled_feedback_port_reference_analysis,
+    )
+
+    reference = generate_dc_restored_coupled_feedback_port_reference_decks()
+    with pytest.raises(RuntimeError, match="zero-DC source condition"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            reference, tmp_path / "bad-source-bias"
+        )
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_dc_restored_feedback_reference_rejects_restoration_current_leakage(
+    tmp_path, monkeypatch
+):
+    from n2s.backend import spice
+
+    original = spice.run_ngspice
+    calls = 0
+
+    def run_with_restoration_current(deck_path, output_dir):
+        nonlocal calls
+        result = original(deck_path, output_dir)
+        calls += 1
+        if calls == 1:
+            result = dict(result)
+            result["output_voltages"] = dict(result["output_voltages"])
+            result["output_voltages"]["port_ret_1"] = (
+                float(result["output_voltages"]["port_ret_1"]) + 0.1
+            )
+        return result
+
+    monkeypatch.setattr(spice, "run_ngspice", run_with_restoration_current)
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+        run_dc_restored_coupled_feedback_port_reference_analysis,
+    )
+
+    reference = generate_dc_restored_coupled_feedback_port_reference_decks()
+    with pytest.raises(RuntimeError, match="restoration path carries unexpected current"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            reference, tmp_path / "restoration-current-leak"
+        )
+
