@@ -318,7 +318,11 @@ SPICE deck, prove DC operating-point equality, verify source/probe polarity,
 check terminations or establish all-loops-nulled stability. A caller must
 produce each evidence flag from separately tested circuit-level checks. Even
 when all flags are true, the result is only `ready_for_independent_review`,
-not a stability conclusion or permission to call the vendor TIA qualified.The DC-restored two-port reference runner additionally exports the DC
+not a stability conclusion or permission to call the vendor TIA qualified.
+
+## DC operating-point consistency in the controlled reference
+
+The DC-restored two-port reference runner additionally exports the DC
 operating-point voltages at both injection source nodes and both return nodes.
 It requires all four probes in both runs and rejects a paired-run mismatch
 under the configured tolerances. The report records the reference values and
