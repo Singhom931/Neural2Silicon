@@ -491,6 +491,85 @@ def test_run_bus_aware_multiport_admittance_reconstructs_matrix_and_reports_reci
     assert (tmp_path / "pcb_boundary_admittance_report.json").is_file()
 
 
+def test_passive_boundary_report_checks_resistive_network_structure(tmp_path, monkeypatch):
+    from n2s.backend import pcb_boundary_admittance as pcb_multiport
+
+    reference = {
+        "schema": "n2s.pcb-boundary-admittance-decks/v1",
+        "ports": ["P0", "P1"],
+        "port_count": 2,
+        "basis_excitation_count": 2,
+        "decks": [".endc\\n.end\\n", ".endc\\n.end\\n"],
+    }
+    expected = np.asarray([
+        [[2.0, -0.5], [-0.5, 1.0]],
+        [[3.0, -0.25], [-0.25, 1.5]],
+    ], dtype=np.complex128)
+
+    def fake_run(deck_path, output_dir):
+        (Path(output_dir) / "pcb_boundary_y.dat").write_text("synthetic", encoding="utf-8")
+        return {"exit_code": 0, "simulation_performed": True}
+
+    def fake_parse(path, *, vector_names):
+        column = int(Path(path).parent.name.split("_")[-1])
+        return {
+            "frequency_hz": [10.0, 100.0],
+            "phasors": {
+                name: (-expected[:, row, column]).tolist()
+                for row, name in enumerate(vector_names)
+            },
+        }
+
+    monkeypatch.setattr(pcb_multiport, "run_ngspice", fake_run)
+    monkeypatch.setattr(pcb_multiport, "parse_ngspice_complex_ac_wrdata", fake_parse)
+    report = pcb_multiport.run_bus_aware_multiport_admittance(reference, tmp_path)
+    checks = report["passivity_structure"]
+    assert checks["all_passed"] is True
+    assert checks["real_diagonal_nonnegative"] is True
+    assert checks["real_offdiagonal_nonpositive"] is True
+    assert checks["imaginary_component_negligible"] is True
+    assert checks["real_matrix_symmetric"] is True
+    assert checks["conductance_positive_semidefinite"] is True
+
+
+def test_passive_boundary_report_flags_negative_conductance_eigenvalue(tmp_path, monkeypatch):
+    from n2s.backend import pcb_boundary_admittance as pcb_multiport
+
+    reference = {
+        "schema": "n2s.pcb-boundary-admittance-decks/v1",
+        "ports": ["P0", "P1"],
+        "port_count": 2,
+        "basis_excitation_count": 2,
+        "decks": [".endc\\n.end\\n", ".endc\\n.end\\n"],
+    }
+    # Symmetric and with non-positive off-diagonal terms, but indefinite.
+    expected = np.asarray([
+        [[1.0, -2.0], [-2.0, 1.0]],
+        [[1.0, -2.0], [-2.0, 1.0]],
+    ], dtype=np.complex128)
+
+    def fake_run(deck_path, output_dir):
+        (Path(output_dir) / "pcb_boundary_y.dat").write_text("synthetic", encoding="utf-8")
+        return {"exit_code": 0, "simulation_performed": True}
+
+    def fake_parse(path, *, vector_names):
+        column = int(Path(path).parent.name.split("_")[-1])
+        return {
+            "frequency_hz": [10.0, 100.0],
+            "phasors": {
+                name: (-expected[:, row, column]).tolist()
+                for row, name in enumerate(vector_names)
+            },
+        }
+
+    monkeypatch.setattr(pcb_multiport, "run_ngspice", fake_run)
+    monkeypatch.setattr(pcb_multiport, "parse_ngspice_complex_ac_wrdata", fake_parse)
+    report = pcb_multiport.run_bus_aware_multiport_admittance(reference, tmp_path)
+    assert report["passivity_structure"]["real_matrix_symmetric"] is True
+    assert report["passivity_structure"]["conductance_positive_semidefinite"] is False
+    assert report["passivity_structure"]["all_passed"] is False
+
+
 def test_run_bus_aware_multiport_admittance_rejects_frequency_grid_mismatch(
     tmp_path, monkeypatch
 ):
