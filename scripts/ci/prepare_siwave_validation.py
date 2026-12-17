@@ -160,8 +160,7 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
             "Gerber fallback loses named-net metadata; use terminal coordinates to assign ports.",
             "Stackup and via plating are provisional.",
             "No mesh-convergence, thermal, field-solver or physical-measurement evidence is included."
-        ]
-    }
+        ],
         "dc_ir_test_plan": {
             "required_measurement_groups": [
                 {
@@ -187,7 +186,8 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
                 }
             ],
             "warning": "Never compare an assembled-network equivalent resistance with an isolated copper-element resistance; they are different measurements."
-        },
+        }
+    }
     (output / "siwave_handoff.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     readme = """# SIwave validation handoff
 
