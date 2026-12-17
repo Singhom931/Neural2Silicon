@@ -698,6 +698,129 @@ def audit_vendor_tia_feedback_topology(
                 "feedback_branch_is_parallel_rc": capacitor is not None,
             })
 
+    # Build the passive interconnect coupling graph with independent input
+    # voltage sources nulled (ideal voltage sources become AC shorts). Keep
+    # feedback and output-load resistors out of this graph: this is an
+    # interconnect topology inventory, not a return-ratio calculation.
+    coupling_adjacency: dict[str, list[dict[str, Any]]] = {}
+    coupling_resistor_prefixes = ("R_P_", "R_N_", "RBUS_", "RVIA_", "R_DRV_")
+    coupling_resistor_count = 0
+    for tokens in devices.values():
+        reference = tokens[0]
+        if not reference.upper().startswith(coupling_resistor_prefixes):
+            continue
+        if len(tokens) != 4:
+            raise ValueError(
+                f"Coupling resistor {reference!r} must have exactly two nodes and one value."
+            )
+        try:
+            resistance = float(tokens[3])
+        except ValueError:
+            raise ValueError(
+                f"Coupling resistor {reference!r} must use a numeric resistance value."
+            ) from None
+        if not math.isfinite(resistance) or resistance <= 0:
+            raise ValueError(f"Coupling resistor {reference!r} must be positive and finite.")
+        node_a, node_b = tokens[1], tokens[2]
+        edge = {
+            "reference": reference,
+            "kind": "resistor",
+            "resistance_ohm": resistance,
+        }
+        coupling_adjacency.setdefault(node_a.casefold(), []).append(
+            {"node": node_b, **edge}
+        )
+        coupling_adjacency.setdefault(node_b.casefold(), []).append(
+            {"node": node_a, **edge}
+        )
+        coupling_resistor_count += 1
+
+    nulled_input_sources = []
+    for tokens in devices.values():
+        if not tokens[0].upper().startswith("V_IN_"):
+            continue
+        if len(tokens) < 4 or tokens[2].casefold() != "0":
+            raise ValueError(
+                f"Input source {tokens[0]!r} has an unsupported topology for AC source nulling."
+            )
+        source_node = tokens[1]
+        coupling_adjacency.setdefault(source_node.casefold(), []).append({
+            "node": "0",
+            "reference": tokens[0],
+            "kind": "independent_voltage_source_nulled_to_ac_short",
+            "resistance_ohm": 0.0,
+        })
+        coupling_adjacency.setdefault("0", []).append({
+            "node": source_node,
+            "reference": tokens[0],
+            "kind": "independent_voltage_source_nulled_to_ac_short",
+            "resistance_ohm": 0.0,
+        })
+        nulled_input_sources.append(tokens[0])
+
+    def shortest_coupling_path(start_node: str, end_node: str) -> list[dict[str, Any]] | None:
+        start_key, end_key = start_node.casefold(), end_node.casefold()
+        pending = [start_key]
+        previous: dict[str, tuple[str, dict[str, Any]] | None] = {start_key: None}
+        for node in pending:
+            if node == end_key:
+                break
+            for edge in coupling_adjacency.get(node, []):
+                neighbor = edge["node"].casefold()
+                if neighbor not in previous:
+                    previous[neighbor] = (node, edge)
+                    pending.append(neighbor)
+        if end_key not in previous:
+            return None
+        path = []
+        node = end_key
+        while previous[node] is not None:
+            parent, edge = previous[node]
+            path.append({
+                "reference": edge["reference"],
+                "kind": edge["kind"],
+                "resistance_ohm": edge["resistance_ohm"],
+            })
+            node = parent
+        path.reverse()
+        return path
+
+    loop_nodes = [
+        {"loop_id": item["loop_id"], "summing_node": item["summing_node"]}
+        for item in loops
+    ]
+    pairwise_paths = {}
+    for left_index, left in enumerate(loop_nodes):
+        for right in loop_nodes[left_index + 1:]:
+            pair_key = f"{left['loop_id']}->{right['loop_id']}"
+            pairwise_paths[pair_key] = shortest_coupling_path(
+                left["summing_node"], right["summing_node"]
+            )
+    unreachable_pairs = [
+        pair for pair, path in pairwise_paths.items() if path is None
+    ]
+    passive_coupling_graph = {
+        "schema": "n2s.vendor-tia-passive-coupling-graph/v1",
+        "analysis_basis": (
+            "Geometry-derived matrix, bus/via and finite input-driver resistors; "
+            "independent V_IN sources are nulled to AC shorts; feedback branches, "
+            "output loads and op-amp internal models are excluded."
+        ),
+        "feedback_loop_ids": [item["loop_id"] for item in loop_nodes],
+        "feedback_summing_nodes": loop_nodes,
+        "coupling_resistor_count": coupling_resistor_count,
+        "nulled_input_voltage_sources": nulled_input_sources,
+        "pairwise_path_count": len(pairwise_paths),
+        "unreachable_feedback_loop_pairs": unreachable_pairs,
+        "all_feedback_summing_nodes_passively_coupled": not unreachable_pairs,
+        "pairwise_shortest_paths": pairwise_paths,
+        "interpretation": (
+            "A path proves passive interconnect connectivity in this reduced graph only; "
+            "it does not quantify transfer magnitude, loop independence, return ratio, "
+            "or closed-loop stability."
+        ),
+    }
+
     driver_refs = [tokens[0] for tokens in devices.values() if tokens[0].upper().startswith("R_DRV_")]
     bus_refs = [tokens[0] for tokens in devices.values() if tokens[0].upper().startswith("RBUS_")]
     return {
@@ -711,6 +834,7 @@ def audit_vendor_tia_feedback_topology(
             "declared_pin_order": model_pins,
             "pin_role_mapping": expected_pin_map,
         },
+        "passive_coupling_graph": passive_coupling_graph,
         "coupling_context": {
             "matrix_resistor_count": deck_report.get("matrix_resistor_count"),
             "bus_trace_resistor_count": deck_report.get("bus_trace_resistor_count"),
