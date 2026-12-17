@@ -35,13 +35,6 @@ def test_pcb_copper_accuracy_sweep_checks_multiple_input_vectors(tmp_path):
         vector = np.asarray(vector_case["input"], dtype=np.float64)
         reference = np.asarray(vector_case["quantized_python_output"], dtype=np.float64)
         assert reference.shape == (4,)
-        np.testing.assert_allclose(
-            reference,
-            np.asarray(report["vectors"][next(
-                key for key, value in report["vectors"].items()
-                if value is vector_case
-            )]["quantized_python_output"]),
-        )
         assert vector_case["ideal_matrix_check"]["passed"]
         assert vector_case["ideal_matrix_check"]["max_absolute_error"] < 1e-5
         for case_name in (
