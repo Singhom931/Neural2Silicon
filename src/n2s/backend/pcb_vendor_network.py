@@ -736,27 +736,39 @@ def audit_vendor_tia_feedback_topology(
         coupling_resistor_count += 1
 
     nulled_input_sources = []
+    ideal_input_links = []
     for tokens in devices.values():
-        if not tokens[0].upper().startswith("V_IN_"):
+        reference = tokens[0].upper()
+        if not reference.startswith(("V_IN_", "V_LINK_")):
             continue
-        if len(tokens) < 4 or tokens[2].casefold() != "0":
+        if len(tokens) < 4:
             raise ValueError(
                 f"Input source {tokens[0]!r} has an unsupported topology for AC source nulling."
             )
-        source_node = tokens[1]
+        if reference.startswith("V_IN_"):
+            if tokens[2].casefold() != "0":
+                raise ValueError(
+                    f"Input source {tokens[0]!r} must return to ground for AC source nulling."
+                )
+            source_node, target_node = tokens[1], "0"
+            nulled_input_sources.append(tokens[0])
+        else:
+            # A zero-ohm input-driver configuration uses an explicit 0 V
+            # source between the signal source and the physical bus trunk.
+            source_node, target_node = tokens[1], tokens[2]
+            ideal_input_links.append(tokens[0])
         coupling_adjacency.setdefault(source_node.casefold(), []).append({
-            "node": "0",
+            "node": target_node,
             "reference": tokens[0],
-            "kind": "independent_voltage_source_nulled_to_ac_short",
+            "kind": "ideal_voltage_source_ac_short",
             "resistance_ohm": 0.0,
         })
-        coupling_adjacency.setdefault("0", []).append({
+        coupling_adjacency.setdefault(target_node.casefold(), []).append({
             "node": source_node,
             "reference": tokens[0],
-            "kind": "independent_voltage_source_nulled_to_ac_short",
+            "kind": "ideal_voltage_source_ac_short",
             "resistance_ohm": 0.0,
         })
-        nulled_input_sources.append(tokens[0])
 
     def shortest_coupling_path(start_node: str, end_node: str) -> list[dict[str, Any]] | None:
         start_key, end_key = start_node.casefold(), end_node.casefold()
@@ -810,6 +822,7 @@ def audit_vendor_tia_feedback_topology(
         "feedback_summing_nodes": loop_nodes,
         "coupling_resistor_count": coupling_resistor_count,
         "nulled_input_voltage_sources": nulled_input_sources,
+        "ideal_input_voltage_links": ideal_input_links,
         "pairwise_path_count": len(pairwise_paths),
         "unreachable_feedback_loop_pairs": unreachable_pairs,
         "all_feedback_summing_nodes_passively_coupled": not unreachable_pairs,
