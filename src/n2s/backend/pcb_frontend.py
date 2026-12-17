@@ -1281,6 +1281,10 @@ def generate_dc_restored_coupled_feedback_port_reference_decks(
             "set noaskquit",
             "set wr_singlescale",
             "op",
+            "print v(port_src_1)",
+            "print v(port_src_2)",
+            "print v(ret_1)",
+            "print v(ret_2)",
             "let dc_port_1 = v(port_src_1)",
             "let dc_port_2 = v(port_src_2)",
             "ac dec {} {} {}".format(
@@ -1358,6 +1362,7 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
     frequencies = None
     dc_checks = []
     run_reports = []
+    operating_points = []
     for port_index, deck_text in enumerate(decks):
         if not isinstance(deck_text, str) or not deck_text.strip():
             raise ValueError("Each feedback-port reference deck must be non-empty.")
@@ -1389,8 +1394,22 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             for line in deck_text.splitlines()
             if line.strip() and not line.lstrip().startswith("*")
         ]
+        output_voltages = simulation.get("output_voltages", {})
+        required_op_nodes = ("port_src_1", "port_src_2", "ret_1", "ret_2")
+        if not simulation.get("all_output_voltages_parsed") or any(
+            node not in output_voltages for node in required_op_nodes
+        ):
+            raise RuntimeError(
+                "ngspice did not report every required DC operating-point probe "
+                f"for feedback-port excitation {port_index + 1}."
+            )
+        operating_point = {
+            node: float(output_voltages[node]) for node in required_op_nodes
+        }
+        operating_points.append(operating_point)
         dc_checks.append({
             "excitation_port": port_index + 1,
+            "operating_point_v": operating_point,
             "zero_dc_injection_sources": sum(
                 line.strip().upper().startswith("V_INJ_") and " DC 0 AC " in line.upper()
                 for line in deck_text.splitlines()
@@ -1438,6 +1457,25 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         for item in dc_checks
     ):
         raise ValueError("Both runs must contain two zero-DC injections, two REF-connected restoration resistors, and an operating-point analysis command.")
+    operating_point_reference = operating_points[0]
+    operating_point_deltas = {
+        node: float(operating_points[1][node] - operating_point_reference[node])
+        for node in operating_point_reference
+    }
+    operating_point_maximum_delta = max(
+        (abs(value) for value in operating_point_deltas.values()), default=0.0
+    )
+    operating_point_matched = bool(np.allclose(
+        np.asarray(list(operating_points[0].values()), dtype=np.float64),
+        np.asarray(list(operating_points[1].values()), dtype=np.float64),
+        rtol=relative_tolerance,
+        atol=absolute_tolerance,
+    ))
+    if not operating_point_matched:
+        raise RuntimeError(
+            "DC-restored paired excitations changed the reference operating point "
+            f"(maximum node-voltage delta {operating_point_maximum_delta:.6g} V)."
+        )
     report = {
         "schema": "n2s.dc-restored-coupled-feedback-analysis/v1",
         "dimension": 2,
@@ -1450,6 +1488,10 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         "reference_match": matched,
         "dc_injection_contract": reference["injection_contract"],
         "dc_checks": dc_checks,
+        "operating_point_match": operating_point_matched,
+        "operating_point_reference_v": operating_point_reference,
+        "operating_point_voltage_delta_v": operating_point_deltas,
+        "operating_point_maximum_absolute_delta_v": operating_point_maximum_delta,
         "excitation_runs": run_reports,
         "simulation_performed": True,
         "measurement_scope": (
