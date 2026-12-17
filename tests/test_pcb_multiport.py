@@ -152,7 +152,9 @@ def test_dc_restored_feedback_reference_rejects_nonzero_injection_source_bias(
         if calls == 1:
             result = dict(result)
             result["output_voltages"] = dict(result["output_voltages"])
-            result["output_voltages"]["port_src_1"] = 1e-3
+            result["output_voltages"]["port_src_1"] = (
+                float(result["output_voltages"]["port_ret_1"]) + 1e-3
+            )
         return result
 
     monkeypatch.setattr(spice, "run_ngspice", run_with_dc_source_error)
