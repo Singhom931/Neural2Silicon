@@ -1,6 +1,7 @@
 """Generic finite-gain op-amp front-end model for N2S copper crossbars."""
 from __future__ import annotations
 import hashlib
+import json
 import math
 import re
 from pathlib import Path
