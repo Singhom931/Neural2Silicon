@@ -226,6 +226,35 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
             "Stackup and via plating are provisional.",
             "No mesh-convergence, thermal, field-solver or physical-measurement evidence is included."
         ],
+        "ac_multiport_test_plan": {
+            "group": "passive_boundary_admittance",
+            "status": "reference_generated_in_ci",
+            "reference_artifact": "../boundary_admittance/pcb_boundary_admittance_report.json",
+            "ci_summary_artifact": "../boundary_admittance/ci_validation_summary.json",
+            "port_order": [
+                "VIN_0", "VIN_1", "VIN_2", "VIN_3",
+                "SUM_P_0", "SUM_N_0", "SUM_P_1", "SUM_N_1",
+                "SUM_P_2", "SUM_N_2", "SUM_P_3", "SUM_N_3"
+            ],
+            "frequency_range_hz": [10.0, 1000000.0],
+            "points_per_decade": 30,
+            "excitation": "One 1 V AC boundary-port source per basis run; all remaining boundary ports held at 0 V AC.",
+            "reference_convention": "Y[row,column] = -I(VPORT_row) for the basis run exciting port column.",
+            "reference_ground": "Common SPICE node 0.",
+            "model_scope": "Passive geometry-derived lumped resistor network including matrix traces, routed bus segments and via-barrel segments.",
+            "required_solver_export_fields": [
+                "frequency_hz", "ports", "admittance_siemens",
+                "reference_bundle_sha256", "solver", "extraction"
+            ],
+            "required_boundary_conditions": [
+                "Same twelve terminal locations and port ordering.",
+                "Same common reference/ground definition.",
+                "Same one-port-at-a-time 1 V AC basis excitations.",
+                "All non-driven ports held at 0 V AC.",
+                "Same frequency grid and confirmed physical stackup/material assumptions."
+            ],
+            "comparison_status": "not_yet_performed"
+        },
         "dc_ir_test_plan": {
             "required_measurement_groups": [
                 {
