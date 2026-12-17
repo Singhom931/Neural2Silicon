@@ -145,7 +145,7 @@ def test_compare_siwave_export_rejects_wrong_terminal_mapping(tmp_path):
     csv_path = tmp_path / "bad.csv"
     csv_path.write_text(
         "path_id,terminal_a,terminal_b,resistance_ohm\n"
-        f"{element['reference']},WRONG,{route['terminals'][1]['pad_id']},{element['resistance_ohm']}\n"
+        f"{element['route_id']},WRONG,{route['terminals'][1]['pad_id']},{element['resistance_ohm']}\n"
     )
     with pytest.raises(ValueError, match="Terminal mismatch"):
         compare_siwave_resistance_export(generated, csv_path)
