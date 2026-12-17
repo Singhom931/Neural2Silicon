@@ -1017,12 +1017,16 @@ def _audit_sequential_tian_deck_pair(
             if ref.startswith(("V_INJ_", "I_INJ_")):
                 if ref in sources:
                     raise ValueError(f"Duplicate injection source {ref} in {path}.")
-                if len(tokens) != 8 or tokens[3].upper() != "DC" or tokens[5].upper() != "AC":
+                if len(tokens) not in (7, 8) or tokens[3].upper() != "DC" or tokens[5].upper() != "AC":
                     raise ValueError(f"Injection source {ref} has an invalid DC/AC declaration.")
+                ac_value = tokens[6] if len(tokens) == 7 else tokens[7]
+                if len(tokens) == 8 and tokens[6].upper() != "AC":
+                    raise ValueError(f"Injection source {ref} has an invalid AC declaration.")
                 sources[ref] = (
                     tokens[0].upper(), tokens[1].casefold(), tokens[2].casefold(),
                     tokens[3].upper(), tokens[4].casefold(), tokens[5].upper(),
-                    tokens[6].casefold(), tokens[7].casefold(),
+                    "1" if ac_value == "1" else ac_value.casefold(),
+                    "1.0" if ac_value == "1" else ac_value.casefold(),
                 )
             else:
                 normalized.append(" ".join(tokens).casefold())
@@ -1130,10 +1134,6 @@ def run_sequential_multi_loop_tian_analysis(
         "voltage_injection_deck_path",
         "current_injection_deck_path",
         "neutralized_loops",
-        "voltage_source_ref",
-        "current_source_ref",
-        "source_refs",
-        "neutralized_source_refs",
     }
     names: list[str] = []
     for index, experiment in enumerate(loop_experiments):
@@ -1154,32 +1154,50 @@ def run_sequential_multi_loop_tian_analysis(
             raise ValueError(
                 f"Loop {name} must declare neutralized_loops exactly as the preceding order: {names}."
             )
-        source_refs = experiment["source_refs"]
-        if (
-            not isinstance(source_refs, list) or len(source_refs) != 2
-            or any(not isinstance(item, str) or not item.strip() for item in source_refs)
-            or len({item.casefold() for item in source_refs}) != 2
-        ):
-            raise ValueError(f"Loop {name} source_refs must contain its distinct voltage/current source references.")
-        expected_neutralized = [
-            item
-            for prior in loop_experiments[:index]
-            for item in prior.get("source_refs", [])
-        ]
-        if experiment["neutralized_source_refs"] != expected_neutralized:
-            raise ValueError(
-                f"Loop {name} neutralized_source_refs do not match the preceding loop source references."
+        source_audit = None
+        has_source_contract = any(
+            field in experiment
+            for field in (
+                "voltage_source_ref", "current_source_ref",
+                "source_refs", "neutralized_source_refs",
             )
-        source_audit = _audit_sequential_tian_deck_pair(
-            experiment["voltage_injection_deck_path"],
-            experiment["current_injection_deck_path"],
-            loop_name=name,
-            voltage_source_ref=experiment["voltage_source_ref"],
-            current_source_ref=experiment["current_source_ref"],
-            neutralized_source_refs=experiment["neutralized_source_refs"],
         )
-        if [experiment["voltage_source_ref"], experiment["current_source_ref"]] != source_refs:
-            raise ValueError(f"Loop {name} source_refs must exactly match voltage/current source references.")
+        if has_source_contract:
+            required_source_fields = {
+                "voltage_source_ref", "current_source_ref",
+                "source_refs", "neutralized_source_refs",
+            }
+            missing_source_fields = required_source_fields.difference(experiment)
+            if missing_source_fields:
+                raise ValueError(
+                    f"Loop {name} is missing source-audit fields: "
+                    f"{', '.join(sorted(missing_source_fields))}."
+                )
+            source_refs = experiment["source_refs"]
+            if (
+                not isinstance(source_refs, list) or len(source_refs) != 2
+                or any(not isinstance(item, str) or not item.strip() for item in source_refs)
+                or len({item.casefold() for item in source_refs}) != 2
+            ):
+                raise ValueError(f"Loop {name} source_refs must contain its distinct voltage/current source references.")
+            expected_neutralized = [
+                item for prior in loop_experiments[:index]
+                for item in prior.get("source_refs", [])
+            ]
+            if experiment["neutralized_source_refs"] != expected_neutralized:
+                raise ValueError(
+                    f"Loop {name} neutralized_source_refs do not match the preceding loop source references."
+                )
+            source_audit = _audit_sequential_tian_deck_pair(
+                experiment["voltage_injection_deck_path"],
+                experiment["current_injection_deck_path"],
+                loop_name=name,
+                voltage_source_ref=experiment["voltage_source_ref"],
+                current_source_ref=experiment["current_source_ref"],
+                neutralized_source_refs=experiment["neutralized_source_refs"],
+            )
+            if [experiment["voltage_source_ref"], experiment["current_source_ref"]] != source_refs:
+                raise ValueError(f"Loop {name} source_refs must exactly match voltage/current source references.")
         experiment["_source_audit"] = source_audit
         names.append(name)
 
@@ -1233,7 +1251,10 @@ def run_sequential_multi_loop_tian_analysis(
             "loop_name": name,
             "neutralized_loops_before_measurement": list(experiment["neutralized_loops"]),
             "experiment_metadata_is_caller_asserted": True,
-            "source_deck_audit": experiment["_source_audit"],
+            "source_deck_audit": experiment["_source_audit"] or {
+                "source_declarations_checked": False,
+                "scope": "planning_only; no deck-level source contract was supplied",
+            },
             "analysis": result,
         })
 
@@ -1246,8 +1267,8 @@ def run_sequential_multi_loop_tian_analysis(
         "normalized_determinant_analysis": ndf,
         "all_loops_nulled_base_stability": "not_verified",
         "topology_and_neutralization": (
-            "source declarations and paired-deck structure audited; feedback topology, "
-            "non-injected-loop terminations, and all-loops-nulled base stability remain unverified"
+            "deck-level source declarations audited only when source metadata is supplied; "
+            "legacy metadata-only inputs remain planning_only"
         ),
         "simulation_performed": True,
         "measurement_scope": (
