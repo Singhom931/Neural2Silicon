@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import hashlib
 import math
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ def compare_siwave_resistance_export(
     temperature_c: float = 20.0,
     absolute_tolerance_ohm: float = 1e-6,
     relative_tolerance: float = 0.05,
+    require_provenance: bool = False,
 ) -> dict[str, Any]:
     for name, value in {
         "temperature_c": temperature_c,
@@ -45,6 +47,29 @@ def compare_siwave_resistance_export(
         raise ValueError("Unsupported copper topology schema.")
     if bus.get("schema") != "n2s.pcb-copper-bus-resistance-network/v1":
         raise ValueError("Unsupported bus resistance schema.")
+
+    # Bind solver measurements to the exact generated handoff bundle.  The
+    # sidecar is supplied alongside the exported CSV as <csv>.provenance.json.
+    provenance_path = Path(f"{siwave_csv}.provenance.json")
+    provenance = None
+    if provenance_path.is_file():
+        provenance = json.loads(provenance_path.read_text(encoding="utf-8"))
+        if provenance.get("schema") != "n2s.siwave-resistance-export-provenance/v1":
+            raise ValueError("Unsupported SIwave export provenance schema.")
+        expected_bundle = handoff.get("reference_bundle_sha256")
+        if not expected_bundle or provenance.get("reference_bundle_sha256") != expected_bundle:
+            raise ValueError("SIwave export provenance does not match the current reference bundle.")
+        solver_name = provenance.get("solver", {}).get("name")
+        solver_version = provenance.get("solver", {}).get("version")
+        if not isinstance(solver_name, str) or not solver_name.strip():
+            raise ValueError("SIwave provenance must identify the solver name.")
+        if not isinstance(solver_version, str) or not solver_version.strip():
+            raise ValueError("SIwave provenance must identify the solver version.")
+        export_sha256 = hashlib.sha256(Path(siwave_csv).read_bytes()).hexdigest()
+        if provenance.get("export_sha256") != export_sha256:
+            raise ValueError("SIwave export provenance CSV digest does not match the supplied file.")
+    elif require_provenance:
+        raise ValueError(f"SIwave export provenance sidecar is required: {provenance_path}")
 
     # Match weight traces through the topology's stable route_id field.
     reference: dict[str, dict[str, Any]] = {}
@@ -132,6 +157,13 @@ def compare_siwave_resistance_export(
         "temperature_c": temperature_c, "reference_temperature_c": ref_temp,
         "absolute_tolerance_ohm": absolute_tolerance_ohm,
         "relative_tolerance": relative_tolerance,
+        "provenance": {
+            "status": "verified" if provenance is not None else "not_supplied",
+            "sidecar": str(provenance_path) if provenance is not None else None,
+            "reference_bundle_sha256": provenance.get("reference_bundle_sha256") if provenance else None,
+            "solver": provenance.get("solver") if provenance else None,
+            "export_sha256": provenance.get("export_sha256") if provenance else None,
+        },
         "comparison_count": len(comparisons),
         "weight_trace_count": sum(x["kind"] == "weight_trace" for x in comparisons),
         "bus_and_via_count": sum(x["kind"] != "weight_trace" for x in comparisons),
@@ -154,12 +186,17 @@ def main() -> None:
     parser.add_argument("--temperature-c", type=float, default=20.0)
     parser.add_argument("--absolute-tolerance-ohm", type=float, default=1e-6)
     parser.add_argument("--relative-tolerance", type=float, default=0.05)
+    parser.add_argument(
+        "--require-provenance", action="store_true",
+        help="Require a matching <siwave-csv>.provenance.json sidecar.",
+    )
     parser.add_argument("--output", type=Path, default=Path("artifacts/pcb-copper/generated/siwave_validation/comparison_report.json"))
     args = parser.parse_args()
     report = compare_siwave_resistance_export(
         args.generated, args.siwave_csv, temperature_c=args.temperature_c,
         absolute_tolerance_ohm=args.absolute_tolerance_ohm,
         relative_tolerance=args.relative_tolerance,
+        require_provenance=args.require_provenance,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
