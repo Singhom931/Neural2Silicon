@@ -74,3 +74,77 @@ def test_ngspice_coupled_eight_port_reference_recovers_full_complex_matrix(tmp_p
     assert np.max(np.abs(measured[:, 0, 1])) > 1e-3
     assert result["maximum_absolute_matrix_error"] < 2e-7
     assert (tmp_path / "multiport" / "coupled_multiport_reference_report.json").is_file()
+
+
+def test_generate_dc_restored_feedback_port_reference_has_matched_bias_and_excitations():
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+    )
+
+    reference = generate_dc_restored_coupled_feedback_port_reference_decks(
+        reference_voltage_v=0.625,
+        points_per_decade=10,
+    )
+    assert reference["schema"] == "n2s.dc-restored-coupled-feedback-reference/v1"
+    assert len(reference["voltage_injection_decks"]) == 2
+    assert reference["injection_contract"]["dc_source_value_v"] == 0.0
+    assert reference["injection_contract"]["dc_restoration_resistor_per_port"] is True
+    assert reference["injection_contract"]["dc_operating_point_preserved_by_source_pair"] is True
+    for excited_port, deck in enumerate(reference["voltage_injection_decks"]):
+        assert "VREF REF 0 DC 0.625" in deck
+        assert deck.count(" DC 0 AC ") == 2
+        assert sum(
+            line.startswith("R_RESTORE_") for line in deck.splitlines()
+        ) == 2
+        for port in range(2):
+            expected = 1 if port == excited_port else 0
+            assert f"V_INJ_{port + 1} port_src_{port + 1} port_ret_{port + 1} DC 0 AC {expected}" in deck
+        assert ".control" in deck and "\\nop\\n" in deck
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"matrix_gains": ((1.0, 2.0, 3.0), (4.0, 5.0, 6.0))}, "2x2"),
+        ({"pole_frequencies_hz": ((1.0, 0.0), (1.0, 1.0))}, "positive finite"),
+        ({"injection_resistance_ohm": 0.0}, "must be positive"),
+    ],
+)
+def test_generate_dc_restored_feedback_port_reference_rejects_invalid_parameters(kwargs, message):
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+    )
+
+    with pytest.raises(ValueError, match=message):
+        generate_dc_restored_coupled_feedback_port_reference_decks(**kwargs)
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_ngspice_dc_restored_coupled_feedback_ports_recover_reference_matrix(tmp_path):
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+        run_dc_restored_coupled_feedback_port_reference_analysis,
+    )
+
+    reference = generate_dc_restored_coupled_feedback_port_reference_decks(
+        reference_voltage_v=0.625,
+        start_frequency_hz=10.0,
+        stop_frequency_hz=1e5,
+        points_per_decade=10,
+    )
+    result = run_dc_restored_coupled_feedback_port_reference_analysis(
+        reference, tmp_path / "dc_restored_feedback"
+    )
+    assert result["reference_match"] is True
+    assert result["simulation_performed"] is True
+    assert result["dimension"] == 2
+    measured = (
+        np.asarray(result["measured_matrix_real"], dtype=np.float64)
+        + 1j * np.asarray(result["measured_matrix_imag"], dtype=np.float64)
+    )
+    assert measured.shape == (31, 2, 2)
+    assert result["maximum_absolute_matrix_error"] < 2e-7
+    assert len(result["excitation_runs"]) == 2
+    assert all(item["zero_dc_injection_sources"] == 2 for item in result["dc_checks"])
+    assert all(item["restoration_resistors"] == 2 for item in result["dc_checks"])
+    assert (tmp_path / "dc_restored_feedback" / "dc_restored_coupled_feedback_port_reference_report.json").is_file()
