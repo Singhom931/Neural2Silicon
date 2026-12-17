@@ -934,10 +934,14 @@ def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, 
     assert graph["all_feedback_summing_nodes_passively_coupled"] is True
     assert len(graph["nulled_input_voltage_sources"]) == 4
     assert all(graph["pairwise_shortest_paths"].values())
+    assert graph["edge_count"] == len(graph["edges"])
     assert any(
         edge["kind"] == "ideal_voltage_source_ac_short"
-        for path in graph["pairwise_shortest_paths"].values()
-        for edge in path
+        for edge in graph["edges"]
+    )
+    assert any(
+        edge["kind"] == "resistor"
+        for edge in graph["edges"]
     )
 
 
