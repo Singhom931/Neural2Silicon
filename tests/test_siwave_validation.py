@@ -131,10 +131,7 @@ def test_compare_siwave_export_accepts_matching_dc_resistances(tmp_path):
     generated = tmp_path / "generated"
     _, topology, bus = _write_fixture(generated)
     handoff_dir = generated / "siwave_validation"
-    handoff_dir.mkdir()
-    (handoff_dir / "siwave_handoff.json").write_text(json.dumps({
-        "schema": "n2s.siwave-validation-handoff/v1"
-    }))
+    prepare_siwave_validation_package(generated)
     rows = []
     route_lookup = {
         route["route_id"]: route for route in json.loads(
