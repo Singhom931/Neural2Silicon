@@ -61,11 +61,16 @@ def run_bus_aware_multiport_admittance(
         deck_path.write_text(deck_text, encoding="utf-8")
         if data_path.exists():
             data_path.unlink()
-        exit_code = run_ngspice(deck_path, run_dir)
-        if exit_code != 0 or not data_path.is_file():
+        simulation = run_ngspice(deck_path, run_dir)
+        if not isinstance(simulation, dict):
+            raise RuntimeError(
+                f"ngspice returned an invalid report for basis excitation {column}."
+            )
+        exit_code = simulation.get("exit_code")
+        if exit_code != 0 or not simulation.get("simulation_performed") or not data_path.is_file():
             raise RuntimeError(
                 f"ngspice did not produce AC data for basis excitation {column} "
-                f"(exit code {exit_code})."
+                f"(exit code {exit_code}, report: {simulation})."
             )
         parsed = parse_ngspice_complex_ac_wrdata(data_path, vector_names=vector_names)
         frequency = np.asarray(parsed["frequency_hz"], dtype=np.float64)
@@ -88,6 +93,7 @@ def run_bus_aware_multiport_admittance(
             "log": str(run_dir / "ngspice.log"),
             "sample_count": int(frequency.size),
             "exit_code": int(exit_code),
+            "simulation_report": str(run_dir / "ngspice_report.json"),
         })
 
     if frequency_reference is None:
