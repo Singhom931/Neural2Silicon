@@ -230,3 +230,14 @@ The generated handoff now includes a three-part measurement plan to avoid compar
 3. **Assembled network:** run documented one-source-at-a-time DC excitation cases at the 12 named logical nodes. Compare node voltages and currents against the distributed SPICE network using identical source and termination conditions.
 
 An isolated trace resistance must never be compared directly with an assembled-network equivalent resistance. They are different measurements. The SIwave handoff manifest records these measurement groups and their required boundary conditions; the external user must record SIwave port/terminal definitions, mesh convergence and the imported copper continuity check.
+
+### SIwave reference bundle fingerprints
+
+The generated `siwave_handoff.json` now contains a SHA-256 digest for the
+reference bundle and individual SHA-256 digests for the geometry-only KiCad
+board, geometry report, resistor routes, bus routes, electrical topology,
+distributed bus-resistance model, board report and both SIwave terminal/route
+CSV files. Preserve this manifest with any external SIwave export. These
+fingerprints make it possible to detect stale or mismatched reference inputs
+before comparing solver results; they do not prove that SIwave imported the
+same geometry correctly or that the solver converged.
