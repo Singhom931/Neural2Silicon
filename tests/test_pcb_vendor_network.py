@@ -1362,12 +1362,16 @@ def test_vendor_tia_feedback_manifest_readiness_fails_closed(prototype, tmp_path
     assert len(incomplete["missing_evidence"]) == 6
 
     evidence = {gate: True for gate in manifest["required_validation_gates"]}
+    # Caller flags alone cannot promote a generated planning manifest: physical
+    # injection/probe details, verified sequential deck topology and the measured
+    # return-ratio matrix are still unresolved in the manifest itself.
     complete = evaluate_vendor_tia_feedback_manifest_readiness(manifest, evidence)
-    assert complete["ready"] is True
-    assert complete["status"] == "ready_for_independent_review"
+    assert complete["ready"] is False
+    assert complete["status"] == "planning_only"
     assert complete["satisfied_gate_count"] == 6
-    assert complete["missing_evidence"] == []
-    assert complete["unsatisfied_gates"] == []
+    assert "return_ratio_matrix_not_extracted" in complete["structural_failures"]
+    assert "manifest_status_is_planning_only" in complete["structural_failures"]
+    assert any(item.endswith(":injection_source_pair_unresolved") for item in complete["structural_failures"])
 
     evidence[manifest["required_validation_gates"][2]] = 1
     rejected = evaluate_vendor_tia_feedback_manifest_readiness(manifest, evidence)
@@ -1436,3 +1440,41 @@ def test_vendor_tia_feedback_audit_rejects_missing_feedback_element(
     ) + "\n"
     with pytest.raises(ValueError, match="Feedback branch inventory"):
         audit_vendor_tia_feedback_topology(altered, report)
+
+def test_vendor_tia_feedback_manifest_readiness_rejects_unverified_sequence_even_with_flags(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        evaluate_vendor_tia_feedback_manifest_readiness,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "readiness_sequence_amp.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    manifest = audit_vendor_tia_feedback_topology(deck, report)["multiport_experiment_manifest"]
+    evidence = {gate: True for gate in manifest["required_validation_gates"]}
+    forged = {**manifest, "status": "measurement_complete", "return_ratio_matrix_extracted": True}
+    forged["ports"] = [
+        {**port, "injection_source_pair": "V_INJ_X/I_INJ_X",
+         "source_polarity": "reviewed", "probe_mapping": "reviewed",
+         "return_ratio_column": "column_0"}
+        for port in manifest["ports"]
+    ]
+    forged["sequential_neutralization_order"] = [
+        {**step, "deck_topology_verified": True}
+        for step in manifest["sequential_neutralization_order"]
+    ]
+    result = evaluate_vendor_tia_feedback_manifest_readiness(forged, evidence)
+    assert result["ready"] is True
+    assert result["structural_failures"] == []
+
+    forged["sequential_neutralization_order"][1] = {
+        **forged["sequential_neutralization_order"][1],
+        "previously_neutralized_loops": [],
+    }
+    rejected = evaluate_vendor_tia_feedback_manifest_readiness(forged, evidence)
+    assert rejected["ready"] is False
+    assert "sequence_step_1_is_not_topology_verified" in rejected["structural_failures"]
+
