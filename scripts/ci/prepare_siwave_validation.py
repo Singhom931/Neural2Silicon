@@ -1,0 +1,209 @@
+"""Prepare a reproducible SIwave handoff package from generated PCB geometry."""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+from typing import Any
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise FileNotFoundError(f"Required generated PCB artifact is missing: {path}")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"Expected a JSON object in {path}")
+    return value
+
+
+def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
+    """Write route geometry, terminal coordinates and an SIwave handoff manifest."""
+    root = Path(generated_dir)
+    geometry = _read_json(root / "geometry_report.json")
+    routes = _read_json(root / "resistor_routes.json")
+    buses = _read_json(root / "bus_routes.json")
+    topology = _read_json(root / "electrical_topology.json")
+    bus_network = _read_json(root / "bus_resistance_network.json")
+    board = _read_json(root / "kicad_board_report.json")
+    if routes.get("schema") != "n2s.pcb-copper-centerline-routes/v2":
+        raise ValueError("Unsupported resistor route schema.")
+    if buses.get("schema") != "n2s.pcb-copper-bus-routes/v1":
+        raise ValueError("Unsupported bus route schema.")
+    if topology.get("schema") != "n2s.pcb-copper-electrical-topology/v1":
+        raise ValueError("Unsupported electrical topology schema.")
+    if bus_network.get("schema") != "n2s.pcb-copper-bus-resistance-network/v1":
+        raise ValueError("Unsupported distributed bus network schema.")
+    if board.get("schema") != "n2s.kicad-copper-board/v1" or board.get("electrical_net_ties"):
+        raise ValueError("SIwave handoff requires the geometry-only KiCad board.")
+    if not (root / "crossbar.kicad_pcb").is_file():
+        raise FileNotFoundError("Geometry-only KiCad board is missing.")
+
+    route_rows: list[dict[str, Any]] = []
+    terminal_rows: list[dict[str, Any]] = []
+    route_ids: set[str] = set()
+    pad_ids: set[str] = set()
+    vias_by_pad = {via["pad_id"]: via for via in buses["vias"]}
+    for route in routes.get("routes", []):
+        route_id = route["route_id"]
+        if route_id in route_ids:
+            raise ValueError(f"Duplicate route ID: {route_id}")
+        route_ids.add(route_id)
+        points = route["points_mm"]
+        if len(points) < 2:
+            raise ValueError(f"Route {route_id} has fewer than two points.")
+        length = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+        width = float(route["trace_width_mm"])
+        if not math.isfinite(length) or length <= 0 or not math.isfinite(width) or width <= 0:
+            raise ValueError(f"Route {route_id} has invalid physical dimensions.")
+        first, last = route["terminals"]
+        expected_input = f"VIN_{int(route['input_index'])}"
+        expected_output = f"SUM_{'P' if route['polarity'] == 'positive' else 'N'}_{int(route['output_index'])}"
+        if first["net"] != expected_input or last["net"] != expected_output:
+            raise ValueError(f"Route {route_id} terminal labels do not match its indices/polarity.")
+        route_rows.append({
+            "route_id": route_id, "output_index": route["output_index"],
+            "input_index": route["input_index"], "polarity": route["polarity"],
+            "copper_layer": route["layer"], "trace_width_mm": width,
+            "centerline_length_mm": length,
+            "start_x_mm": points[0][0], "start_y_mm": points[0][1],
+            "end_x_mm": points[-1][0], "end_y_mm": points[-1][1],
+            "input_terminal": first["net"], "output_terminal": last["net"],
+            "input_pad_id": first["pad_id"], "output_pad_id": last["pad_id"],
+        })
+        for terminal in (first, last):
+            pad_id = terminal["pad_id"]
+            if pad_id in pad_ids:
+                raise ValueError(f"Duplicate terminal pad ID: {pad_id}")
+            pad_ids.add(pad_id)
+            via = vias_by_pad.get(pad_id)
+            if via is None:
+                raise ValueError(f"Missing plated via for terminal {pad_id}.")
+            x, y = map(float, terminal["center_mm"])
+            if not math.isfinite(x) or not math.isfinite(y):
+                raise ValueError(f"Non-finite terminal coordinate for {pad_id}.")
+            terminal_rows.append({
+                "pad_id": pad_id, "electrical_node_label": terminal["net"],
+                "role": terminal["role"], "route_id": route_id,
+                "x_mm": x, "y_mm": y,
+                "pad_diameter_mm": terminal["diameter_mm"],
+                "plated_through_hole": True,
+                "target_bus_layer": via["target_bus_layer"],
+            })
+
+    if len(route_rows) != int(geometry["physical_trace_count"]):
+        raise ValueError("Route count disagrees with geometry report.")
+    if len(terminal_rows) != int(buses["endpoint_via_count"]):
+        raise ValueError("Terminal count disagrees with endpoint via count.")
+    labels = sorted({row["electrical_node_label"] for row in terminal_rows})
+    if len(labels) != int(topology["logical_node_count"]):
+        raise ValueError("Terminal coordinates do not cover all logical nodes.")
+
+    output = root / "siwave_validation"
+    output.mkdir(parents=True, exist_ok=True)
+
+    def write_csv(filename: str, rows: list[dict[str, Any]]) -> None:
+        if not rows:
+            raise ValueError(f"Refusing to write empty table: {filename}")
+        with (output / filename).open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+            writer.writeheader()
+            writer.writerows(rows)
+
+    write_csv("copper_routes.csv", route_rows)
+    write_csv("terminal_coordinates.csv", terminal_rows)
+    manifest = {
+        "schema": "n2s.siwave-validation-handoff/v1",
+        "status": "prepared_not_solved",
+        "solver_intent": "Ansys SIwave DC IR",
+        "primary_import_board": "../crossbar.kicad_pcb",
+        "gerber_fallback": {"copper_directory": "../gerbers/", "drill_directory": "../drill/"},
+        "board": {
+            "size_mm": board["board_size_mm"],
+            "thickness_mm": board["board_thickness_mm"],
+            "copper_layers": board["copper_layers"],
+            "kicad_net_count": board["net_count"],
+            "physical_weight_trace_count": len(route_rows),
+            "endpoint_pad_count": len(terminal_rows),
+            "endpoint_via_count": len(buses["vias"]),
+        },
+        "stackup_assumptions": {
+            **board["stackup"],
+            "copper_material": "copper",
+            "reference_resistivity_ohm_m_at_20c": 1.724e-8,
+            "reference_temperature_c": 20.0,
+            "via_plating_thickness_um": bus_network.get("via_plating_thickness_um"),
+            "warning": "Provisional only; confirm copper weight, dielectric construction, finished drill and plating with the fabricator."
+        },
+        "terminal_assignment": {
+            "file": "terminal_coordinates.csv",
+            "method": "coordinate-based plated-through-hole pad assignment",
+            "logical_node_count": len(labels),
+            "logical_node_labels": labels,
+            "required_import_checks": [
+                "Map each coordinate to exactly one imported pad.",
+                "Confirm all 12 nodes can be assigned as distinct terminals.",
+                "Confirm net metadata has not collapsed the physical copper into an ideal zero-ohm short.",
+                "Confirm all 32 resistor paths and bus/via transitions are geometrically continuous.",
+                "Refine the mesh and demonstrate resistance convergence."
+            ]
+        },
+        "reference_models": {
+            "resistor_topology": "../electrical_topology.json",
+            "distributed_bus_network": "../bus_resistance_network.json",
+            "comparison_policy": "Compare identical terminal pairs and boundary conditions; distinguish isolated-trace resistance from full-network path resistance."
+        },
+        "limitations": [
+            "This package does not invoke Ansys SIwave and contains no solver results.",
+            "The geometry-only KiCad board assigns one logical net code to the copper geometry; verify SIwave uses physical geometry rather than treating that net as an ideal short.",
+            "Gerber fallback loses named-net metadata; use terminal coordinates to assign ports.",
+            "Stackup and via plating are provisional.",
+            "No mesh-convergence, thermal, field-solver or physical-measurement evidence is included."
+        ]
+    }
+    (output / "siwave_handoff.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    readme = """# SIwave validation handoff
+
+This package prepares import geometry and terminal assignments. It is not an
+Ansys SIwave simulation result.
+
+1. Import ../crossbar.kicad_pcb if supported by the installed SIwave version.
+   Otherwise import the Gerber and Excellon files from the sibling folders.
+2. Confirm the four-layer stackup against the actual fabricator construction.
+   The 35 um copper and generic FR-4 dielectric construction are provisional.
+3. Assign the 64 endpoint pads using terminal_coordinates.csv.
+4. Confirm all 32 copper weight paths, bus segments and plated barrels are
+   continuous physical conductors with finite resistance. The geometry-only
+   KiCad board uses one logical net code; stop if the importer interprets it
+   as an ideal zero-ohm short.
+5. Run DC IR with mesh refinement. Record solver version, material temperature,
+   terminal definitions, mesh settings and resistance convergence.
+6. Compare path-resistance data and DC voltage/current maps against the
+   electrical_topology.json and bus_resistance_network.json references.
+
+Files:
+- copper_routes.csv: dimensions and endpoint mapping for all weight traces.
+- terminal_coordinates.csv: pad coordinates, node labels and via target layers.
+- siwave_handoff.json: assumptions, checks and limitations.
+
+Do not claim extracted resistance until topology import and mesh convergence
+have both been verified.
+"""
+    (output / "README.md").write_text(readme, encoding="utf-8")
+    return output
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--generated", type=Path, default=Path("artifacts/pcb-copper/generated"))
+    args = parser.parse_args()
+    output = prepare_siwave_validation_package(args.generated)
+    manifest = json.loads((output / "siwave_handoff.json").read_text(encoding="utf-8"))
+    print(f"SIwave handoff prepared: {output}")
+    print(f"Terminals: {manifest['board']['endpoint_pad_count']}; weight traces: {manifest['board']['physical_weight_trace_count']}")
+    print("No Ansys SIwave solver was run.")
+
+
+if __name__ == "__main__":
+    main()
