@@ -330,4 +330,23 @@ per-node deltas. This validates operating-point consistency for the controlled
 reference only; it does not prove bias preservation for a vendor amplifier or
 validate a physical loop break.
 
+## DC restoration path evidence for paired feedback-port references
 
+The controlled DC-restored reference runner now records both terminals of each
+injection source during the operating-point analysis. It verifies that the
+source-side DC voltage remains zero in both independent excitation runs,
+records the restoration resistor current computed from its measured terminal
+voltages and the declared resistance, and rejects a non-zero source bias or
+unexpected restoration current. The report retains the per-run node values,
+source-voltage errors and restoration currents.
+
+The regression coverage includes a passing ngspice run, a deliberately
+non-zero injection-source DC bias, a deliberately injected restoration-current
+error, and missing operating-point probes. These checks strengthen the
+DC-restoration contract for the controlled reference fixture only. They do
+not establish that a real op-amp loop break preserves the operating point:
+the generator remains an abstract two-port map, not the vendor TIA feedback
+network. The next gate remains to insert reviewed source pairs at audited
+feedback-branch terminals while preserving the actual Rf/Cf topology and all
+other channel terminations, then verify the complete measured return-ratio
+matrix against a coupled circuit with known stable and unstable behavior.
