@@ -258,6 +258,46 @@ def test_compare_siwave_export_accepts_matching_dc_resistances(tmp_path):
     assert report["max_relative_error"] == pytest.approx(0.0)
 
 
+def test_compare_siwave_export_rejects_duplicate_csv_headers(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    csv_path = tmp_path / "duplicate_headers.csv"
+    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm,path_id\n")
+    with pytest.raises(ValueError, match="duplicate column names"):
+        compare_siwave_resistance_export(generated, csv_path)
+
+
+def test_compare_siwave_export_rejects_nonfinite_reference_resistance(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    topology_path = generated / "electrical_topology.json"
+    data = json.loads(topology_path.read_text())
+    data["elements"][0]["resistance_ohm"] = float("nan")
+    topology_path.write_text(json.dumps(data))
+    _refresh_siwave_reference_fingerprints(generated)
+    csv_path = tmp_path / "measurements.csv"
+    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\n")
+    with pytest.raises(ValueError, match="finite and positive"):
+        compare_siwave_resistance_export(generated, csv_path)
+
+
+def test_compare_siwave_export_rejects_nonfinite_reference_temperature(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    network_path = generated / "bus_resistance_network.json"
+    data = json.loads(network_path.read_text())
+    data["stackup_assumption"]["temperature_c"] = float("nan")
+    network_path.write_text(json.dumps(data))
+    _refresh_siwave_reference_fingerprints(generated)
+    csv_path = tmp_path / "measurements.csv"
+    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\n")
+    with pytest.raises(ValueError, match="Reference stackup temperature"):
+        compare_siwave_resistance_export(generated, csv_path)
+
+
 def test_compare_siwave_export_rejects_wrong_terminal_mapping(tmp_path):
     generated = tmp_path / "generated"
     _, topology, bus = _write_fixture(generated)

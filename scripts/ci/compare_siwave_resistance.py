@@ -134,7 +134,11 @@ def compare_siwave_resistance_export(
     with Path(siwave_csv).open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
         required = {"path_id", "terminal_a", "terminal_b", "resistance_ohm"}
-        if not reader.fieldnames or not required.issubset(reader.fieldnames):
+        if not reader.fieldnames:
+            raise ValueError(f"CSV must contain columns: {sorted(required)}")
+        if len(reader.fieldnames) != len(set(reader.fieldnames)):
+            raise ValueError("CSV contains duplicate column names.")
+        if not required.issubset(reader.fieldnames):
             raise ValueError(f"CSV must contain columns: {sorted(required)}")
         for line_number, row in enumerate(reader, start=2):
             path_id = (row.get("path_id") or "").strip()
@@ -161,7 +165,17 @@ def compare_siwave_resistance_export(
     if missing:
         raise ValueError(f"SIwave export omits {len(missing)} reference paths: {missing[:10]}")
 
-    ref_temp = float(bus["stackup_assumption"]["temperature_c"])
+    try:
+        ref_temp = float(bus["stackup_assumption"]["temperature_c"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("Reference stackup temperature must be finite.") from None
+    if not math.isfinite(ref_temp):
+        raise ValueError("Reference stackup temperature must be finite.")
+    for path_id, data in reference.items():
+        value = data["resistance_ohm"]
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"Reference resistance for {path_id} must be finite and positive.")
+
     alpha = 0.00393
     comparisons = []
     failures = []
