@@ -93,8 +93,9 @@ It includes the geometry-derived matrix resistors, bus segments and via-barrel
 resistors under the prototype's stated material and stackup assumptions. It
 is not an Ansys SIwave extraction, does not include an active TIA or vendor
 amplifier, and is not a feedback return-ratio matrix. The exact CI result and
-matrix are generated artifacts; no independent field-solver comparison has
-yet been performed.
+matrix are generated artifacts; the full-matrix comparison adapter is now
+implemented and tested, but no independent field-solver comparison has yet
+been performed.
 
 The next external correlation step is to import the geometry-only KiCad board
 (or the documented Gerber/Excellon fallback) into Ansys SIwave, verify that
@@ -102,10 +103,17 @@ the importer preserves finite physical copper rather than collapsing the
 single logical net to an ideal short, confirm the actual fabricator stackup,
 and converge the DC IR / AC extraction mesh. Any comparison must use matching
 port locations, reference conductors, excitations, terminations and frequency
-points. The existing SIwave handoff and element-resistance comparator cover
-isolated two-terminal resistance only; an apples-to-apples full 12-port
-admittance comparison still needs a solver export adapter and a comparison
-routine. Do not interpret the reciprocity pass as physical correlation,
+points. The handoff now defines the 12-port AC reference contract: exact port
+ordering, common node-0 reference, one-hot 1 V AC excitations, all other
+ports held at 0 V AC, and the 10 Hz to 1 MHz CI frequency grid. The
+`compare_siwave_admittance.py` adapter accepts a solver JSON export plus a
+SHA-256 provenance sidecar. It rejects different port ordering, frequency
+grids, reference bundle, ground, excitation, termination, unconfirmed
+stackup, unconverged mesh, missing solver identity and tampered exports.
+It reports elementwise absolute/relative errors and configured tolerance
+results. The existing resistance comparator remains separate and applies only
+to isolated two-terminal DC resistance. No SIwave export has been supplied yet,
+so full-field-solver correlation remains pending. Do not interpret the reciprocity pass as physical correlation,
 fabrication signoff, TIA stability or hardware validation.
 
 The report now also checks resistor-network matrix structure: nonnegative
@@ -119,10 +127,12 @@ symmetrize the measured matrix. Regression tests verify acceptance of a
 small negative round-off-scale eigenvalue and rejection of a materially
 indefinite matrix.
 
-Workflow run [#802](https://github.com/Singhom931/Neural2Silicon/actions/runs/50184357168)
-on commit `a9db2b5374928950cde88eeca7c428e00b319281` passed **600/600
+Workflow run [#817](https://github.com/Singhom931/Neural2Silicon/actions/runs/50186817155)
+on commit `905e5bfe6c4010be14aca0a443ea65d41ad96398` passed **609/609
 Python tests** and every workflow stage. The passive 12-port AC stage and
 its structural checks passed; both KiCad DRC checks and Gerber/Excellon
 exports passed; the full artifact upload completed. Generic Yosys synthesis
-remained at 106,207 cells (technology-independent, not mapped area).
+remained at 106,207 cells (technology-independent, not mapped area). Earlier
+run #802 validated the passive-network passivity checks before the SIwave
+AC-comparison adapter was added.
 
