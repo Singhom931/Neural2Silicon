@@ -107,3 +107,22 @@ isolated two-terminal resistance only; an apples-to-apples full 12-port
 admittance comparison still needs a solver export adapter and a comparison
 routine. Do not interpret the reciprocity pass as physical correlation,
 fabrication signoff, TIA stability or hardware validation.
+
+The report now also checks resistor-network matrix structure: nonnegative
+real diagonal, nonpositive real off-diagonal, negligible imaginary terms,
+real-matrix symmetry and positive-semidefinite real conductance. The
+eigenvalue check uses a scale-relative numerical allowance of
+`1e-9 × max(|Y|)` (with a 1e-12 S floor), because the port matrix is
+near-singular in a weakly conducting common-mode direction. It reports the
+minimum eigenvalue and applied allowance and does not alter, clip or
+symmetrize the measured matrix. Regression tests verify acceptance of a
+small negative round-off-scale eigenvalue and rejection of a materially
+indefinite matrix.
+
+Workflow run [#802](https://github.com/Singhom931/Neural2Silicon/actions/runs/50184357168)
+on commit `a9db2b5374928950cde88eeca7c428e00b319281` passed **600/600
+Python tests** and every workflow stage. The passive 12-port AC stage and
+its structural checks passed; both KiCad DRC checks and Gerber/Excellon
+exports passed; the full artifact upload completed. Generic Yosys synthesis
+remained at 106,207 cells (technology-independent, not mapped area).
+
