@@ -1199,6 +1199,61 @@ def decompose_two_loop_return_ratio_matrix(
     }
 
 
+def analyze_linear_base_poles(
+    state_matrix: np.ndarray,
+    *,
+    stability_tolerance_per_s: float = 1e-9,
+) -> dict[str, Any]:
+    """Classify the poles of an explicitly supplied continuous-time base model.
+
+    This is a mathematical state-space check only. It does not derive the
+    state matrix from a SPICE deck or prove that a caller's model represents
+    the all-loops-nulled circuit.
+    """
+    matrix = np.asarray(state_matrix, dtype=np.float64)
+    if (
+        matrix.ndim != 2
+        or matrix.shape[0] != matrix.shape[1]
+        or matrix.shape[0] == 0
+        or not np.all(np.isfinite(matrix))
+    ):
+        raise ValueError("state_matrix must be a non-empty finite square matrix.")
+    if (
+        not math.isfinite(float(stability_tolerance_per_s))
+        or stability_tolerance_per_s < 0
+    ):
+        raise ValueError("stability_tolerance_per_s must be finite and non-negative.")
+
+    poles = np.linalg.eigvals(matrix.astype(np.complex128))
+    max_real = float(np.max(poles.real))
+    if max_real < -stability_tolerance_per_s:
+        classification = "asymptotically_stable"
+    elif max_real > stability_tolerance_per_s:
+        classification = "unstable"
+    else:
+        classification = "marginal_or_unresolved"
+
+    return {
+        "schema": "n2s.linear-base-pole-analysis/v1",
+        "state_dimension": int(matrix.shape[0]),
+        "poles_per_s": [
+            {"real": float(pole.real), "imag": float(pole.imag)}
+            for pole in poles
+        ],
+        "maximum_pole_real_part_per_s": max_real,
+        "stability_tolerance_per_s": float(stability_tolerance_per_s),
+        "classification": classification,
+        "all_poles_strictly_left_of_tolerance": bool(
+            max_real < -stability_tolerance_per_s
+        ),
+        "interpretation": (
+            "State-space eigenvalue classification for the caller-supplied model; "
+            "not a SPICE topology audit, not proof of an all-loops-nulled circuit, "
+            "and not a physical TIA stability conclusion."
+        ),
+    }
+
+
 
 def generate_dc_restored_coupled_feedback_port_reference_decks(
     *,
