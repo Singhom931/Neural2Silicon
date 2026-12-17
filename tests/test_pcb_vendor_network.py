@@ -1206,3 +1206,51 @@ def test_vendor_tia_feedback_manifest_readiness_rejects_malformed_contract():
     }
     with pytest.raises(ValueError, match="unique"):
         evaluate_vendor_tia_feedback_manifest_readiness(manifest, {})
+
+
+
+@pytest.mark.parametrize(
+    ("extra_element", "message"),
+    [
+        ("R_FB_EXTRA OUT_EXTRA SUM_EXTRA 100\n", "Feedback branch inventory"),
+        ("C_FB_EXTRA OUT_EXTRA SUM_EXTRA 1e-12\n", "Feedback branch inventory"),
+    ],
+)
+def test_vendor_tia_feedback_audit_rejects_unexpected_feedback_elements(
+    prototype, tmp_path, extra_element, message
+):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "extra_feedback_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    with pytest.raises(ValueError, match=message):
+        audit_vendor_tia_feedback_topology(deck + "\n" + extra_element, report)
+
+
+def test_vendor_tia_feedback_audit_rejects_missing_feedback_element(
+    prototype, tmp_path
+):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "missing_feedback_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    altered = "\n".join(
+        line for line in deck.splitlines()
+        if not line.startswith("R_FB_N_3 ")
+    ) + "\n"
+    with pytest.raises(ValueError, match="Feedback branch inventory"):
+        audit_vendor_tia_feedback_topology(altered, report)
