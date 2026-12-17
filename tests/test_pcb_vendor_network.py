@@ -1298,7 +1298,11 @@ def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototyp
     assert deck_checked["deck_topology_evidence"]["interrupted_elements_absent"] is True
     assert deck_checked["deck_topology_evidence"]["restoration_element_present"] is True
 
-    still_feedback = deck + "\n" + cut_deck
+    original_feedback_lines = [
+        line for line in deck.splitlines()
+        if line.split()[:1] and line.split()[0].casefold() in {ref.casefold() for ref in refs}
+    ]
+    still_feedback = cut_deck + "\\n".join(original_feedback_lines) + "\\n"
     with pytest.raises(ValueError, match="still present"):
         validate_vendor_tia_feedback_cut_plan(
             port, refs, restoration, deck_text=still_feedback
