@@ -579,5 +579,10 @@ def test_real_ngspice_tian_reference_recovers_known_two_pole_return_ratio(
         (tmp_path / "analysis" / "tian_loop_gain_report.json").read_text()
     )
     assert persisted["schema"] == "n2s.tian-dual-injection-analysis/v1"
-    assert len(persisted["voltage_injection_run"]["stdout"]) >= 0
-    assert len(persisted["current_injection_run"]["stdout"]) >= 0
+    for run_key in ("voltage_injection_run", "current_injection_run"):
+        run = persisted[run_key]
+        assert run["schema"] == "n2s.ngspice-run-report/v1"
+        assert run["tool"] == "ngspice"
+        assert run["exit_code"] == 0
+        assert run["simulation_performed"] is True
+        assert (Path(run["log"])).is_file()
