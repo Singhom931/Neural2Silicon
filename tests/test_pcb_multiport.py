@@ -32,6 +32,11 @@ def test_generate_coupled_multiport_reference_decks_builds_eight_basis_runs():
         assert "B_RETURN_8" in deck
         assert "wrdata coupled_multiport_ac.dat" in deck
     assert reference["simulation_performed"] is False
+    assert reference["measurement_kind"] == "controlled_transfer_matrix"
+    assert reference["loop_gain_extracted"] is False
+    assert reference["return_ratio_matrix_extracted"] is False
+    assert reference["all_loops_nulled_base_stability"] == "not_verified"
+    assert reference["hardware_qualification"] is False
 
 
 @pytest.mark.parametrize(
@@ -74,6 +79,11 @@ def test_ngspice_coupled_eight_port_reference_recovers_full_complex_matrix(tmp_p
     assert measured.shape == (41, 8, 8)
     assert np.max(np.abs(measured[:, 0, 1])) > 1e-3
     assert result["maximum_absolute_matrix_error"] < 2e-7
+    assert result["measurement_kind"] == "controlled_transfer_matrix"
+    assert result["loop_gain_extracted"] is False
+    assert result["return_ratio_matrix_extracted"] is False
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
+    assert result["hardware_qualification"] is False
     assert (tmp_path / "multiport" / "coupled_multiport_reference_report.json").is_file()
 
 
