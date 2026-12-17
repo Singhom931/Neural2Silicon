@@ -263,6 +263,141 @@ def test_compare_siwave_export_accepts_matching_dc_resistances(tmp_path):
     assert report["max_relative_error"] == pytest.approx(0.0)
 
 
+compare_siwave_admittance_export = _load_ci_script(
+    "compare_siwave_resistance", "compare_siwave_resistance.py"
+).compare_siwave_admittance_export
+
+
+def _write_admittance_reference(generated):
+    import numpy as np
+
+    reference_dir = generated / "boundary_admittance"
+    reference_dir.mkdir(parents=True, exist_ok=True)
+    ports = ["VIN_0", "SUM_P_0"]
+    frequency = [10.0, 100.0]
+    matrix = np.asarray([
+        [[2.0 + 0j, -0.5 + 0j], [-0.5 + 0j, 1.0 + 0j]],
+        [[3.0 + 0j, -0.25 + 0j], [-0.25 + 0j, 1.5 + 0j]],
+    ])
+    encoded = [
+        [[{"real": float(x.real), "imag": float(x.imag)} for x in row] for row in mat]
+        for mat in matrix
+    ]
+    (reference_dir / "pcb_boundary_admittance_report.json").write_text(json.dumps({
+        "schema": "n2s.pcb-boundary-admittance-results/v1",
+        "ports": ports, "frequency_hz": frequency,
+        "admittance_siemens": encoded,
+    }), encoding="utf-8")
+    handoff = {
+        "schema": "n2s.siwave-validation-handoff/v1",
+        "reference_bundle_sha256": "a" * 64,
+    }
+    handoff_dir = generated / "siwave_validation"
+    handoff_dir.mkdir(parents=True, exist_ok=True)
+    (handoff_dir / "siwave_handoff.json").write_text(json.dumps(handoff), encoding="utf-8")
+    return {
+        "schema": "n2s.siwave-admittance-export/v1",
+        "reference_bundle_sha256": "a" * 64,
+        "ports": ports, "frequency_hz": frequency,
+        "admittance_siemens": encoded,
+        "solver": {"name": "Ansys SIwave", "version": "fixture-1.0"},
+        "extraction": {
+            "reference_ground": "common_node_0",
+            "excitation": "one_hot_1v_ac",
+            "termination": "all_other_ports_held_at_0v_ac",
+            "stackup_confirmed": True,
+            "mesh_converged": True,
+        },
+    }, matrix
+
+
+def _write_admittance_export(path, payload):
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    export_bytes = path.read_bytes()
+    sidecar = {
+        "schema": "n2s.siwave-admittance-export-provenance/v1",
+        "reference_bundle_sha256": payload["reference_bundle_sha256"],
+        "solver": payload["solver"],
+        "export_sha256": hashlib.sha256(export_bytes).hexdigest(),
+    }
+    Path(f"{path}.provenance.json").write_text(json.dumps(sidecar), encoding="utf-8")
+
+
+def test_compare_siwave_admittance_accepts_matching_12_port_matrix(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+
+    report = compare_siwave_admittance_export(generated, export_path)
+    assert report["status"] == "passed"
+    assert report["provenance_status"] == "verified"
+    assert report["failed_entry_count"] == 0
+    assert report["matrix_shape"] == [2, 2, 2]
+
+
+def test_compare_siwave_admittance_rejects_port_order_mismatch(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    payload["ports"] = list(reversed(payload["ports"]))
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+    with pytest.raises(ValueError, match="port ordering"):
+        compare_siwave_admittance_export(generated, export_path)
+
+
+def test_compare_siwave_admittance_rejects_frequency_grid_mismatch(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    payload["frequency_hz"][1] = 101.0
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+    with pytest.raises(ValueError, match="frequency grid"):
+        compare_siwave_admittance_export(generated, export_path)
+
+
+def test_compare_siwave_admittance_rejects_reference_bundle_mismatch(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    payload["reference_bundle_sha256"] = "b" * 64
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+    with pytest.raises(ValueError, match="reference bundle"):
+        compare_siwave_admittance_export(generated, export_path)
+
+
+def test_compare_siwave_admittance_rejects_unconfirmed_mesh(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    payload["extraction"]["mesh_converged"] = False
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+    with pytest.raises(ValueError, match="mesh-convergence"):
+        compare_siwave_admittance_export(generated, export_path)
+
+
+def test_compare_siwave_admittance_rejects_tampered_export(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+    export_path.write_text(export_path.read_text() + " ", encoding="utf-8")
+    with pytest.raises(ValueError, match="digest"):
+        compare_siwave_admittance_export(generated, export_path)
+
+
 def test_compare_siwave_export_rejects_duplicate_csv_headers(tmp_path):
     generated = tmp_path / "generated"
     _write_fixture(generated)
