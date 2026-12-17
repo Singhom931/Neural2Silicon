@@ -114,6 +114,33 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
     write_csv("copper_routes.csv", route_rows)
     write_csv("terminal_coordinates.csv", terminal_rows)
 
+    # Export the analytical two-terminal reference for every copper element.
+    # This is a comparison target, not an Ansys result or a claim of extraction.
+    route_by_id = {route["route_id"]: route for route in routes.get("routes", [])}
+    expected_resistance_rows: list[dict[str, Any]] = []
+    for element in topology.get("elements", []):
+        route = route_by_id.get(element["route_id"])
+        if route is None:
+            raise ValueError(f"Topology references unknown route {element['route_id']}.")
+        expected_resistance_rows.append({
+            "path_id": element["route_id"],
+            "terminal_a": route["terminals"][0]["pad_id"],
+            "terminal_b": route["terminals"][1]["pad_id"],
+            "resistance_ohm": element["resistance_ohm"],
+            "kind": "weight_trace",
+        })
+    for element in bus_network.get("elements", []):
+        expected_resistance_rows.append({
+            "path_id": element["reference"],
+            "terminal_a": element["node_a"],
+            "terminal_b": element["node_b"],
+            "resistance_ohm": element["resistance_ohm"],
+            "kind": element["kind"],
+        })
+    if len(expected_resistance_rows) != len(topology.get("elements", [])) + len(bus_network.get("elements", [])):
+        raise ValueError("Expected-resistance export contains duplicate or missing copper elements.")
+    write_csv("expected_resistances.csv", expected_resistance_rows)
+
     # Content-address the generated files so external solver results can
     # identify the exact reference board/model bundle that was validated.
     import hashlib
@@ -127,6 +154,7 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
         "kicad_board_report.json",
         "siwave_validation/copper_routes.csv",
         "siwave_validation/terminal_coordinates.csv",
+        "siwave_validation/expected_resistances.csv",
     ]
     reference_hashes = {
         name: hashlib.sha256((root / name).read_bytes()).hexdigest()

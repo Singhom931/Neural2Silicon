@@ -90,6 +90,11 @@ def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
     assert len(route_rows) == len(routes["routes"]) == 32
     assert len(terminal_rows) == 64
     assert len({row["pad_id"] for row in terminal_rows}) == 64
+    with (output / "expected_resistances.csv").open(newline="") as stream:
+        expected_rows = list(csv.DictReader(stream))
+    assert len(expected_rows) == 209
+    assert sum(row["kind"] == "weight_trace" for row in expected_rows) == 32
+    assert sum(row["kind"] != "weight_trace" for row in expected_rows) == 177
     assert manifest["terminal_assignment"]["logical_node_count"] == 12
     assert manifest["status"] == "prepared_not_solved"
     assert manifest["stackup_assumptions"]["via_plating_thickness_um"] == bus_network["stackup_assumption"]["via_plating_thickness_um"] == 25.0
@@ -100,6 +105,7 @@ def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
         "bus_resistance_network.json", "kicad_board_report.json",
         "siwave_validation/copper_routes.csv",
         "siwave_validation/terminal_coordinates.csv",
+        "siwave_validation/expected_resistances.csv",
     }
     import hashlib
 
