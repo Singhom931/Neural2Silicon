@@ -1486,12 +1486,14 @@ def generate_passive_rc_ngspice_pole_deck(
             lines.append(f"CSHUNT_{row+1} {nodes[row]} 0 {c_shunt:.16g}")
             capacitor_count += 1
 
-    vectors = " ".join(f"v({node})" for node in nodes)
+    # A zero-volt test source adds no small-signal admittance, so it
+    # excites the exact passive nodal network without changing its G/C poles.
+    lines.append(f"ITEST 0 {nodes[0]} DC 0 AC 1")
     lines.extend([
         ".control",
         "set noaskquit",
-        f"pz {vectors} 0 vol pz",
-        f"wrdata {pole_data_filename} frequency",
+        f"pz {nodes[0]} 0 0 {nodes[0]} cur pol",
+        "print all",
         "quit",
         ".endc",
         ".end",
