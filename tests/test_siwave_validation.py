@@ -278,8 +278,8 @@ def test_compare_siwave_export_rejects_nonfinite_reference_resistance(tmp_path):
     topology_path.write_text(json.dumps(data))
     _refresh_siwave_reference_fingerprints(generated)
     csv_path = tmp_path / "measurements.csv"
-    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\n")
-    with pytest.raises(ValueError, match="finite and positive"):
+    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\nfixture,terminal-a,terminal-b,1.0\n")
+    with pytest.raises(ValueError, match="finite and positive")
         compare_siwave_resistance_export(generated, csv_path)
 
 
@@ -293,8 +293,8 @@ def test_compare_siwave_export_rejects_nonfinite_reference_temperature(tmp_path)
     network_path.write_text(json.dumps(data))
     _refresh_siwave_reference_fingerprints(generated)
     csv_path = tmp_path / "measurements.csv"
-    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\n")
-    with pytest.raises(ValueError, match="Reference stackup temperature"):
+    csv_path.write_text("path_id,terminal_a,terminal_b,resistance_ohm\nfixture,terminal-a,terminal-b,1.0\n")
+    with pytest.raises(ValueError, match="Reference stackup temperature")
         compare_siwave_resistance_export(generated, csv_path)
 
 
