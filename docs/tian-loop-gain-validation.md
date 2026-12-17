@@ -379,3 +379,18 @@ and keeps conjugate/repeated poles explicit. Sorting is deterministic and
 does not round poles or alter the stability decision. This improves evidence
 traceability when comparing independently computed state-space and simulator
 results; it still does not derive the state matrix from SPICE.
+
+
+## Exact feedback-element inventory gate
+
+The vendor topology audit now compares every feedback-prefixed resistor and
+capacitor in the generated deck against the exact per-channel inventory implied
+by the matrix shape and configured feedback capacitance. Missing expected
+branches and unexpected extra `R_FB_*`/`C_FB_*` elements are rejected before
+a manifest is produced. Regression tests cover extra resistor, extra
+capacitor, and missing resistor cases.
+
+This closes only an inventory-consistency gap in the existing audit. It does
+not establish that the selected branch is a valid loop break, preserve the
+op-amp operating point after injection, prove sequential neutralization, or
+demonstrate all-loops-nulled stability.
