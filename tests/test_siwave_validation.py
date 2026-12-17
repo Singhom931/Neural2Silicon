@@ -277,3 +277,54 @@ def test_compare_siwave_export_requires_matching_provenance_in_strict_mode(tmp_p
         compare_siwave_resistance_export(
             generated, csv_path, require_provenance=True
         )
+
+
+def test_compare_siwave_export_rejects_tampered_csv_provenance(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    handoff = json.loads(
+        (generated / "siwave_validation" / "siwave_handoff.json").read_text()
+    )
+    csv_path = tmp_path / "siwave.csv"
+    csv_path.write_text(
+        "path_id,terminal_a,terminal_b,resistance_ohm\n"
+    )
+    import hashlib
+    sidecar = {
+        "schema": "n2s.siwave-resistance-export-provenance/v1",
+        "reference_bundle_sha256": handoff["reference_bundle_sha256"],
+        "solver": {"name": "Ansys SIwave", "version": "fixture-version"},
+        "export_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+    }
+    Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
+    csv_path.write_text(csv_path.read_text() + "# modified after export\n")
+    with pytest.raises(ValueError, match="CSV digest"):
+        compare_siwave_resistance_export(
+            generated, csv_path, require_provenance=True
+        )
+
+
+def test_compare_siwave_export_rejects_incomplete_solver_provenance(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    handoff = json.loads(
+        (generated / "siwave_validation" / "siwave_handoff.json").read_text()
+    )
+    csv_path = tmp_path / "siwave.csv"
+    csv_path.write_text(
+        "path_id,terminal_a,terminal_b,resistance_ohm\n"
+    )
+    import hashlib
+    sidecar = {
+        "schema": "n2s.siwave-resistance-export-provenance/v1",
+        "reference_bundle_sha256": handoff["reference_bundle_sha256"],
+        "solver": {"name": "Ansys SIwave", "version": ""},
+        "export_sha256": hashlib.sha256(csv_path.read_bytes()).hexdigest(),
+    }
+    Path(f"{csv_path}.provenance.json").write_text(json.dumps(sidecar))
+    with pytest.raises(ValueError, match="solver version"):
+        compare_siwave_resistance_export(
+            generated, csv_path, require_provenance=True
+        )
