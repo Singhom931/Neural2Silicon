@@ -696,6 +696,34 @@ def audit_vendor_tia_feedback_topology(
                 "feedback_capacitor": None if capacitor is None else capacitor[0],
                 "output_load": load[0],
                 "feedback_branch_is_parallel_rc": capacitor is not None,
+                "candidate_break_port": {
+                    "port_id": f"FB_{suffix}",
+                    "terminal_positive": output_node,
+                    "terminal_negative": summing_node,
+                    "branches": [
+                        {
+                            "reference": resistor[0],
+                            "kind": "resistor",
+                            "node_a": resistor[1],
+                            "node_b": resistor[2],
+                            "value_token": resistor[3],
+                        },
+                        *(
+                            [{
+                                "reference": capacitor[0],
+                                "kind": "capacitor",
+                                "node_a": capacitor[1],
+                                "node_b": capacitor[2],
+                                "value_token": capacitor[3],
+                            }]
+                            if capacitor is not None else []
+                        ),
+                    ],
+                    "branch_is_parallel": capacitor is not None,
+                    "dc_restoration_required": True,
+                    "injection_method": "not_selected",
+                    "return_ratio_measurement": "not_performed",
+                },
             })
 
     # Build the passive interconnect coupling graph with independent input
