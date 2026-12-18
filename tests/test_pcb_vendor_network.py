@@ -1153,13 +1153,13 @@ def test_vendor_tia_feedback_topology_audit_ignores_metadata_directives(prototyp
     design, routes, network = prototype
     model = tmp_path / "audit_directives_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.title amp metadata\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.title amp metadata\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
         design, network, routes, np.ones(4), str(model), "TESTAMP"
     )
-    deck = deck.replace(".include", ".title vendor TIA metadata\\n.include", 1)
+    deck = deck.replace(".include", ".title vendor TIA metadata\n.include", 1)
     audit = audit_vendor_tia_feedback_topology(deck, report)
     assert audit["loop_breakpoint_status"] == "not_instrumented"
     assert len(audit["loops"]) == 8
@@ -1171,13 +1171,13 @@ def test_vendor_tia_feedback_topology_audit_rejects_topology_directive(prototype
     design, routes, network = prototype
     model = tmp_path / "audit_directive_reject_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
         design, network, routes, np.ones(4), str(model), "TESTAMP"
     )
-    deck = ".param RFB=100\\n" + deck
+    deck = ".param RFB=100\n" + deck
     with pytest.raises(ValueError, match="Unsupported SPICE directive"):
         audit_vendor_tia_feedback_topology(deck, report)
 
@@ -1287,7 +1287,7 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
     design, routes, network = prototype
     model = tmp_path / "cut_plan_directives_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
@@ -1311,7 +1311,7 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
     cut_deck = cut_deck.replace(".include", ".title cut-plan metadata\n.include", 1)
     cut_deck += (
         f"{restoration['reference']} {restoration['node_a']} "
-        f"{restoration['node_b']} {restoration['resistance_ohm']}\\n"
+        f"{restoration['node_b']} {restoration['resistance_ohm']}\n"
     )
     result = validate_vendor_tia_feedback_cut_plan(port, refs, restoration, deck_text=cut_deck)
     assert result["deck_topology_checked"] is True
