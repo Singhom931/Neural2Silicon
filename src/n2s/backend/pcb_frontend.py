@@ -1196,9 +1196,13 @@ def run_sequential_multi_loop_tian_analysis(
             neutralized_refs = experiment["neutralized_source_refs"]
             if (
                 not isinstance(neutralized_refs, list)
-                or any(not isinstance(item, str) or not item.strip() for item in neutralized_refs)
-                or [item.casefold() for item in neutralized_refs]
-                != [item.casefold() for item in declared_source_refs]
+                or any(
+                    not isinstance(item, str)
+                    or not item.strip()
+                    or item != item.upper()
+                    for item in neutralized_refs
+                )
+                or neutralized_refs != declared_source_refs
             ):
                 raise ValueError(
                     f"Loop {name} neutralized_source_refs do not match the preceding loop source references."
