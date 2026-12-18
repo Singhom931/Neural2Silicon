@@ -2016,6 +2016,21 @@ def test_vendor_tia_multiport_feedback_cut_plan_validates_all_ports(prototype, t
     # The validator receives a reduced circuit-only deck containing the
     # distinct physical DC restoration resistors for all eight ports.
     cut_deck = "\n".join(restore_lines + [".end"]) + "\n"
+
+    # A caller must not be able to swap an audited branch for a fabricated
+    # branch while retaining the manifest loop/port identifiers.
+    from copy import deepcopy
+    forged_plans = deepcopy(plans)
+    forged_port = forged_plans[0]["candidate_break_port"]
+    forged_ref = "R_FORGED_FEEDBACK_BRANCH"
+    forged_port["branches"][0]["reference"] = forged_ref
+    forged_port["cut_contract"]["element_references"][0] = forged_ref
+    forged_plans[0]["interrupted_element_references"][0] = forged_ref
+    with pytest.raises(ValueError, match="manifest physical branch inventory"):
+        validate_vendor_tia_multiport_feedback_cut_plan(
+            manifest, forged_plans, deck_text=cut_deck
+        )
+
     result = validate_vendor_tia_multiport_feedback_cut_plan(manifest, plans, deck_text=cut_deck)
     assert result["valid"] is True
     assert result["dimension"] == 8
