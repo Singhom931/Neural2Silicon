@@ -295,16 +295,11 @@ def _write_admittance_reference(generated):
         "ports": ports, "frequency_hz": frequency,
         "admittance_siemens": encoded,
     }), encoding="utf-8")
-    handoff = {
-        "schema": "n2s.siwave-validation-handoff/v1",
-        "reference_bundle_sha256": "a" * 64,
-    }
-    handoff_dir = generated / "siwave_validation"
-    handoff_dir.mkdir(parents=True, exist_ok=True)
-    (handoff_dir / "siwave_handoff.json").write_text(json.dumps(handoff), encoding="utf-8")
+    handoff_path = generated / "siwave_validation" / "siwave_handoff.json"
+    handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
     return {
         "schema": "n2s.siwave-admittance-export/v1",
-        "reference_bundle_sha256": "a" * 64,
+        "reference_bundle_sha256": handoff["reference_bundle_sha256"],
         "ports": ports, "frequency_hz": frequency,
         "admittance_siemens": encoded,
         "solver": {"name": "Ansys SIwave", "version": "fixture-1.0"},
@@ -344,6 +339,26 @@ def test_compare_siwave_admittance_accepts_matching_12_port_matrix(tmp_path):
     assert report["failed_entry_count"] == 0
     assert report["matrix_shape"] == [2, 12, 12]
 
+
+
+
+def test_compare_siwave_admittance_rejects_changed_reference_after_handoff(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+
+    # Tamper with the board after handoff and sidecar generation.  Repeating
+    # the old bundle hash in both export files must not hide changed geometry.
+    (generated / "crossbar.kicad_pcb").write_text(
+        "(kicad_pcb changed after handoff)\n", encoding="utf-8"
+    )
+    with pytest.raises(
+        ValueError, match="fingerprint mismatch: crossbar.kicad_pcb"
+    ):
+        compare_siwave_admittance_export(generated, export_path)
 
 def test_compare_siwave_admittance_rejects_port_order_mismatch(tmp_path):
     generated = tmp_path / "generated"
