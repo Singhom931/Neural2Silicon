@@ -1153,13 +1153,13 @@ def test_vendor_tia_feedback_topology_audit_ignores_metadata_directives(prototyp
     design, routes, network = prototype
     model = tmp_path / "audit_directives_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\\n.title amp metadata\\n.ends TESTAMP\\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
         design, network, routes, np.ones(4), str(model), "TESTAMP"
     )
-    deck = ".title vendor TIA metadata\\n" + deck
+    deck = deck.replace(".include", ".title vendor TIA metadata\\n.include", 1)
     audit = audit_vendor_tia_feedback_topology(deck, report)
     assert audit["loop_breakpoint_status"] == "not_instrumented"
     assert len(audit["loops"]) == 8
@@ -1307,7 +1307,7 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
         line for line in deck.splitlines()
         if not (line.split() and line.split()[0].casefold() in removed)
     ]
-    cut_deck = ".title cut-plan metadata\\n" + "\\n".join(cut_lines) + "\\n"
+    cut_deck = "\\n".join(cut_lines) + "\\n"\n    cut_deck = cut_deck.replace(".include", ".title cut-plan metadata\\n.include", 1)
     cut_deck += (
         f"{restoration['reference']} {restoration['node_a']} "
         f"{restoration['node_b']} {restoration['resistance_ohm']}\\n"
