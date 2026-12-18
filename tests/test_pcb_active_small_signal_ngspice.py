@@ -78,14 +78,20 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(tmp_path):
     omega = 2.0 * np.pi * frequencies_hz
     expected = np.asarray(
         [
-            -(
-                conductance[output_index, input_index]
-                + 1j * frequency * capacitance[output_index, input_index]
-            )
-            / (
-                conductance[output_index, output_index]
-                + 1j * frequency * capacitance[output_index, output_index]
-            )
+            np.linalg.solve(
+                (conductance + 1j * frequency * capacitance)[
+                    np.ix_([output_index], [output_index])
+                ],
+                np.asarray(
+                    [
+                        -(
+                            conductance[output_index, input_index]
+                            + 1j * frequency * capacitance[output_index, input_index]
+                        )
+                    ],
+                    dtype=np.complex128,
+                ),
+            )[0]
             for frequency in omega
         ],
         dtype=np.complex128,
