@@ -2655,8 +2655,11 @@ def test_vendor_tia_paired_operating_point_runner_checks_series_injected_feedbac
     assert result["simulation_performed"] is True
     assert result["comparison"]["passed"] is True
     assert result["current_comparison"]["passed"] is True
-    assert result["reference_resistor_currents_a"]["RFB"] == pytest.approx(
-        result["candidate_resistor_currents_a"]["RFB"], abs=1e-12
+    assert result["reference_resistor_currents_a"]["RIN"] == pytest.approx(
+        result["candidate_resistor_currents_a"]["RIN"], abs=1e-12
+    )
+    assert result["reference_resistor_currents_a"]["RLOAD"] == pytest.approx(
+        result["candidate_resistor_currents_a"]["RLOAD"], abs=1e-12
     )
     assert result["operating_point_match_verified"] is True
 
