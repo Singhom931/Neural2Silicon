@@ -2416,6 +2416,32 @@ def validate_vendor_tia_voltage_injection_candidate(
                     f"Non-selected feedback element {branch['reference']} changed or is missing."
                 )
 
+    # The cut operation may remove only the selected feedback branch and add
+    # only its own injection source and DC-restoration resistor. All remaining
+    # devices—including supplies, drivers, loads, copper network and amplifier
+    # instances—must be identical to the original deck.
+    positive = selected["candidate_break_port"]["terminal_positive"]
+    negative = selected["candidate_break_port"]["terminal_negative"]
+    source_ref = f"v_tia_inj_{loop_id}".casefold()
+    restore_ref = f"r_tia_dc_restore_{loop_id}".casefold()
+    selected_refs = {
+        branch["reference"].casefold()
+        for branch in selected["candidate_break_port"]["branches"]
+    }
+    allowed_additions = {source_ref, restore_ref}
+    unexpected_additions = set(candidate).difference(original) - allowed_additions
+    if unexpected_additions:
+        raise ValueError(
+            f"Candidate contains unexpected added devices: {sorted(unexpected_additions)}."
+        )
+    for reference, tokens in original.items():
+        if reference in selected_refs:
+            continue
+        if candidate.get(reference) != tokens:
+            raise ValueError(
+                f"Non-selected device {tokens[0]} changed or is missing from candidate deck."
+            )
+
     positive = selected["candidate_break_port"]["terminal_positive"]
     negative = selected["candidate_break_port"]["terminal_negative"]
     source_ref = f"v_tia_inj_{loop_id}".casefold()
