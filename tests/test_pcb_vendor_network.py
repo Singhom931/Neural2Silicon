@@ -1972,3 +1972,60 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_reuse_and_bad_order(prot
     reordered[0], reordered[1] = reordered[1], reordered[0]
     with pytest.raises(ValueError, match="order mismatch"):
         validate_vendor_tia_multiport_feedback_cut_plan(manifest, reordered)
+
+
+@pytest.mark.parametrize(
+    ("state_matrix", "expected_classification", "expected_max_real"),
+    [
+        (np.diag([-2.0, -5.0]), "asymptotically_stable", -2.0),
+        (np.diag([-2.0, 0.5]), "unstable", 0.5),
+        (np.diag([-2.0, 0.0]), "marginal_or_unresolved", 0.0),
+        (np.array([[-1.0, -4.0], [4.0, -1.0]]),
+         "asymptotically_stable", -1.0),
+    ],
+)
+def test_analyze_linear_base_poles_classifies_known_state_matrices(
+    state_matrix, expected_classification, expected_max_real
+):
+    from n2s.backend.pcb_frontend import analyze_linear_base_poles
+
+    result = analyze_linear_base_poles(state_matrix)
+    assert result["classification"] == expected_classification
+    assert result["maximum_pole_real_part_per_s"] == pytest.approx(expected_max_real)
+    assert result["state_dimension"] == state_matrix.shape[0]
+    assert result["state_matrix_per_s"] == state_matrix.tolist()
+    assert result["all_poles_strictly_left_of_tolerance"] is (
+        expected_classification == "asymptotically_stable"
+    )
+    assert "not proof of an all-loops-nulled circuit" in result["interpretation"]
+
+
+@pytest.mark.parametrize(
+    ("state_matrix", "tolerance", "message"),
+    [
+        (np.array([]), 1e-9, "non-empty finite square"),
+        (np.ones((2, 3)), 1e-9, "non-empty finite square"),
+        (np.array([[1.0, np.nan], [0.0, -1.0]]), 1e-9, "non-empty finite square"),
+        (np.eye(2), -1.0, "finite and non-negative"),
+        (np.eye(2), float("inf"), "finite and non-negative"),
+    ],
+)
+def test_analyze_linear_base_poles_rejects_invalid_models(
+    state_matrix, tolerance, message
+):
+    from n2s.backend.pcb_frontend import analyze_linear_base_poles
+
+    with pytest.raises(ValueError, match=message):
+        analyze_linear_base_poles(
+            state_matrix, stability_tolerance_per_s=tolerance
+        )
+
+
+def test_analyze_linear_base_poles_tolerance_keeps_near_axis_pole_unresolved():
+    from n2s.backend.pcb_frontend import analyze_linear_base_poles
+
+    result = analyze_linear_base_poles(
+        np.diag([-10.0, -1e-4]), stability_tolerance_per_s=1e-3
+    )
+    assert result["classification"] == "marginal_or_unresolved"
+    assert result["all_poles_strictly_left_of_tolerance"] is False
