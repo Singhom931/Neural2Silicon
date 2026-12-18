@@ -2439,7 +2439,7 @@ def test_vendor_tia_voltage_injection_cut_deck_rejects_unbalanced_control_blocks
     design, routes, network = prototype
     model = tmp_path / "voltage_cut_control_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
