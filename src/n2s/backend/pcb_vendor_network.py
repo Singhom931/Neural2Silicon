@@ -1754,14 +1754,12 @@ def parse_ngspice_operating_point_branch_currents(
     console_output: str,
     device_references: list[str] | tuple[str, ...],
 ) -> dict[str, float]:
-    """Parse ngspice DC currents for explicitly named top-level devices.
+    """Parse explicitly printed top-level device currents from ngspice output.
 
-    Current polarity follows ngspice's element convention (positive into the
-    first terminal for voltage-source/device branch-current vectors, as
-    represented by the simulator's i(device) expression). The function does
-    not infer equivalent polarity across different device types or subcircuit
-    internals; use the same device reference, terminal order and model in both
-    decks. Values are returned in amperes.
+    For resistor devices, ngspice's @rname[i] vector is positive from the
+    first listed node to the second. Voltage-source i(Vname) follows ngspice's
+    voltage-source reference direction. The caller must retain identical
+    device references and terminal order between compared decks.
     """
     if not isinstance(console_output, str) or not console_output.strip():
         raise ValueError("console_output must be non-empty ngspice text.")
@@ -1779,16 +1777,18 @@ def parse_ngspice_operating_point_branch_currents(
 
     currents: dict[str, float] = {}
     for reference in names:
-        match = re.search(
+        patterns = (
             rf"(?im)^\s*i\(\s*{re.escape(reference)}\s*\)\s*=\s*"
             rf"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
-            console_output,
+            rf"(?im)^\s*@{re.escape(reference)}\[i\]\s*=\s*"
+            rf"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
         )
+        match = next((m for pattern in patterns if (m := re.search(pattern, console_output))), None)
         if not match:
-            raise ValueError(f"ngspice output did not contain i({reference}).")
+            raise ValueError(f"ngspice output did not contain a supported current vector for {reference}.")
         value = float(match.group(1))
         if not math.isfinite(value):
-            raise ValueError(f"ngspice returned non-finite i({reference}).")
+            raise ValueError(f"ngspice returned non-finite current for {reference}.")
         currents[reference] = value
     return currents
 
