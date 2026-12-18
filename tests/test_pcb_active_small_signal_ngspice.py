@@ -20,7 +20,7 @@ def _ngspice_ac_response(
     ac_deck = tmp_path / "active_reference_ac.cir"
     ac_deck.write_text(
         deck
-        + "\nIAC 0 " + source_node + " DC 0 AC 1\n"
+        + "\nVTEST " + source_node + " 0 DC 0 AC 1\n"
         + ".control\nset noaskquit\nset wr_singlescale\n"
         + f"ac dec 6 {frequencies_hz[0]:.17g} {frequencies_hz[-1]:.17g}\n"
         + f"wrdata {data_path} v({output_node})\n"
@@ -55,8 +55,8 @@ def _ngspice_ac_response(
 
 
 def test_active_rc_state_matrix_matches_ngspice_ac_response(tmp_path):
-    # Independently excite n2 and measure n1 through a VCCS. This avoids a
-    # self-controlled source and tests the nonsymmetric off-diagonal stamp.
+    # Clamp the VCCS control node to 1 V AC and measure the output node.
+    # This directly checks the nonsymmetric off-diagonal transfer stamp.
     deck = (
         "R1 n1 0 1k\nR2 n2 0 2k\n"
         "C1 n1 0 1n\nC2 n2 0 2n\n"
@@ -76,13 +76,16 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(tmp_path):
     input_index = node_names.index("n2")
     output_index = node_names.index("n1")
     omega = 2.0 * np.pi * frequencies_hz
-    source = np.zeros(len(node_names), dtype=np.complex128)
-    source[input_index] = 1.0
     expected = np.asarray(
         [
-            np.linalg.solve(
-                conductance + 1j * frequency * capacitance, source
-            )[output_index]
+            -(
+                conductance[output_index, input_index]
+                + 1j * frequency * capacitance[output_index, input_index]
+            )
+            / (
+                conductance[output_index, output_index]
+                + 1j * frequency * capacitance[output_index, output_index]
+            )
             for frequency in omega
         ],
         dtype=np.complex128,
