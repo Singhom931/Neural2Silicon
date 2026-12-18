@@ -168,3 +168,34 @@ Gerber/Excellon exports, Yosys synthesis and artifact upload. This is a
 software/CI result only. Ansys SIwave has not been run, no field-solver
 matrix or mesh-convergence data has been supplied, and no physical PCB
 measurement has been performed.
+
+### Latest analog prototype CI checkpoint (run #824)
+
+Workflow run [#824](https://github.com/Singhom931/Neural2Silicon/actions/runs/50194191729)
+on commit `37fcc59b9ff1d47404e36835351eae6bd81c7ccc` passed all 26 workflow
+steps. In addition to the existing software checks, this run executed the
+passive 12-port ngspice AC basis simulation, generated the Ansys SIwave
+handoff, ran the synthetic vendor-TIA/distributed-copper characterization,
+completed the sensitivity sweep, passed both KiCad DRC stages, exported
+Gerber/Excellon files, and completed generic Yosys synthesis.
+
+The latest SIwave AC comparator now requires numerical mesh-convergence
+evidence: at least two refinement runs, a defined maximum elementwise
+relative-change metric, measured relative and absolute changes, and explicit
+approved relative and absolute thresholds. The comparator rejects missing,
+malformed or out-of-threshold evidence. The proposed 2% relative starting
+threshold remains unapproved; the comparator does not silently promote it to
+a project requirement. These values must be backed by retained SIwave project
+files, mesh settings and raw matrices.
+
+This run does not contain an Ansys SIwave solve or a solver-exported 12-port
+matrix. The 12-port result is still the ngspice lumped-network reference, not
+independent field-solver correlation. Likewise, the synthetic amplifier run
+validates execution and parsing only. The vendor-TIA multiport feedback
+manifest and cut-plan validators remain planning/topology checks: no injection
+decks have been generated, no return-ratio matrix has been measured, and
+all-loops-nulled base stability has not been demonstrated. The next analog
+software milestone is to validate paired voltage/current injection and probe
+mapping against independently known coupled stable and unstable reference
+circuits before applying an injection method to a selected vendor amplifier
+model.
