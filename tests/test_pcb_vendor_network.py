@@ -2039,7 +2039,16 @@ def test_vendor_tia_multiport_feedback_cut_plan_validates_all_ports(prototype, t
     assert result["deck_topology_checked"] is True
     assert all(item["deck_topology_checked"] for item in result["per_port"])
     assert result["dc_operating_point_verified"] is False
+    assert result["injection_topology_generated"] is False
+    assert result["injection_source_polarity_verified"] is False
+    assert result["probe_mapping_verified"] is False
+    assert result["non_injected_loop_terminations_verified"] is False
+    assert result["sequential_neutralization_verified"] is False
     assert result["return_ratio_matrix_measured"] is False
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
+    assert result["hardware_qualification"] is False
+    assert "verified_source_current_sign_and_probe_orientation" in result["remaining_validation_gates"]
+    assert "all_loops_nulled_base_stability_verified" in result["remaining_validation_gates"]
 
 
 
