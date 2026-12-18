@@ -160,11 +160,21 @@ def validate_vendor_tia_feedback_cut_plan(
                 raise ValueError("SPICE continuation syntax is unsupported for cut-plan deck validation.")
             tokens = line.split()
             reference = tokens[0].casefold()
+            if reference.startswith("."):
+                # Directives are not device references. Topology-bearing or
+                # structural directives are rejected because this validator
+                # does not expand subcircuits, parameters, conditionals, etc.
+                directive_name = reference
+                if directive_name not in {".title", ".end", ".save", ".probe"}:
+                    raise ValueError(
+                        f"Unsupported SPICE directive {tokens[0]!r} in cut-plan deck validation."
+                    )
+                continue
             if reference in deck_devices:
                 raise ValueError(f"Duplicate SPICE device reference {tokens[0]!r} in cut-plan deck.")
             deck_devices[reference] = tokens
         if in_control:
-            raise ValueError("Unterminated SPICE .control block in cut-plan deck.")
+            raise ValueError("Unterminated SPICE .control block.")
         still_present = [reference for reference in interrupted_element_references
                          if reference.casefold() in deck_devices]
         if still_present:
@@ -999,8 +1009,6 @@ def audit_vendor_tia_feedback_topology(
             in_control = False
             continue
         if in_control:
-            # Control-language commands (print, ac, let, wrdata, tran, ...) are
-            # not circuit devices and may legally reuse command names.
             continue
         if line.startswith("+"):
             raise ValueError(
@@ -1009,6 +1017,15 @@ def audit_vendor_tia_feedback_topology(
             )
         tokens = line.split()
         reference = tokens[0].casefold()
+        if reference.startswith("."):
+            # Keep the audit scoped to the generated flat deck subset. Harmless
+            # metadata directives are ignored; directives that could change
+            # expansion, values, control flow or node semantics fail closed.
+            if reference not in {".title", ".end", ".save", ".probe"}:
+                raise ValueError(
+                    f"Unsupported SPICE directive {tokens[0]!r} at line {line_number}."
+                )
+            continue
         if reference in devices:
             raise ValueError(f"Duplicate SPICE device reference {tokens[0]!r} at line {line_number}.")
         devices[reference] = tokens
