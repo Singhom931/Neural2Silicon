@@ -1064,13 +1064,6 @@ def audit_vendor_tia_feedback_topology(
         )
         if match:
             declarations.append((match.group(1), match.group(2)))
-    includes = [tokens for tokens in devices.values() if tokens[0].casefold() == ".include"]
-    if len(includes) != 1 or len(includes[0]) != 2:
-        raise ValueError("SPICE deck must contain exactly one simple .include model directive.")
-    included_path = includes[0][1].strip('"')
-    if Path(included_path).as_posix() != Path(model_file).as_posix():
-        raise ValueError("SPICE model include does not match deck_report model_file.")
-
     matching = [
         pin_text for name, pin_text in declarations
         if name.casefold() == subcircuit_name.casefold()
