@@ -112,6 +112,16 @@ def test_prepare_siwave_package_maps_all_weight_paths_and_terminals(tmp_path):
     assert sum(row["kind"] == "weight_trace" for row in expected_rows) == 32
     assert sum(row["kind"] != "weight_trace" for row in expected_rows) == 177
     assert manifest["terminal_assignment"]["logical_node_count"] == 12
+    ac_plan = manifest["ac_multiport_test_plan"]
+    assert ac_plan["port_order"] == [
+        "VIN_0", "VIN_1", "VIN_2", "VIN_3",
+        "SUM_P_0", "SUM_N_0", "SUM_P_1", "SUM_N_1",
+        "SUM_P_2", "SUM_N_2", "SUM_P_3", "SUM_N_3",
+    ]
+    assert ac_plan["terminal_map_file"] == "terminal_coordinates.csv"
+    assert len(ac_plan["import_acceptance_checks"]) >= 6
+    assert ac_plan["mesh_convergence_policy"]["minimum_refinement_runs"] == 2
+    assert ac_plan["mesh_convergence_policy"]["threshold_status"] == "proposed_not_yet_approved"
     assert manifest["status"] == "prepared_not_solved"
     assembled = next(group for group in manifest["dc_ir_test_plan"]["required_measurement_groups"] if group["group"] == "assembled_network")
     assert assembled["reference_status"] == "planned_not_generated"
