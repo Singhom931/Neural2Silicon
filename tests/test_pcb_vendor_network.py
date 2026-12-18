@@ -2426,9 +2426,9 @@ def test_vendor_tia_voltage_injection_cut_deck_rejects_invalid_inputs(
     "mutation,error",
     [
         (lambda deck: deck.replace(".endc", "", 1), "balanced .control/.endc"),
-        (lambda deck: deck.replace(".endc", ".endc\\n.endc", 1), "unmatched or duplicate .endc"),
-        (lambda deck: deck.replace(".control", ".control\\n.control", 1), "balanced .control"),
-        (lambda deck: deck.replace(".control", ".endc\\n.control", 1), "unmatched or duplicate .endc"),
+        (lambda deck: deck.replace(".endc", ".endc\n.endc", 1), "unmatched or duplicate .endc"),
+        (lambda deck: deck.replace(".control", ".control\n.control", 1), "balanced .control"),
+        (lambda deck: deck.replace(".control", ".endc\n.control", 1), "unmatched or duplicate .endc"),
     ],
 )
 def test_vendor_tia_voltage_injection_cut_deck_rejects_unbalanced_control_blocks(
