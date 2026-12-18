@@ -820,11 +820,21 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_befo
     monkeypatch.setattr(
         pcb_frontend, "run_tian_dual_injection_analysis", unexpected_simulation
     )
+    common = "R1 in out 1k\\n"
+    decks = {
+        "a_voltage.cir": common + "V_INJ_A in 0 DC 0 AC 1\\nI_INJ_A out 0 DC 0 AC 0\\n",
+        "a_current.cir": common + "V_INJ_A in 0 DC 0 AC 0\\nI_INJ_A out 0 DC 0 AC 1\\n",
+        "b_voltage.cir": common + "V_INJ_A in 0 DC 0 AC 0\\nI_INJ_A out 0 DC 0 AC 0\\nV_INJ_B in 0 DC 0 AC 1\\nI_INJ_B out 0 DC 0 AC 0\\n",
+        "b_current.cir": common + "V_INJ_A in 0 DC 0 AC 0\\nI_INJ_A out 0 DC 0 AC 0\\nV_INJ_B in 0 DC 0 AC 0\\nI_INJ_B out 0 DC 0 AC 1\\n",
+    }
+    for filename, content in decks.items():
+        (tmp_path / filename).write_text(content, encoding="utf-8")
+
     experiments = [
         {
             "loop_name": "loop_a",
-            "voltage_injection_deck_path": "a_voltage.cir",
-            "current_injection_deck_path": "a_current.cir",
+            "voltage_injection_deck_path": str(tmp_path / "a_voltage.cir"),
+            "current_injection_deck_path": str(tmp_path / "a_current.cir"),
             "neutralized_loops": [],
             "voltage_source_ref": "V_INJ_A",
             "current_source_ref": "I_INJ_A",
@@ -833,8 +843,8 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_befo
         },
         {
             "loop_name": "loop_b",
-            "voltage_injection_deck_path": "b_voltage.cir",
-            "current_injection_deck_path": "b_current.cir",
+            "voltage_injection_deck_path": str(tmp_path / "b_voltage.cir"),
+            "current_injection_deck_path": str(tmp_path / "b_current.cir"),
             "neutralized_loops": ["loop_a"],
             "voltage_source_ref": "V_INJ_B",
             "current_source_ref": "I_INJ_B",
