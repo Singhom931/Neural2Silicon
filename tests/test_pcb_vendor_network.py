@@ -731,6 +731,37 @@ def test_sequential_tian_source_audit_requires_matching_voltage_current_loop_ids
         )
 
 
+def test_sequential_tian_source_audit_rejects_incomplete_neutralized_pair(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    voltage.write_text(
+        "R1 in out 1k\\n"
+        "V_INJ_A in 0 DC 0 AC 0\\n"
+        "I_INJ_A out 0 DC 0 AC 0\\n"
+        "V_INJ_B in 0 DC 0 AC 1\\n"
+        "I_INJ_B out 0 DC 0 AC 0\\n",
+        encoding="utf-8",
+    )
+    current.write_text(
+        "R1 in out 1k\\n"
+        "V_INJ_A in 0 DC 0 AC 0\\n"
+        "I_INJ_A out 0 DC 0 AC 0\\n"
+        "V_INJ_B in 0 DC 0 AC 0\\n"
+        "I_INJ_B out 0 DC 0 AC 1\\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="complete voltage/current pairs"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current,
+            loop_name="loop_b",
+            voltage_source_ref="V_INJ_B",
+            current_source_ref="I_INJ_B",
+            neutralized_source_refs=["V_INJ_A"],
+        )
+
+
 def test_sequential_tian_source_audit_rejects_duplicate_neutralized_refs(tmp_path):
     from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
 
