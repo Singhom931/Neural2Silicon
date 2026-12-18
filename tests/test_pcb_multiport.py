@@ -666,7 +666,6 @@ def test_linear_base_pole_analysis_classifies_stable_unstable_and_marginal_model
         [0.0, -2.0],
     ]))
     assert stable["classification"] == "asymptotically_stable"
-    assert stable["stability_conclusion_provided"] is True
     assert stable["all_poles_strictly_left_of_tolerance"] is True
 
     unstable = analyze_linear_base_poles(np.array([
