@@ -425,7 +425,7 @@ def test_dc_restored_feedback_reference_rejects_unexpected_topology_devices(tmp_
         malformed = dict(reference)
         malformed["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
         malformed["voltage_injection_decks"][0] = malformed["voltage_injection_decks"][0].replace(
-            ".control", extra_line + "\\n.control", 1
+            ".control", extra_line + "\n.control", 1
         )
         with pytest.raises(ValueError, match=message):
             run_dc_restored_coupled_feedback_port_reference_analysis(
