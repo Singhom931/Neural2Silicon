@@ -370,10 +370,26 @@ Export a JSON file with this schema:
     "excitation": "one_hot_1v_ac",
     "termination": "all_other_ports_held_at_0v_ac",
     "stackup_confirmed": true,
-    "mesh_converged": true
+    "mesh_converged": true,
+    "mesh_convergence": {
+      "refinement_runs": 2,
+      "metric": "maximum_elementwise_relative_change_in_12_port_admittance",
+      "maximum_relative_change": 0.005,
+      "approved_relative_threshold": 0.01,
+      "maximum_absolute_change_siemens": 2e-8,
+      "approved_absolute_threshold_siemens": 1e-7
+    }
   }
 }
 ```
+
+The `mesh_convergence` object must report at least two successively refined
+runs, the exact metric shown, measured maximum relative and absolute element
+changes, and explicit approved thresholds for both. The comparator rejects
+missing evidence and either measured value exceeding its approved threshold.
+The example values are illustrative only; set thresholds only after project
+requirements have been approved. The handoff's suggested 2% relative value
+remains unapproved and is not copied into this export contract.
 
 The `admittance_siemens` array must have shape [frequency, port, port].
 Every matrix entry is represented by real and imaginary Siemens values.
