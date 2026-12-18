@@ -1794,6 +1794,42 @@ def parse_ngspice_operating_point_branch_currents(
 
 
 
+def _extract_top_level_resistor_terminals(deck_text: str, label: str) -> dict[str, tuple[str, str]]:
+    """Extract simple top-level resistor terminal order from SPICE device lines."""
+    if not isinstance(deck_text, str) or not deck_text.strip():
+        raise ValueError(f"{label} deck must be non-empty.")
+    inventory: dict[str, tuple[str, str]] = {}
+    in_control = False
+    for line_number, raw in enumerate(deck_text.splitlines(), start=1):
+        stripped = raw.strip()
+        if not stripped or stripped.startswith("*"):
+            continue
+        folded = stripped.casefold()
+        if folded == ".control":
+            in_control = True
+            continue
+        if folded == ".endc":
+            in_control = False
+            continue
+        if in_control or stripped.startswith("."):
+            continue
+        if stripped.startswith("+"):
+            raise ValueError(f"{label} deck continuation syntax is unsupported for resistor-current topology checks.")
+        tokens = stripped.split()
+        reference = tokens[0]
+        if not reference.casefold().startswith("r"):
+            continue
+        if len(tokens) != 4:
+            raise ValueError(
+                f"{label} resistor line {line_number} must use 'Rname node1 node2 value' syntax."
+            )
+        key = reference.casefold()
+        if key in inventory:
+            raise ValueError(f"{label} deck contains duplicate resistor reference {reference}.")
+        inventory[key] = (tokens[1].casefold(), tokens[2].casefold())
+    return inventory
+
+
 def run_vendor_tia_operating_point_comparison(
     reference_deck_text: str,
     candidate_deck_text: str,
@@ -1849,6 +1885,25 @@ def run_vendor_tia_operating_point_comparison(
     ):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
             raise ValueError(f"{name} must be finite and non-negative.")
+    if normalized_resistors:
+        reference_terminals = _extract_top_level_resistor_terminals(
+            reference_deck_text, "reference"
+        )
+        candidate_terminals = _extract_top_level_resistor_terminals(
+            candidate_deck_text, "candidate"
+        )
+        for reference in normalized_resistors:
+            key = reference.casefold()
+            if key not in reference_terminals:
+                raise ValueError(f"reference deck does not declare top-level resistor {reference}.")
+            if key not in candidate_terminals:
+                raise ValueError(f"candidate deck does not declare top-level resistor {reference}.")
+            if reference_terminals[key] != candidate_terminals[key]:
+                raise ValueError(
+                    f"Resistor {reference} terminal order differs between reference "
+                    f"and candidate decks: {reference_terminals[key]} != {candidate_terminals[key]}."
+                )
+
     executable = shutil.which("ngspice")
     if executable is None:
         raise RuntimeError("ngspice is required for paired operating-point comparison.")
