@@ -2336,7 +2336,7 @@ def test_passive_rc_spice_extractor_ngspice_pole_crosscheck(tmp_path):
 @pytest.mark.parametrize(
     "reference,candidate,abs_tol,rel_tol,passed",
     [
-        ({"out": 1.0, "sum": 1e-6}, {"OUT": 1.0 + 2e-7, "SUM": 1.1e-6}, 1e-9, 1e-6, True),
+        ({"out": 1.0, "sum": 1e-6}, {"OUT": 1.0 + 5e-7, "SUM": 1.1e-6}, 1e-9, 1e-6, True),
         ({"out": 1.0}, {"out": 1.01}, 1e-9, 1e-6, False),
         ({"out": 0.0}, {"out": 5e-10}, 1e-9, 1e-6, True),
     ],
@@ -2402,23 +2402,32 @@ def test_vendor_tia_paired_operating_point_runner_matches_zero_volt_series_sourc
     if shutil.which("ngspice") is None:
         pytest.skip("ngspice is required for paired operating-point comparison.")
     model = tmp_path / "opamp.lib"
-    model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n"
-        "E1 out 0 inp inn 1e5\\n"
-        ".ends TESTAMP\\n",
-        encoding="utf-8",
-    )
-    reference = (
-        f'.include "{model.as_posix()}"\\n'
-        "VCC VCC 0 2.5\\nVEE VEE 0 -2.5\\n"
-        "VIN IN 0 DC 0.25\\nRIN IN SUM 1k\\n"
-        "XU 0 SUM VCC VEE OUT TESTAMP\\n"
-        "RFB OUT SUM 10k\\nRLOAD OUT 0 100k\\n"
-        ".control\\nset noaskquit\\nop\\nprint v(SUM)\\nprint v(OUT)\\nquit\\n.endc\\n.end\\n"
-    )
+    model.write_text("\n".join([
+        ".subckt TESTAMP inp inn vplus vminus out",
+        "E1 out 0 inp inn 1e5",
+        ".ends TESTAMP",
+    ]) + "\n", encoding="utf-8")
+    reference = "\n".join([
+        f'.include "{model.as_posix()}"',
+        "VCC VCC 0 2.5",
+        "VEE VEE 0 -2.5",
+        "VIN IN 0 DC 0.25",
+        "RIN IN SUM 1k",
+        "XU 0 SUM VCC VEE OUT TESTAMP",
+        "RFB OUT SUM 10k",
+        "RLOAD OUT 0 100k",
+        ".control",
+        "set noaskquit",
+        "op",
+        "print v(SUM)",
+        "print v(OUT)",
+        "quit",
+        ".endc",
+        ".end",
+    ]) + "\n"
     candidate = reference.replace(
         "RFB OUT SUM 10k",
-        "RFB NFB SUM 10k\\nVZERO OUT NFB DC 0",
+        "RFB NFB SUM 10k\nVZERO OUT NFB DC 0",
     )
     result = run_vendor_tia_operating_point_comparison(
         reference, candidate, ["SUM", "OUT"], tmp_path / "paired-op",
@@ -2439,16 +2448,21 @@ def test_vendor_tia_paired_operating_point_runner_rejects_missing_probe_node(
     if shutil.which("ngspice") is None:
         pytest.skip("ngspice is required for paired operating-point comparison.")
     model = tmp_path / "missing_probe.lib"
-    model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
-        encoding="utf-8",
-    )
-    deck = (
-        f'.include "{model.as_posix()}"\\n'
-        "V1 n1 0 1\\nR1 n1 0 1k\\n"
-        ".control\\nop\\nquit\\n.endc\\n.end\\n"
-    )
-    with pytest.raises(ValueError, match="did not contain v\(missing\)"):
+    model.write_text("\n".join([
+        ".subckt TESTAMP inp inn vplus vminus out",
+        ".ends TESTAMP",
+    ]) + "\n", encoding="utf-8")
+    deck = "\n".join([
+        f'.include "{model.as_posix()}"',
+        "V1 n1 0 1",
+        "R1 n1 0 1k",
+        ".control",
+        "op",
+        "quit",
+        ".endc",
+        ".end",
+    ]) + "\n"
+    with pytest.raises(ValueError, match=r"did not contain v\\(missing\\)"):
         run_vendor_tia_operating_point_comparison(
             deck, deck, ["missing"], tmp_path / "missing-probe"
         )
