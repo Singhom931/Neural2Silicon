@@ -1668,8 +1668,13 @@ def derive_passive_rc_state_matrices_from_spice(
     nodes: set[str] = set()
     for line_number, raw in enumerate(deck_text.splitlines(), start=1):
         line = raw.strip()
-        if not line or line.startswith(("*", ";", "$")):
+        if not line or line.startswith("*"):
             continue
+        if line.startswith((";", "$")):
+            raise ValueError(
+                f"Unsupported SPICE comment marker at line {line_number}; "
+                "only full-line * comments are accepted."
+            )
         if line.startswith("+") or line.startswith("."):
             raise ValueError(
                 f"Unsupported SPICE continuation/directive at line {line_number}."
