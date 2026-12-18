@@ -1456,6 +1456,63 @@ def test_vendor_tia_feedback_topology_audit_rejects_wrong_model_declaration(prot
 
 
 
+def test_vendor_tia_feedback_manifest_validator_matches_fresh_audit(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_feedback_manifest_against_audit,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "manifest_validate_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    result = validate_vendor_tia_feedback_manifest_against_audit(
+        deck, report, audit["multiport_experiment_manifest"]
+    )
+    assert result["valid"] is True
+    assert result["dimension"] == 8
+    assert result["physical_port_count"] == 8
+    assert result["physical_branch_count"] == sum(
+        len(port["physical_branch_elements"])
+        for port in audit["multiport_experiment_manifest"]["ports"]
+    )
+    assert result["injection_source_pairs_designed"] is False
+    assert result["return_ratio_matrix_extracted"] is False
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
+
+
+def test_vendor_tia_feedback_manifest_validator_rejects_altered_port_order(prototype, tmp_path):
+    import copy
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_feedback_manifest_against_audit,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "manifest_order_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    manifest = copy.deepcopy(
+        audit_vendor_tia_feedback_topology(deck, report)["multiport_experiment_manifest"]
+    )
+    manifest["loop_order"][0], manifest["loop_order"][1] = (
+        manifest["loop_order"][1], manifest["loop_order"][0]
+    )
+    with pytest.raises(ValueError, match="loop order differs"):
+        validate_vendor_tia_feedback_manifest_against_audit(deck, report, manifest)
+
+
 def test_vendor_tia_feedback_audit_builds_ordered_multiport_experiment_manifest(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
 
