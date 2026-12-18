@@ -1,5 +1,6 @@
-import math
+"""ngspice pole cross-checks for the active R/C/VCCS state extractor."""
 import shutil
+import subprocess
 from pathlib import Path
 
 import numpy as np
@@ -9,47 +10,57 @@ from n2s.backend.pcb_active_small_signal import derive_active_rc_state_model_fro
 
 
 def _ngspice_poles(deck: str, tmp_path: Path) -> np.ndarray:
-    from n2s.backend.spice import run_ngspice
-
     if shutil.which("ngspice") is None:
         pytest.skip("ngspice is required for active small-signal pole cross-check")
-    circuit = tmp_path / "active_reference.cir"
-    circuit.write_text(
-        deck
-        + "\n.control\nset noaskquit\nop\n"
-        + "let pole_vector = all\n"
-        + "print pole_vector\n"
-        + "quit\n.endc\n.end\n",
-        encoding="utf-8",
-    )
-    result = run_ngspice(circuit, tmp_path)
-    assert result.get("exit_code") == 0, result
-    # The simulator's .op output is not its pole analysis. Use .pz with a
-    # one-amp test source at node n1, and parse the printed pole locations.
+
     pole_deck = tmp_path / "active_reference_poles.cir"
     pole_deck.write_text(
         deck
-        + "\nVPROBE n1 0 DC 0 AC 1\n"
-        + ".control\nset noaskquit\npz n1 0 n1 0\nquit\n.endc\n.end\n",
+        + "\n.control\nset noaskquit\n"
+        + "pz n1 0 n1 0\n"
+        + "quit\n.endc\n.end\n",
         encoding="utf-8",
     )
-    result = run_ngspice(pole_deck, tmp_path / "pz")
-    assert result.get("exit_code") == 0, result
-    output = str(result)
-    values = []
-    for line in output.splitlines():
-        lower = line.casefold()
-        if "pole" not in lower and not lower.strip().startswith(("p(", "real", "complex")):
+    completed = subprocess.run(
+        ["ngspice", "-b", str(pole_deck)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, (
+        f"ngspice pole analysis failed (exit {completed.returncode}):\n"
+        f"{completed.stdout}\n{completed.stderr}"
+    )
+    output = completed.stdout + "\n" + completed.stderr
+
+    # ngspice 45 reports poles under the " poles" heading as real/imaginary
+    # pairs in its pz summary. Parse only numeric pairs from that section.
+    import re
+
+    lines = output.splitlines()
+    pole_section = False
+    values: list[complex] = []
+    numeric = re.compile(
+        r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
+        r"\s+([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)"
+        r"(?:\s|$)"
+    )
+    for line in lines:
+        if "pole" in line.casefold():
+            pole_section = True
             continue
-        for token in line.replace("(", " ").replace(")", " ").replace(",", " ").split():
-            try:
-                value = complex(token.replace("i", "j"))
-            except ValueError:
-                continue
-            if math.isfinite(value.real) and math.isfinite(value.imag):
-                values.append(value)
+        if pole_section:
+            match = numeric.match(line)
+            if match:
+                values.append(complex(float(match.group(1)), float(match.group(2))))
+            elif values and not line.strip():
+                break
     if not values:
-        pytest.skip("Installed ngspice .pz output format did not expose parseable pole values.")
+        raise AssertionError(
+            "ngspice completed .pz analysis but emitted no parseable pole rows. "
+            f"Output was:\n{output}"
+        )
     return np.asarray(values, dtype=np.complex128)
 
 
@@ -64,12 +75,10 @@ def test_active_rc_state_matrix_matches_ngspice_poles(deck, expected_classificat
     model = derive_active_rc_state_model_from_spice(deck)
     assert model["classification"] == expected_classification
 
-    # A behavioral G element in the exact same small-signal topology supplies
-    # the simulator reference. The state-matrix poles are compared to ngspice.
     poles = _ngspice_poles(deck, tmp_path)
     expected = np.asarray(
         [complex(item["real"], item["imag"]) for item in model["poles_per_s"]]
     )
-    assert poles.size >= expected.size
+    assert poles.size == expected.size
     for pole in expected:
         assert np.min(np.abs(poles - pole)) <= max(1e-3, abs(pole) * 1e-5)
