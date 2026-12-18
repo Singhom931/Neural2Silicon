@@ -1618,17 +1618,24 @@ def generate_vendor_tia_series_voltage_injection_deck(
             in_control = False
             output.append(raw_line)
             continue
-        if not in_control and stripped and not stripped.startswith(("*", ".")):
+        if not in_control and stripped and not stripped.startswith("*"):
+            if stripped.startswith("+"):
+                raise ValueError("SPICE continuation syntax is unsupported for series-injection topology edits.")
             tokens = stripped.split()
             reference = tokens[0].casefold()
+            if reference.startswith("."):
+                if reference not in {".include", ".option", ".temp", ".title", ".end", ".save", ".probe"}:
+                    raise ValueError(f"Unsupported SPICE directive {tokens[0]!r} in series-injection deck.")
+                output.append(raw_line)
+                continue
             if reference in occupied_refs:
                 raise ValueError(f"Duplicate device reference {tokens[0]!r} in source deck.")
             occupied_refs.add(reference)
             if len(tokens) >= 3:
-                occupied_nodes.update(token.casefold() for token in tokens[1:3])
+                occupied_nodes.update(token.casefold() for token in tokens[1:-1])
             if reference in branch_refs:
-                if len(tokens) < 4:
-                    raise ValueError(f"Malformed audited feedback element {tokens[0]!r}.")
+                if len(tokens) != 4 or reference[0] not in {"r", "c"}:
+                    raise ValueError(f"Audited feedback element {tokens[0]!r} must be a two-terminal R/C element.")
                 endpoints = [tokens[1].casefold(), tokens[2].casefold()]
                 if endpoints.count(positive.casefold()) != 1 or endpoints.count(negative.casefold()) != 1:
                     raise ValueError(f"Feedback element {tokens[0]!r} no longer spans the audited port.")
@@ -1638,7 +1645,7 @@ def generate_vendor_tia_series_voltage_injection_deck(
                 continue
             output.append(raw_line)
             continue
-        if in_control and re.fullmatch(r"ac\s+dec\s+100\s+1\s+100meg", folded):
+        if in_control and re.fullmatch(r"ac\\s+dec\\s+100\\s+1\\s+100meg", folded):
             ac_count += 1
             output.append(raw_line)
             output.extend([
@@ -1657,6 +1664,8 @@ def generate_vendor_tia_series_voltage_injection_deck(
         raise ValueError(f"Could not relocate every audited parallel feedback element: {sorted(branch_refs - moved)}.")
     if source_ref.casefold() in occupied_refs:
         raise ValueError("Generated series-injection source reference collides with an existing device.")
+    if source_ref.casefold() in occupied_nodes:
+        raise ValueError("Generated series-injection source reference collides with an existing SPICE node.")
     if internal_node.casefold() in occupied_nodes:
         raise ValueError("Generated series-injection node collides with an existing SPICE node.")
     control_index = next((i for i, line in enumerate(output) if line.strip().casefold() == ".control"), None)
