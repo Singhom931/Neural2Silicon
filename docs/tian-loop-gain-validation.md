@@ -474,6 +474,32 @@ the stability of the all-loops-nulled distributed-copper TIA or any active
 amplifier.
 
 
+## DC operating-point comparison gate
+
+`compare_vendor_tia_operating_points()` compares two caller-supplied maps of
+parsed DC node voltages. It requires identical node inventories (case
+insensitive), rejects duplicate/invalid node names and non-finite values,
+and reports per-node absolute error, relative error when defined, and the
+allowed error under the caller's absolute/relative tolerance policy.
+
+The pass criterion for each node is:
+
+`abs(candidate - reference) <= max(abs_tolerance_v, relative_tolerance * abs(reference))`
+
+The report includes the maximum absolute error and names every node outside
+tolerance. Its `simulation_performed` field remains false: this function only
+compares input data. Tests cover passing and failing tolerance cases, near-zero
+reference values, mismatched inventories, non-finite values, case-insensitive
+duplicate names, and invalid tolerances.
+
+This helper is not yet wired to run the original and series-injected decks,
+and it compares node voltages only—not device branch currents, internal
+macromodel states, or every possible operating-point quantity. Until paired
+ngspice execution collects the same explicitly selected node and branch-current
+inventory from both decks under identical conditions, a passing result is only
+a numerical comparison of the supplied maps, not circuit-wide operating-point
+equivalence.
+
 ## Series voltage-injection topology-preserving candidate
 
 `generate_vendor_tia_series_voltage_injection_deck()` constructs a different
