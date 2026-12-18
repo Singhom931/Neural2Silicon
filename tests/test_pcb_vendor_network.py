@@ -2420,3 +2420,32 @@ def test_vendor_tia_voltage_injection_cut_deck_rejects_invalid_inputs(
             dc_restoration_resistance_ohm=restoration,
             ac_injection_voltage_v=amplitude,
         )
+
+
+@pytest.mark.parametrize(
+    "mutation,error",
+    [
+        (lambda deck: deck.replace(".endc", "", 1), "balanced .control/.endc"),
+        (lambda deck: deck.replace(".endc", ".endc\\n.endc", 1), "unmatched or duplicate .endc"),
+        (lambda deck: deck.replace(".control", ".control\\n.control", 1), "balanced .control"),
+        (lambda deck: deck.replace(".control", ".endc\\n.control", 1), "unmatched or duplicate .endc"),
+    ],
+)
+def test_vendor_tia_voltage_injection_cut_deck_rejects_unbalanced_control_blocks(
+    prototype, tmp_path, mutation, error
+):
+    from n2s.backend.pcb_vendor_network import generate_vendor_tia_voltage_injection_cut_deck
+
+    design, routes, network = prototype
+    model = tmp_path / "voltage_cut_control_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    with pytest.raises(ValueError, match=error):
+        generate_vendor_tia_voltage_injection_cut_deck(
+            mutation(deck), report, "P_0"
+        )
