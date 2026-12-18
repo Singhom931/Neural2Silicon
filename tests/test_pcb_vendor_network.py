@@ -2391,6 +2391,43 @@ def test_vendor_tia_operating_point_comparison_rejects_invalid_tolerances():
 
 
 
+def test_parse_ngspice_operating_point_branch_currents_from_real_simulator(tmp_path):
+    import shutil
+    import subprocess
+    from n2s.backend.pcb_vendor_network import parse_ngspice_operating_point_branch_currents
+
+    executable = shutil.which("ngspice")
+    if executable is None:
+        pytest.skip("ngspice is required for branch-current simulator integration.")
+    deck = tmp_path / "branch_current_op.cir"
+    deck.write_text("\n".join([
+        "VIN in 0 DC 1",
+        "R1 in out 1k",
+        "RLOAD out 0 1k",
+        ".control",
+        "set noaskquit",
+        "op",
+        "print i(VIN)",
+        "print i(R1)",
+        "quit",
+        ".endc",
+        ".end",
+    ]) + "\n", encoding="utf-8")
+    run = subprocess.run(
+        [executable, "-b", str(deck)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = run.stdout + "\n" + run.stderr
+    assert run.returncode == 0
+    assert "No. of Data Rows" in output
+    currents = parse_ngspice_operating_point_branch_currents(output, ["VIN", "R1"])
+    assert currents["VIN"] == pytest.approx(-0.0005, rel=1e-6, abs=1e-12)
+    assert currents["R1"] == pytest.approx(0.0005, rel=1e-6, abs=1e-12)
+
+
 def test_parse_ngspice_operating_point_branch_currents_parses_device_vectors():
     from n2s.backend.pcb_vendor_network import parse_ngspice_operating_point_branch_currents
 
