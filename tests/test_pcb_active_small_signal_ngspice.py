@@ -57,12 +57,12 @@ def _ngspice_ac_response(
     [
         (
             "R1 n1 0 1k\nR2 n2 0 2k\nC1 n1 0 1n\nC2 n2 0 2n\n"
-            "G1 n1 0 n2 0 0.5m\n",
+            "G1 n1 0 n1 0 0.5m\n",
             "asymptotically_stable",
         ),
         (
             "R1 n1 0 1k\nR2 n2 0 2k\nC1 n1 0 1n\nC2 n2 0 2n\n"
-            "G1 n1 0 n2 0 -2m\n",
+            "G1 n1 0 n1 0 -2m\n",
             "unstable",
         ),
     ],
@@ -81,11 +81,12 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(
     node_names = model["node_names"]
     output_index = node_names.index("n1")
     omega = 2.0 * np.pi * frequencies_hz
+    source = np.zeros(len(node_names), dtype=np.complex128)
+    source[output_index] = 1.0
     expected = np.asarray(
         [
             np.linalg.solve(
-                conductance + 1j * frequency * capacitance,
-                np.eye(len(node_names), dtype=np.complex128)[:, output_index],
+                conductance + 1j * frequency * capacitance, source
             )[output_index]
             for frequency in omega
         ],
@@ -96,10 +97,7 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(
     state_matrix = np.asarray(model["state_matrix_per_s"], dtype=float)
     expected_poles = np.linalg.eigvals(state_matrix.astype(np.complex128))
     model_poles = np.asarray(
-        [
-            complex(item["real"], item["imag"])
-            for item in model["poles_per_s"]
-        ],
+        [complex(item["real"], item["imag"]) for item in model["poles_per_s"]],
         dtype=np.complex128,
     )
     assert model_poles.size == expected_poles.size
