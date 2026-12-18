@@ -1605,7 +1605,6 @@ def generate_vendor_tia_voltage_injection_cut_deck(
     in_control = False
     output_lines: list[str] = []
     removed: set[str] = set()
-    inserted = False
     for line_number, raw_line in enumerate(deck_text.splitlines(), start=1):
         stripped = raw_line.strip()
         folded = stripped.casefold()
