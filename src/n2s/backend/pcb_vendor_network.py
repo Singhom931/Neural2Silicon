@@ -1660,7 +1660,7 @@ def generate_vendor_tia_voltage_injection_cut_deck(
     output_lines[control_index:control_index] = insertion
     generated = "\n".join(output_lines)
     if not generated.endswith("\n"):
-        generated += "\\n"
+        generated += "\n"
     return generated, {
         "schema": "n2s.vendor-tia-voltage-injection-cut-deck/v1",
         "loop_id": loop_id,
