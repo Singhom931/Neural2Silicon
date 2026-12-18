@@ -472,3 +472,30 @@ subcircuits, semiconductor devices, op-amp macromodels, or vendor TIA decks.
 Its poles describe only the supplied passive R/C netlist; they do not establish
 the stability of the all-loops-nulled distributed-copper TIA or any active
 amplifier.
+
+
+## Topology-bound single-port voltage-injection candidate
+
+`generate_vendor_tia_voltage_injection_cut_deck()` now takes the generated
+vendor-TIA deck and its model/deck report, re-runs the feedback topology audit,
+and selects one exact audited loop identifier. It removes every parallel
+feedback element on that port (the feedback resistor and, when present, its
+parallel capacitor), then inserts a zero-DC AC voltage source and a separate
+DC-restoration resistor across the audited positive/negative terminals. All
+other device lines, including the other feedback branches, are retained.
+
+The generated control block exports the raw port voltage and voltage-source
+current for the selected excitation. The report states the source-current sign
+convention and keeps `return_ratio_measured = false`,
+`operating_point_match_verified = false`,
+`non_injected_loop_terminations_verified = false`, and
+`all_loops_nulled_base_stability = not_verified`.
+
+This is a first topology-bound candidate deck, not a complete Tian paired
+injection experiment. In particular, it does not yet generate the paired
+current-injection deck, derive the Tian return-ratio equation for this physical
+port, verify operating-point equivalence against the unmodified circuit, or
+prove that the unchanged non-injected loops are adequate terminations. It must
+be exercised against controlled coupled stable/unstable references and checked
+for bias preservation and source/probe orientation before it can contribute
+return-ratio evidence for the vendor TIA.
