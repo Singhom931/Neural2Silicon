@@ -261,7 +261,8 @@ def test_coupled_active_rc_state_unstable_poles_match_ngspice_transient_modes(tm
         "R2 n2 0 2k\n"
         "C1 n1 0 1n\n"
         "C2 n2 0 2n\n"
-        "G12 n1 0 n2 0 -2.5m\n"
+        "G1 n1 0 n1 0 -2.5m\n"
+        "G12 n1 0 n2 0 0.25m\n"
         ".ic v(n1)=0.02 v(n2)=0.01\n"
         ".control\n"
         "set noaskquit\n"
@@ -306,7 +307,8 @@ def test_coupled_active_rc_state_unstable_poles_match_ngspice_transient_modes(tm
         "R2 n2 0 2k\n"
         "C1 n1 0 1n\n"
         "C2 n2 0 2n\n"
-        "G12 n1 0 n2 0 -2.5m\n"
+        "G1 n1 0 n1 0 -2.5m\n"
+        "G12 n1 0 n2 0 0.25m\n"
     )
     state_matrix = np.asarray(model["state_matrix_per_s"], dtype=float)
     expected_poles = np.asarray(
