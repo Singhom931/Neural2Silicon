@@ -2903,6 +2903,7 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
     from n2s.backend.pcb_vendor_network import (
         audit_vendor_tia_feedback_topology,
         generate_vendor_tia_series_voltage_injection_deck,
+        validate_vendor_tia_series_voltage_injection_candidate,
     )
 
     design, routes, network = prototype
@@ -2942,6 +2943,20 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
     assert result["simulation_performed"] is False
     assert result["return_ratio_measured"] is False
     assert "wrdata vendor_tia_series_injection_" in generated
+
+    validation = validate_vendor_tia_series_voltage_injection_candidate(
+        deck, report, generated, selected["loop_id"]
+    )
+    assert validation["valid"] is True
+    assert validation["relocated_feedback_elements"] == sorted(
+        branch["reference"].casefold()
+        for branch in selected["candidate_break_port"]["branches"]
+    )
+    assert validation["non_selected_feedback_elements_preserved"] == 14
+    assert validation["all_other_devices_preserved"] is True
+    assert validation["dc_feedback_connectivity_structurally_preserved"] is True
+    assert validation["operating_point_equivalence_verified"] is False
+    assert validation["return_ratio_measured"] is False
 
 
 
