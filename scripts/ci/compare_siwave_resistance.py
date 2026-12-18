@@ -385,6 +385,42 @@ def compare_siwave_admittance_export(
         raise ValueError("SIwave extraction requires confirmed physical stackup metadata.")
     if extraction["mesh_converged"] is not True:
         raise ValueError("SIwave extraction requires mesh-convergence evidence.")
+    # A Boolean is only an assertion. Require numerical evidence from at
+    # least two refinement runs and an explicitly approved acceptance policy.
+    mesh = extraction.get("mesh_convergence")
+    if not isinstance(mesh, dict):
+        raise ValueError("SIwave extraction requires mesh_convergence evidence.")
+    required_mesh_fields = (
+        "refinement_runs", "metric", "maximum_relative_change",
+        "approved_relative_threshold", "maximum_absolute_change_siemens",
+        "approved_absolute_threshold_siemens",
+    )
+    for field in required_mesh_fields:
+        if field not in mesh:
+            raise ValueError(f"SIwave mesh-convergence evidence is missing {field}.")
+    if (
+        isinstance(mesh["refinement_runs"], bool)
+        or not isinstance(mesh["refinement_runs"], int)
+        or mesh["refinement_runs"] < 2
+    ):
+        raise ValueError("SIwave mesh convergence requires at least two refinement runs.")
+    if mesh["metric"] != "maximum_elementwise_relative_change_in_12_port_admittance":
+        raise ValueError("SIwave mesh-convergence metric must be the maximum elementwise relative 12-port admittance change.")
+    for field in (
+        "maximum_relative_change", "approved_relative_threshold",
+        "maximum_absolute_change_siemens", "approved_absolute_threshold_siemens",
+    ):
+        value = mesh[field]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"SIwave mesh-convergence field {field} must be finite numeric data.")
+        if value < 0:
+            raise ValueError(f"SIwave mesh-convergence field {field} must be non-negative.")
+    if mesh["approved_relative_threshold"] <= 0 or mesh["approved_absolute_threshold_siemens"] <= 0:
+        raise ValueError("Approved SIwave mesh-convergence thresholds must be positive.")
+    if mesh["maximum_relative_change"] > mesh["approved_relative_threshold"]:
+        raise ValueError("SIwave relative mesh-convergence change exceeds the approved threshold.")
+    if mesh["maximum_absolute_change_siemens"] > mesh["approved_absolute_threshold_siemens"]:
+        raise ValueError("SIwave absolute mesh-convergence change exceeds the approved threshold.")
 
     provenance_path = Path(f"{export_path}.provenance.json")
     provenance = None
