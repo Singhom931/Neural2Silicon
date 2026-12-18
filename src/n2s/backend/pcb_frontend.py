@@ -1613,6 +1613,187 @@ def derive_passive_rc_state_matrix(
     }
 
 
+def derive_passive_rc_state_matrices_from_spice(
+    deck_text: str,
+    *,
+    node_names: tuple[str, ...] | None = None,
+    reference_node: str = "0",
+    symmetry_tolerance: float = 1e-10,
+) -> dict[str, Any]:
+    """Derive grounded passive nodal G/C matrices from a strict R/C SPICE subset.
+
+    Supported elements are independent two-terminal resistors and capacitors
+    on one non-ground reference. Values must be positive finite SI numbers
+    with optional SPICE suffixes. The routine rejects all other devices,
+    directives, continuations, behavioral expressions, and floating nodes.
+    It does not parse or linearize active macromodels or vendor TIA decks.
+    """
+    if not isinstance(deck_text, str) or not deck_text.strip():
+        raise ValueError("deck_text must be a non-empty SPICE text deck.")
+    if not isinstance(reference_node, str) or not reference_node.strip():
+        raise ValueError("reference_node must be a non-empty node name.")
+    reference = reference_node.casefold()
+    if reference != "0":
+        raise ValueError("Only SPICE node 0 is supported as the reference node.")
+
+    suffixes = {
+        "t": 1e12, "g": 1e9, "meg": 1e6, "k": 1e3,
+        "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15,
+    }
+
+    def parse_value(token: str, ref: str) -> float:
+        match = re.fullmatch(
+            r"([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)([a-z]+)?",
+            token,
+            re.IGNORECASE,
+        )
+        if not match:
+            raise ValueError(f"Passive element {ref} has an unsupported numeric value {token!r}.")
+        value = float(match.group(1))
+        suffix = (match.group(2) or "").casefold()
+        # SPICE treats a bare 'm' as milli and 'meg' as mega. Trailing
+        # alphabetic unit text after the first suffix is intentionally ignored.
+        multiplier = 1.0
+        if suffix:
+            key = "meg" if suffix.startswith("meg") else suffix[0]
+            if key not in suffixes:
+                raise ValueError(f"Passive element {ref} has an unsupported value suffix {suffix!r}.")
+            multiplier = suffixes[key]
+        scaled = value * multiplier
+        if not math.isfinite(scaled) or scaled <= 0.0:
+            raise ValueError(f"Passive element {ref} must have a positive finite value.")
+        return scaled
+
+    devices: dict[str, tuple[str, str, str, float]] = {}
+    nodes: set[str] = set()
+    for line_number, raw in enumerate(deck_text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith(("*", ";", "$")):
+            continue
+        if line.startswith("+") or line.startswith("."):
+            raise ValueError(
+                f"Unsupported SPICE continuation/directive at line {line_number}."
+            )
+        tokens = line.split()
+        if len(tokens) != 4 or tokens[0][0].casefold() not in {"r", "c"}:
+            raise ValueError(
+                f"Unsupported SPICE element at line {line_number}; only four-token R/C branches are accepted."
+            )
+        ref, node_a, node_b, value_token = tokens
+        key = ref.casefold()
+        if key in devices:
+            raise ValueError(f"Duplicate passive element reference {ref!r}.")
+        a, b = node_a.casefold(), node_b.casefold()
+        if a == b:
+            raise ValueError(f"Passive element {ref} has identical terminals.")
+        if a == reference and b == reference:
+            raise ValueError(f"Passive element {ref} is connected only to ground.")
+        value = parse_value(value_token, ref)
+        devices[key] = (ref, a, b, value)
+        if a != reference:
+            nodes.add(a)
+        if b != reference:
+            nodes.add(b)
+
+    if not nodes:
+        raise ValueError("Passive RC deck has no non-reference nodes.")
+    if node_names is None:
+        ordered_nodes = tuple(sorted(nodes))
+    else:
+        if (
+            not isinstance(node_names, tuple)
+            or len(node_names) != len(nodes)
+            or any(not isinstance(item, str) or not item.strip() for item in node_names)
+            or len({item.casefold() for item in node_names}) != len(node_names)
+            or {item.casefold() for item in node_names} != nodes
+        ):
+            raise ValueError("node_names must enumerate every non-ground node exactly once.")
+        ordered_nodes = node_names
+    index = {name.casefold(): position for position, name in enumerate(ordered_nodes)}
+    conductance = np.zeros((len(ordered_nodes), len(ordered_nodes)), dtype=np.float64)
+    capacitance = np.zeros_like(conductance)
+    adjacency = {name: set() for name in nodes}
+    for ref, a, b, value in devices.values():
+        matrix = conductance if ref[0].casefold() == "r" else capacitance
+        branch_value = 1.0 / value if ref[0].casefold() == "r" else value
+        if a != reference:
+            ia = index[a]
+            matrix[ia, ia] += branch_value
+        if b != reference:
+            ib = index[b]
+            matrix[ib, ib] += branch_value
+        if a != reference and b != reference:
+            ia, ib = index[a], index[b]
+            matrix[ia, ib] -= branch_value
+            matrix[ib, ia] -= branch_value
+            adjacency[a].add(b)
+            adjacency[b].add(a)
+        elif a != reference:
+            adjacency[a].add(reference)
+        elif b != reference:
+            adjacency[b].add(reference)
+
+    # A node in either an R or C component must have a DC path to ground.
+    # For this supported independent R/C subset, check connectivity using
+    # resistor branches only; capacitors do not establish a DC reference.
+    resistor_adjacency = {name: set() for name in nodes}
+    grounded = set()
+    for ref, a, b, value in devices.values():
+        if ref[0].casefold() != "r":
+            continue
+        if a != reference and b != reference:
+            resistor_adjacency[a].add(b)
+            resistor_adjacency[b].add(a)
+        elif a != reference:
+            grounded.add(a)
+        elif b != reference:
+            grounded.add(b)
+    reachable = set(grounded)
+    pending = list(grounded)
+    while pending:
+        current = pending.pop()
+        for neighbor in resistor_adjacency[current]:
+            if neighbor not in reachable:
+                reachable.add(neighbor)
+                pending.append(neighbor)
+    if reachable != nodes:
+        floating = sorted(nodes - reachable)
+        raise ValueError(
+            "Passive RC deck contains nodes without a DC resistive path to ground: "
+            + ", ".join(floating)
+            + "."
+        )
+
+    model = derive_passive_rc_state_matrix(
+        conductance,
+        capacitance,
+        node_names=ordered_nodes,
+        symmetry_tolerance=symmetry_tolerance,
+    )
+    model.update({
+        "schema": "n2s.passive-rc-netlist-state-model/v1",
+        "reference_node": "0",
+        "element_count": len(devices),
+        "resistor_count": sum(ref[0].casefold() == "r" for ref, *_ in devices.values()),
+        "capacitor_count": sum(ref[0].casefold() == "c" for ref, *_ in devices.values()),
+        "element_inventory": [
+            {"reference": ref, "node_a": a, "node_b": b, "value_si": value}
+            for ref, a, b, value in devices.values()
+        ],
+        "topology_inferred_from_spice": True,
+        "topology_scope": "strict independent two-terminal resistor/capacitor network only",
+        "active_devices_supported": False,
+        "vendor_tia_model_supported": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "interpretation": (
+            "G/C matrices and poles derived from the supplied passive R/C deck. "
+            "Active devices, subcircuits, controlled sources, and vendor TIA "
+            "small-signal behavior are outside this extractor's scope."
+        ),
+    })
+    return model
+
+
 def generate_passive_rc_ngspice_pole_deck(
     conductance_matrix_siemens: np.ndarray,
     capacitance_matrix_farad: np.ndarray,
