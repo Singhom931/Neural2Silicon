@@ -2556,6 +2556,46 @@ def test_vendor_tia_paired_operating_point_runner_matches_zero_volt_series_sourc
     assert result["comparison"]["node_count"] == 2
 
 
+def test_vendor_tia_paired_operating_point_runner_compares_resistor_currents(tmp_path):
+    import shutil
+    from n2s.backend.pcb_vendor_network import run_vendor_tia_operating_point_comparison
+
+    if shutil.which("ngspice") is None:
+        pytest.skip("ngspice is required for paired operating-point comparison.")
+    model = tmp_path / "resistor_current_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    reference = "\n".join([
+        f'.include "{model.as_posix()}"',
+        "V1 IN 0 DC 1",
+        "R1 IN SUM 1k",
+        "RLOAD SUM 0 1k",
+        ".control",
+        "op",
+        "quit",
+        ".endc",
+        ".end",
+    ]) + "\n"
+    candidate = reference.replace("R1 IN SUM 1k", "R1 IN SUM 1k")
+    result = run_vendor_tia_operating_point_comparison(
+        reference, candidate, ["IN", "SUM"], tmp_path / "paired-resistor-op",
+        resistor_current_references=["R1", "RLOAD"],
+        absolute_tolerance_v=1e-9,
+        relative_tolerance=1e-6,
+        absolute_current_tolerance_a=1e-12,
+        relative_current_tolerance=1e-6,
+    )
+    assert result["simulation_performed"] is True
+    assert result["comparison"]["passed"] is True
+    assert result["current_comparison"]["passed"] is True
+    assert result["current_comparison"]["branch_count"] == 2
+    assert result["reference_resistor_currents_a"]["R1"] == pytest.approx(1e-3)
+    assert result["reference_resistor_currents_a"]["RLOAD"] == pytest.approx(1e-3)
+    assert result["operating_point_match_verified"] is True
+
+
 def test_vendor_tia_paired_operating_point_runner_rejects_missing_probe_node(
     tmp_path
 ):
