@@ -462,7 +462,10 @@ The regression suite checks the matrix entries against a two-node hand-derived
 network, node-order permutation, suffix parsing, malformed and unsupported
 elements, floating DC nodes, and a capacitance-floating state. A guarded
 ngspice test regenerates the equivalent passive network and compares its
-natural poles against the G/C eigenvalues.
+natural poles against the G/C eigenvalues. The report records both absolute
+and relative pole error; the regression uses the configured relative tolerance
+because ngspice's printed pole precision can produce a non-zero absolute
+difference for large-magnitude poles even when the relative match is tight.
 
 This extractor does not support controlled sources, dependent sources,
 subcircuits, semiconductor devices, op-amp macromodels, or vendor TIA decks.
