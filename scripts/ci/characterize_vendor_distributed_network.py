@@ -67,7 +67,7 @@ assert "No. of Data Rows" in log, log
 operating_points = {
     f"OUT_DIFF_{row}": float(value)
     for row, value in re.findall(
-        r"v\\(out_diff_(\\d+)\\)\\s*=\\s*([-+0-9.eE]+)",
+        r"v\(out_diff_(\d+)\)\s*=\s*([-+0-9.eE]+)",
         log, flags=re.IGNORECASE,
     )
 }
