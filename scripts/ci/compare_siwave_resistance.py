@@ -291,6 +291,33 @@ def compare_siwave_admittance_export(
     expected_bundle = handoff.get("reference_bundle_sha256")
     if not isinstance(expected_bundle, str) or not expected_bundle:
         raise ValueError("SIwave handoff reference bundle fingerprint is missing.")
+
+    # Verify the manifest against the current generated source files before
+    # accepting an AC export. A matching stale manifest and sidecar must not
+    # permit solver data from a different board/model revision.
+    import hashlib
+    reference_hashes = handoff.get("reference_file_sha256")
+    if not isinstance(reference_hashes, dict) or not reference_hashes:
+        raise ValueError("SIwave handoff is missing reference-file fingerprints.")
+    recomputed_hashes: dict[str, str] = {}
+    for relative_name, expected_digest in reference_hashes.items():
+        source_path = root / relative_name
+        if not source_path.is_file():
+            raise ValueError(f"SIwave reference file is missing: {relative_name}")
+        actual_digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        if actual_digest != expected_digest:
+            raise ValueError(
+                f"SIwave reference file fingerprint mismatch: {relative_name}"
+            )
+        recomputed_hashes[relative_name] = actual_digest
+    computed_bundle_digest = hashlib.sha256(
+        json.dumps(
+            recomputed_hashes, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
+    if computed_bundle_digest != expected_bundle:
+        raise ValueError("SIwave handoff reference-bundle fingerprint is inconsistent.")
+
     if export.get("reference_bundle_sha256") != expected_bundle:
         raise ValueError("SIwave admittance export does not match the current reference bundle.")
 
