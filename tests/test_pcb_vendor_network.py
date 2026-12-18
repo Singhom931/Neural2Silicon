@@ -2613,6 +2613,54 @@ def test_vendor_tia_paired_operating_point_runner_matches_zero_volt_series_sourc
     assert result["comparison"]["node_count"] == 2
 
 
+def test_vendor_tia_paired_operating_point_runner_checks_series_injected_feedback_current(
+    tmp_path
+):
+    import shutil
+    from n2s.backend.pcb_vendor_network import run_vendor_tia_operating_point_comparison
+
+    if shutil.which("ngspice") is None:
+        pytest.skip("ngspice is required for paired operating-point comparison.")
+    model = tmp_path / "series_feedback_amp.lib"
+    model.write_text("\\n".join([
+        ".subckt TESTAMP inp inn vplus vminus out",
+        "E1 out 0 inp inn 1e5",
+        ".ends TESTAMP",
+    ]) + "\\n", encoding="utf-8")
+    reference = "\\n".join([
+        f'.include "{model.as_posix()}"',
+        "VCC VCC 0 2.5",
+        "VEE VEE 0 -2.5",
+        "VIN IN 0 DC 0.25",
+        "RIN IN SUM 1k",
+        "XU 0 SUM VCC VEE OUT TESTAMP",
+        "RFB OUT SUM 10k",
+        "RLOAD OUT 0 100k",
+        ".control",
+        "op",
+        "quit",
+        ".endc",
+        ".end",
+    ]) + "\\n"
+    candidate = reference.replace(
+        "RFB OUT SUM 10k",
+        "RFB NFB SUM 10k\\nVZERO OUT NFB DC 0",
+    )
+    result = run_vendor_tia_operating_point_comparison(
+        reference, candidate, ["SUM", "OUT"], tmp_path / "series-paired-op",
+        resistor_current_references=["RIN", "RFB", "RLOAD"],
+        absolute_tolerance_v=1e-8, relative_tolerance=1e-7,
+        absolute_current_tolerance_a=1e-12, relative_current_tolerance=1e-7,
+    )
+    assert result["simulation_performed"] is True
+    assert result["comparison"]["passed"] is True
+    assert result["current_comparison"]["passed"] is True
+    assert result["reference_resistor_currents_a"]["RFB"] == pytest.approx(
+        result["candidate_resistor_currents_a"]["RFB"], abs=1e-12
+    )
+    assert result["operating_point_match_verified"] is True
+
+
 def test_vendor_tia_paired_operating_point_runner_compares_resistor_currents(tmp_path):
     import shutil
     from n2s.backend.pcb_vendor_network import run_vendor_tia_operating_point_comparison
