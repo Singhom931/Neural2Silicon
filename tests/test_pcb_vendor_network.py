@@ -1797,7 +1797,7 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_restoration_reference_co
     design, routes, network = prototype
     model = tmp_path / "multi_cut_collision_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
