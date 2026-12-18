@@ -236,6 +236,28 @@ def prepare_siwave_validation_package(generated_dir: str | Path) -> Path:
                 "SUM_P_0", "SUM_N_0", "SUM_P_1", "SUM_N_1",
                 "SUM_P_2", "SUM_N_2", "SUM_P_3", "SUM_N_3"
             ],
+            "terminal_map_file": "terminal_coordinates.csv",
+            "terminal_binding_policy": (
+                "Bind each named boundary port to the exact corresponding pad/via "
+                "coordinate in terminal_coordinates.csv; do not infer ports from the "
+                "single logical KiCad net code."
+            ),
+            "import_acceptance_checks": [
+                "Imported copper must retain finite sheet resistance and layer thickness; reject ideal-net or zero-ohm collapse.",
+                "All four copper layers must match the confirmed stackup and layer order.",
+                "All 64 plated terminal pads and via barrels must remain distinct physical objects at the listed coordinates.",
+                "Each of the 12 logical node labels must bind to its complete listed pad set, with no pad assigned to multiple node labels.",
+                "Verify electrical continuity of every routed weight trace, bus segment and via transition before solving.",
+                "Run at least two successively refined meshes and retain the per-port matrix change; do not mark mesh_converged without a documented convergence threshold.",
+                "Preserve the SIwave project, material/stackup settings, mesh settings, solver log and raw matrix export with the provenance sidecar."
+            ],
+            "mesh_convergence_policy": {
+                "minimum_refinement_runs": 2,
+                "required_metric": "maximum_elementwise_relative_change_in_12_port_admittance",
+                "suggested_acceptance_threshold": 0.02,
+                "threshold_status": "proposed_not_yet_approved",
+                "note": "Use absolute tolerance for near-zero matrix entries and approve the threshold against project requirements before claiming convergence."
+            },
             "frequency_range_hz": [10.0, 1000000.0],
             "points_per_decade": 30,
             "excitation": "One 1 V AC boundary-port source per basis run; all remaining boundary ports held at 0 V AC.",
@@ -293,17 +315,27 @@ multiport comparison contract. It is not an Ansys SIwave simulation result.
 
 1. Import ../crossbar.kicad_pcb if supported by the installed SIwave version.
    Otherwise import the Gerber and Excellon files from the sibling folders.
-2. Confirm the four-layer stackup against the actual fabricator construction.
+2. Do not treat the KiCad logical net as the electrical port map: the geometry
+   carrier intentionally has one logical net. Bind the 12 named SIwave ports
+   by the pad/via coordinates and node labels in terminal_coordinates.csv.
+3. Confirm the four-layer stackup against the actual fabricator construction.
    The 35 um copper and generic FR-4 dielectric construction are provisional.
-3. Assign the 64 endpoint pads using terminal_coordinates.csv.
-4. Confirm all copper paths, buses and plated barrels are continuous physical
-   conductors with finite resistance. Stop if the importer interprets the
-   geometry-only board's one logical net as an ideal zero-ohm short.
-5. Run DC IR with mesh refinement, and record exact isolated-element terminal
-   definitions and the solver's mesh-convergence evidence.
-6. For AC multiport extraction, use the exact port ordering and basis
+4. Before solving, verify that the importer retained finite copper thickness,
+   conductivity and sheet resistance, and did not merge the geometry into an
+   ideal zero-ohm net. Confirm all 64 terminal pads/vias remain separate
+   physical terminals and each of the 12 labels maps to its complete pad set.
+   Check continuity of every weight trace, bus segment and via transition.
+5. Run at least two successively refined meshes. Save each raw 12-port matrix
+   and compare the maximum elementwise relative change; use an absolute error
+   floor for entries near zero. The manifest's 2% value is a proposed
+   starting threshold, not an approved product requirement. Do not set
+   mesh_converged=true without recording the actual criterion and results.
+6. Run DC IR with mesh refinement, and record exact isolated-element terminal
+   definitions and solver mesh-convergence evidence.
+7. For AC multiport extraction, use the exact port ordering and basis
    excitation defined in siwave_handoff.json. Compare only against the
-   matching generated CI reference report.
+   matching generated CI reference report. Preserve the solver project,
+   stackup/material setup, mesh setup, logs, raw export and provenance sidecar.
 
 The manifest fingerprints the exact geometry/model reference bundle. Preserve
 that file, the SIwave project, extraction setup and solver exports together.
