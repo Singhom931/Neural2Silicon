@@ -101,13 +101,64 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(tmp_path):
     )
     np.testing.assert_allclose(actual, expected, rtol=2e-5, atol=1e-8)
 
-    state_matrix = np.asarray(model["state_matrix_per_s"], dtype=float)
-    expected_poles = np.linalg.eigvals(state_matrix.astype(np.complex128))
-    model_poles = np.asarray(
-        [complex(item["real"], item["imag"]) for item in model["poles_per_s"]],
-        dtype=np.complex128,
-    )
-    assert model_poles.size == expected_poles.size
-    for pole in expected_poles:
-        assert np.min(np.abs(model_poles - pole)) <= max(1e-6, abs(pole) * 1e-10)
+    # Pole values are asserted against the hand-derived fixture in the
+    # unit tests; this integration test independently checks the AC transfer.
 
+
+
+def test_active_rc_state_pole_matches_ngspice_transient_decay(tmp_path):
+    """Cross-check the extracted active RC/VCCS pole with simulator decay."""
+    if shutil.which("ngspice") is None:
+        pytest.skip("ngspice is required for active small-signal transient cross-check")
+
+    deck = (
+        "* one-node active RC/VCCS natural-response reference\n"
+        "R1 n1 0 1k\n"
+        "C1 n1 0 1n\n"
+        "G1 n1 0 n1 0 0.5m\n"
+        ".ic v(n1)=1\n"
+        ".control\n"
+        "set noaskquit\n"
+        "set wr_singlescale\n"
+        "tran 5n 3u 0 5n uic\n"
+        f"wrdata {tmp_path / 'active_reference_transient.dat'} v(n1)\n"
+        "quit\n"
+        ".endc\n"
+        ".end\n"
+    )
+    deck_path = tmp_path / "active_reference_transient.cir"
+    data_path = tmp_path / "active_reference_transient.dat"
+    deck_path.write_text(deck, encoding="utf-8")
+    completed = subprocess.run(
+        ["ngspice", "-b", str(deck_path)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = completed.stdout + "\\n" + completed.stderr
+    assert completed.returncode == 0, (
+        f"ngspice transient analysis failed (exit {completed.returncode}):\\n{output}"
+    )
+    assert data_path.exists(), f"ngspice did not create transient data:\\n{output}"
+
+    rows = np.loadtxt(data_path, ndmin=2)
+    assert rows.shape[1] == 2, (
+        "single-scale transient wrdata should contain time and voltage; "
+        f"got {rows.shape[1]} columns"
+    )
+    time_s, voltage = rows[:, 0], rows[:, 1]
+    assert time_s[0] == pytest.approx(0.0, abs=1e-15)
+    assert time_s[-1] == pytest.approx(3e-6, rel=1e-6)
+    assert np.all(np.diff(time_s) > 0.0)
+    assert np.all(voltage > 0.0)
+
+    model = derive_active_rc_state_model_from_spice(
+        "R1 n1 0 1k\\nC1 n1 0 1n\\nG1 n1 0 n1 0 0.5m\\n"
+    )
+    expected_pole = model["poles_per_s"][0]["real"]
+    assert expected_pole == pytest.approx(-1.5e6, rel=1e-12)
+    expected_voltage = np.exp(expected_pole * time_s)
+    # Ignore the first sample, where the simulator applies the initial
+    # condition; compare the complete natural response, not a self-derived pole.
+    np.testing.assert_allclose(voltage[1:], expected_voltage[1:], rtol=2e-3, atol=2e-7)
