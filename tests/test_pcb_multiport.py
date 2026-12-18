@@ -409,6 +409,50 @@ def test_dc_restored_feedback_reference_rejects_restoration_current_leakage(
 
 
 
+
+def test_dc_restored_feedback_reference_rejects_unexpected_topology_devices(tmp_path):
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+        run_dc_restored_coupled_feedback_port_reference_analysis,
+    )
+
+    reference = generate_dc_restored_coupled_feedback_port_reference_decks()
+    for extra_line, message in (
+        ("R_BYPASS port_src_1 REF 1k", "device inventory mismatch"),
+        ("G_EXTRA port_src_1 REF port_src_2 REF 1m", "Unsupported topology-bearing device"),
+        (".include \"extra.lib\"", "Unsupported topology-bearing directive"),
+    ):
+        malformed = dict(reference)
+        malformed["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
+        malformed["voltage_injection_decks"][0] = malformed["voltage_injection_decks"][0].replace(
+            ".control", extra_line + "\\n.control", 1
+        )
+        with pytest.raises(ValueError, match=message):
+            run_dc_restored_coupled_feedback_port_reference_analysis(
+                malformed, tmp_path / ("unexpected-" + str(abs(hash(extra_line))))
+            )
+
+
+def test_dc_restored_feedback_reference_rejects_changed_declared_gain(tmp_path):
+    from n2s.backend.pcb_frontend import (
+        generate_dc_restored_coupled_feedback_port_reference_decks,
+        run_dc_restored_coupled_feedback_port_reference_analysis,
+    )
+
+    reference = generate_dc_restored_coupled_feedback_port_reference_decks()
+    malformed = dict(reference)
+    malformed["voltage_injection_decks"] = list(reference["voltage_injection_decks"])
+    malformed["voltage_injection_decks"][0] = malformed["voltage_injection_decks"][0].replace(
+        "E_MAP_1_1 pre_1_1 0 port_src_1 0 2",
+        "E_MAP_1_1 pre_1_1 0 port_src_1 0 3",
+        1,
+    )
+    with pytest.raises(ValueError, match="does not match the declared gain"):
+        run_dc_restored_coupled_feedback_port_reference_analysis(
+            malformed, tmp_path / "changed-gain"
+        )
+
+
 def test_sequential_tian_deck_auditor_rejects_mismatched_pair_source_inventory(tmp_path):
     from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
 
