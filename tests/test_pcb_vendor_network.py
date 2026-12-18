@@ -808,6 +808,45 @@ def test_run_sequential_multi_loop_tian_analysis_orders_and_composes_runs(tmp_pa
     assert (tmp_path / "sequential" / "sequential_multi_loop_tian_report.json").is_file()
 
 
+
+def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_before_simulation(
+    tmp_path, monkeypatch
+):
+    from n2s.backend import pcb_frontend
+
+    def unexpected_simulation(*args, **kwargs):
+        raise AssertionError("invalid source inventory must fail before simulation")
+
+    monkeypatch.setattr(
+        pcb_frontend, "run_tian_dual_injection_analysis", unexpected_simulation
+    )
+    experiments = [
+        {
+            "loop_name": "loop_a",
+            "voltage_injection_deck_path": "a_voltage.cir",
+            "current_injection_deck_path": "a_current.cir",
+            "neutralized_loops": [],
+            "voltage_source_ref": "V_INJ_A",
+            "current_source_ref": "I_INJ_A",
+            "source_refs": ["V_INJ_A", "I_INJ_A"],
+            "neutralized_source_refs": [],
+        },
+        {
+            "loop_name": "loop_b",
+            "voltage_injection_deck_path": "b_voltage.cir",
+            "current_injection_deck_path": "b_current.cir",
+            "neutralized_loops": ["loop_a"],
+            "voltage_source_ref": "V_INJ_B",
+            "current_source_ref": "I_INJ_B",
+            "source_refs": ["V_INJ_A", "I_INJ_B"],
+            "neutralized_source_refs": ["V_INJ_A", "I_INJ_A"],
+        },
+    ]
+    with pytest.raises(ValueError, match="reuse earlier injection source references"):
+        pcb_frontend.run_sequential_multi_loop_tian_analysis(
+            experiments, tmp_path / "invalid_sequence"
+        )
+
 @pytest.mark.parametrize(
     ("experiments", "message"),
     [
