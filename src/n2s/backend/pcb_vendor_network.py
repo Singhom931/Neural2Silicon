@@ -1559,6 +1559,107 @@ def audit_vendor_tia_feedback_topology(
     }
 
 
+
+def compare_vendor_tia_operating_points(
+    reference_operating_points: dict[str, float],
+    candidate_operating_points: dict[str, float],
+    *,
+    absolute_tolerance_v: float = 1e-9,
+    relative_tolerance: float = 1e-6,
+) -> dict[str, Any]:
+    """Compare matched DC operating-point node voltages from two ngspice runs.
+
+    The comparison is intentionally independent of deck generation and
+    simulation execution: callers must supply parsed values from both runs.
+    Every reference node must be present in the candidate map and vice versa.
+    A node passes when its absolute difference is no larger than the maximum
+    of the absolute tolerance and relative tolerance times the reference
+    magnitude. This is a numerical comparison, not proof of physical-model
+    validity or loop stability.
+    """
+    if not isinstance(reference_operating_points, dict) or not isinstance(candidate_operating_points, dict):
+        raise TypeError("Operating-point inputs must be mappings of node names to voltages.")
+    for name, value in (
+        ("absolute_tolerance_v", absolute_tolerance_v),
+        ("relative_tolerance", relative_tolerance),
+    ):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            or value < 0
+        ):
+            raise ValueError(f"{name} must be finite and non-negative.")
+    if not reference_operating_points:
+        raise ValueError("Operating-point comparison requires at least one node.")
+
+    def normalize(values: dict[str, float], label: str) -> dict[str, float]:
+        normalized: dict[str, float] = {}
+        for node, voltage in values.items():
+            if not isinstance(node, str) or not node.strip():
+                raise ValueError(f"{label} contains an invalid node name.")
+            key = node.strip().casefold()
+            if key in normalized:
+                raise ValueError(f"{label} contains duplicate node names ignoring case.")
+            if isinstance(voltage, bool) or not isinstance(voltage, (int, float)) or not math.isfinite(float(voltage)):
+                raise ValueError(f"{label} voltage for node {node!r} must be finite.")
+            normalized[key] = float(voltage)
+        return normalized
+
+    reference = normalize(reference_operating_points, "reference_operating_points")
+    candidate = normalize(candidate_operating_points, "candidate_operating_points")
+    missing = sorted(set(reference) - set(candidate))
+    unexpected = sorted(set(candidate) - set(reference))
+    if missing or unexpected:
+        raise ValueError(
+            f"Operating-point node inventories differ (missing={missing}, unexpected={unexpected})."
+        )
+
+    rows = []
+    for node in sorted(reference):
+        reference_v = reference[node]
+        candidate_v = candidate[node]
+        absolute_error = abs(candidate_v - reference_v)
+        allowed_error = max(
+            float(absolute_tolerance_v),
+            float(relative_tolerance) * abs(reference_v),
+        )
+        rows.append({
+            "node": node,
+            "reference_voltage_v": reference_v,
+            "candidate_voltage_v": candidate_v,
+            "absolute_error_v": absolute_error,
+            "allowed_error_v": allowed_error,
+            "relative_error": (
+                absolute_error / abs(reference_v) if reference_v != 0 else (0.0 if absolute_error == 0 else None)
+            ),
+            "passed": absolute_error <= allowed_error,
+        })
+    failed = [row["node"] for row in rows if not row["passed"]]
+    return {
+        "schema": "n2s.vendor-tia-operating-point-comparison/v1",
+        "node_count": len(rows),
+        "absolute_tolerance_v": float(absolute_tolerance_v),
+        "relative_tolerance": float(relative_tolerance),
+        "nodes": rows,
+        "maximum_absolute_error_v": max(row["absolute_error_v"] for row in rows),
+        "passed": not failed,
+        "failed_nodes": failed,
+        "simulation_performed": False,
+        "operating_point_match_verified": not failed,
+        "interpretation": (
+            "Parsed reference/candidate DC node voltages satisfy the declared numerical tolerances."
+            if not failed else
+            "One or more parsed DC node voltages exceed the declared tolerances."
+        ),
+        "limitations": [
+            "The caller is responsible for running both decks under identical model, input, temperature and supply conditions.",
+            "Only the supplied node-voltage inventory is compared; unlisted node voltages and device branch currents are not covered.",
+            "A passing numerical comparison does not validate the amplifier macromodel, other-loop terminations, return ratio or closed-loop stability.",
+        ],
+    }
+
+
 def generate_vendor_tia_series_voltage_injection_deck(
     deck_text: str,
     deck_report: dict[str, Any],
