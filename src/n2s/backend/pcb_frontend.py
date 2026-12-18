@@ -1137,6 +1137,11 @@ def run_sequential_multi_loop_tian_analysis(
     }
     names: list[str] = []
     source_audits: list[dict[str, Any] | None] = []
+    # Source inventory is a sequence-wide contract: every loop must contribute
+    # one unique voltage/current pair, and its neutralization list must be the
+    # exact ordered concatenation of every preceding pair.
+    declared_source_refs: list[str] = []
+    declared_source_ref_set: set[str] = set()
     for index, experiment in enumerate(loop_experiments):
         if not isinstance(experiment, dict):
             raise ValueError(f"Loop experiment {index} must be a mapping.")
@@ -1181,10 +1186,14 @@ def run_sequential_multi_loop_tian_analysis(
                 or len({item.casefold() for item in source_refs}) != 2
             ):
                 raise ValueError(f"Loop {name} source_refs must contain its distinct voltage/current source references.")
-            expected_neutralized = [
-                item for prior in loop_experiments[:index]
-                for item in prior.get("source_refs", [])
-            ]
+            current_refs = [item.casefold() for item in source_refs]
+            collisions = declared_source_ref_set.intersection(current_refs)
+            if collisions:
+                raise ValueError(
+                    f"Loop {name} source_refs reuse earlier injection source references: "
+                    f"{sorted(collisions)}."
+                )
+            expected_neutralized = list(declared_source_refs)
             if experiment["neutralized_source_refs"] != expected_neutralized:
                 raise ValueError(
                     f"Loop {name} neutralized_source_refs do not match the preceding loop source references."
@@ -1199,6 +1208,8 @@ def run_sequential_multi_loop_tian_analysis(
             )
             if [experiment["voltage_source_ref"], experiment["current_source_ref"]] != source_refs:
                 raise ValueError(f"Loop {name} source_refs must exactly match voltage/current source references.")
+            declared_source_refs.extend(source_refs)
+            declared_source_ref_set.update(current_refs)
         source_audits.append(source_audit)
         names.append(name)
 
