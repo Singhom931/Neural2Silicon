@@ -1796,7 +1796,11 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_restoration_reference_co
     design, routes, network = prototype
     model = tmp_path / "multi_cut_collision_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        "\n".join([
+            ".subckt TESTAMP inp inn vplus vminus out",
+            ".ends TESTAMP",
+            "",
+        ]),
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
@@ -1829,20 +1833,21 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_restoration_reference_co
             "dc_restoration": restoration,
         })
 
-    # Reuse a real non-feedback resistor reference, but keep the declared
-    # restoration terminals and resistance valid so the deck-level duplicate
-    # device-reference check is the first failing contract.
-    candidate_line = next(
+    # Select a retained resistor with exactly the restoration endpoints so
+    # that the deck parser, rather than an earlier contract check, detects
+    # the duplicate device reference.
+    collision_line = next(
         line for line in deck.splitlines()
-        if line.split() and line.split()[0].casefold().startswith("r")
+        if line.split()
+        and line.split()[0].casefold().startswith("r")
         and line.split()[0].casefold() not in removed
-        and len(line.split()) >= 4
+        and len(line.split()) == 4
         and line.split()[1].casefold()
             == plans[0]["dc_restoration"]["node_a"].casefold()
         and line.split()[2].casefold()
             == plans[0]["dc_restoration"]["node_b"].casefold()
     )
-    collision_ref = candidate_line.split()[0]
+    collision_ref = collision_line.split()[0]
     plans[0]["dc_restoration"]["reference"] = collision_ref
     restore_lines[0] = (
         f"{collision_ref} {plans[0]['dc_restoration']['node_a']} "
@@ -1852,7 +1857,7 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_restoration_reference_co
         line for line in deck.splitlines()
         if not (line.split()[:1] and line.split()[0].casefold() in removed)
     ]
-    cut_deck = "\\n".join(cut_lines + restore_lines) + "\\n"
+    cut_deck = "\n".join(cut_lines + restore_lines) + "\n"
     with pytest.raises(ValueError, match="Duplicate SPICE device reference"):
         validate_vendor_tia_multiport_feedback_cut_plan(
             manifest, plans, deck_text=cut_deck
