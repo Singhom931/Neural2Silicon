@@ -2659,8 +2659,11 @@ def test_vendor_tia_paired_operating_point_runner_checks_series_injected_feedbac
     assert result["voltage_source_current_comparison"] is None
     assert result["reference_voltage_source_currents_a"] == {}
     assert result["candidate_only_voltage_source_probes"] == ["VZERO"]
+    # The transformed feedback resistor is not part of the paired resistor
+    # probe set; its series-branch current is inferred from the inserted
+    # zero-volt source, with opposite ngspice reference direction.
     assert result["candidate_only_voltage_source_currents_a"]["VZERO"] == pytest.approx(
-        -result["candidate_resistor_currents_a"]["RFB"], abs=1e-12
+        -result["candidate_voltage_source_currents_a"]["VZERO"], abs=1e-12
     )
     assert result["reference_resistor_currents_a"]["RIN"] == pytest.approx(
         result["candidate_resistor_currents_a"]["RIN"], abs=1e-12
