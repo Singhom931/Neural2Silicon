@@ -1549,9 +1549,6 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
     cut_lines = [
         line for line in cut_lines
         if not line.strip().casefold().startswith(".include ")
-        and not line.strip().casefold().startswith(".control")
-        and not line.strip().casefold().startswith(".endc")
-        and not line.strip().casefold().startswith(".end")
     ]
     cut_deck = ".title cut-plan metadata\n" + "\n".join(cut_lines) + "\n"
     cut_deck += (
@@ -1607,6 +1604,12 @@ def test_vendor_tia_feedback_cut_plan_rejects_unsupported_or_malformed_device_re
         f"R_DC_RESTORE {restoration['node_a']} "
         f"{restoration['node_b']} {restoration['resistance_ohm']}"
     )
+    cut_lines = [
+        line for line in cut_lines
+        if line.strip().casefold() != ".end"
+        and not line.strip().casefold().startswith(".control")
+        and not line.strip().casefold().startswith(".endc")
+    ]
     cut_lines.append(device_line)
     with pytest.raises(ValueError, match="Unsupported or malformed SPICE device record"):
         validate_vendor_tia_feedback_cut_plan(
@@ -1708,9 +1711,6 @@ def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototyp
     deck_lines = [
         line for line in deck_lines
         if not line.strip().casefold().startswith(".include ")
-        and not line.strip().casefold().startswith(".control")
-        and not line.strip().casefold().startswith(".endc")
-        and not line.strip().casefold().startswith(".end")
     ]
     cut_deck = "\n".join(deck_lines) + "\n"
     deck_checked = validate_vendor_tia_feedback_cut_plan(
@@ -2033,9 +2033,6 @@ def test_vendor_tia_multiport_feedback_cut_plan_validates_all_ports(prototype, t
     cut_lines = [
         line for line in cut_lines
         if not line.strip().casefold().startswith(".include ")
-        and not line.strip().casefold().startswith(".control")
-        and not line.strip().casefold().startswith(".endc")
-        and not line.strip().casefold().startswith(".end")
     ]
     cut_deck = "\n".join(cut_lines + restore_lines) + "\n"
     result = validate_vendor_tia_multiport_feedback_cut_plan(manifest, plans, deck_text=cut_deck)
@@ -2114,9 +2111,6 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_bad_deck_restoration(
     cut_lines = [
         line for line in cut_lines
         if not line.strip().casefold().startswith(".include ")
-        and not line.strip().casefold().startswith(".control")
-        and not line.strip().casefold().startswith(".endc")
-        and not line.strip().casefold().startswith(".end")
     ]
     cut_deck = "\n".join(cut_lines + restoration_lines) + "\n"
 
