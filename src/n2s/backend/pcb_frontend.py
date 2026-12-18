@@ -1136,6 +1136,7 @@ def run_sequential_multi_loop_tian_analysis(
         "neutralized_loops",
     }
     names: list[str] = []
+    source_audits: list[dict[str, Any] | None] = []
     for index, experiment in enumerate(loop_experiments):
         if not isinstance(experiment, dict):
             raise ValueError(f"Loop experiment {index} must be a mapping.")
@@ -1198,7 +1199,7 @@ def run_sequential_multi_loop_tian_analysis(
             )
             if [experiment["voltage_source_ref"], experiment["current_source_ref"]] != source_refs:
                 raise ValueError(f"Loop {name} source_refs must exactly match voltage/current source references.")
-        experiment["_source_audit"] = source_audit
+        source_audits.append(source_audit)
         names.append(name)
 
     destination = Path(output_dir).expanduser().resolve()
@@ -1251,7 +1252,7 @@ def run_sequential_multi_loop_tian_analysis(
             "loop_name": name,
             "neutralized_loops_before_measurement": list(experiment["neutralized_loops"]),
             "experiment_metadata_is_caller_asserted": True,
-            "source_deck_audit": experiment["_source_audit"] or {
+            "source_deck_audit": source_audits[index - 1] or {
                 "source_declarations_checked": False,
                 "scope": "planning_only; no deck-level source contract was supplied",
             },
