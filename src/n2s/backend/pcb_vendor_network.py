@@ -1943,12 +1943,6 @@ def run_vendor_tia_operating_point_comparison(
             raise ValueError("Voltage-source current references must be unique ignoring case.")
         seen_voltage_sources.add(reference.casefold())
         normalized_voltage_sources.append(reference)
-    if seen_resistors.intersection(seen_voltage_sources):
-        collisions = sorted(seen_resistors.intersection(seen_voltage_sources))
-        raise ValueError(
-            "Current probe device references must be unique across probe types: "
-            f"{collisions}."
-        )
     for name, value in (
         ("absolute_current_tolerance_a", absolute_current_tolerance_a),
         ("relative_current_tolerance", relative_current_tolerance),
