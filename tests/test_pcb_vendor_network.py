@@ -3031,6 +3031,45 @@ def test_vendor_tia_voltage_injection_candidate_validator_rejects_unexpected_add
         )
 
 
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda deck: deck.replace(".option numdgt=12", ".option numdgt=11", 1),
+        lambda deck: deck.replace(
+            "set noaskquit", "set noaskquit\\nprint v(OUT_DIFF_0)", 1
+        ),
+    ],
+)
+def test_vendor_tia_voltage_injection_candidate_validator_rejects_changed_non_device_structure(
+    prototype, tmp_path, mutation
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_voltage_injection_cut_deck,
+        validate_vendor_tia_voltage_injection_candidate,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "candidate_changed_structure_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    loop = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]
+    candidate, _ = generate_vendor_tia_voltage_injection_cut_deck(
+        deck, report, loop["loop_id"]
+    )
+    mutated = mutation(candidate)
+    assert mutated != candidate
+    with pytest.raises(ValueError, match="non-device structure"):
+        validate_vendor_tia_voltage_injection_candidate(
+            deck, report, mutated, loop["loop_id"]
+        )
+
+
 def test_vendor_tia_voltage_injection_candidate_validator_rejects_changed_other_port(
     prototype, tmp_path
 ):
