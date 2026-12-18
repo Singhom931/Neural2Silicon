@@ -1660,6 +1660,161 @@ def compare_vendor_tia_operating_points(
     }
 
 
+
+def run_vendor_tia_operating_point_comparison(
+    reference_deck_text: str,
+    candidate_deck_text: str,
+    node_names: list[str] | tuple[str, ...],
+    output_dir: str | Path,
+    *,
+    absolute_tolerance_v: float = 1e-9,
+    relative_tolerance: float = 1e-6,
+) -> dict[str, Any]:
+    """Run two ngspice DC operating points and compare named node voltages.
+
+    Both decks are written into isolated subdirectories and run with ngspice
+    batch mode. Their original analysis control blocks are replaced by an
+    explicit operating-point probe block. The decks must contain exactly one
+    simple .include directive so model dependencies resolve independently.
+    """
+    import subprocess
+    import shutil
+    from pathlib import Path
+
+    if not isinstance(reference_deck_text, str) or not reference_deck_text.strip():
+        raise ValueError("reference_deck_text must be a non-empty SPICE deck.")
+    if not isinstance(candidate_deck_text, str) or not candidate_deck_text.strip():
+        raise ValueError("candidate_deck_text must be a non-empty SPICE deck.")
+    if not isinstance(node_names, (list, tuple)) or not node_names:
+        raise ValueError("node_names must contain at least one node.")
+    normalized_nodes: list[str] = []
+    seen_nodes: set[str] = set()
+    for node in node_names:
+        if not isinstance(node, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", node):
+            raise ValueError("Every probe node must be a simple SPICE node identifier.")
+        if node.casefold() in seen_nodes:
+            raise ValueError("Probe node names must be unique ignoring case.")
+        seen_nodes.add(node.casefold())
+        normalized_nodes.append(node)
+    executable = shutil.which("ngspice")
+    if executable is None:
+        raise RuntimeError("ngspice is required for paired operating-point comparison.")
+
+    def prepare(text: str, label: str, destination: Path) -> Path:
+        lines = text.splitlines()
+        include_lines = [
+            line.strip() for line in lines
+            if line.strip().casefold().startswith(".include ")
+        ]
+        if len(include_lines) != 1 or len(include_lines[0].split(maxsplit=1)) != 2:
+            raise ValueError(f"{label} deck must contain exactly one simple .include directive.")
+        include_match = re.fullmatch(r'(?i)\.include\s+"?([^"]+?)"?', include_lines[0])
+        if not include_match:
+            raise ValueError(f"{label} deck has an unsupported .include path.")
+        model_path = Path(include_match.group(1)).expanduser().resolve()
+        if not model_path.is_file():
+            raise FileNotFoundError(f"{label} model file does not exist: {model_path}")
+        output: list[str] = []
+        in_control = False
+        control_count = endc_count = 0
+        for line_number, raw in enumerate(lines, start=1):
+            stripped = raw.strip()
+            folded = stripped.casefold()
+            if folded == ".control":
+                control_count += 1
+                if control_count != 1 or in_control:
+                    raise ValueError(f"{label} deck has nested or duplicate .control at line {line_number}.")
+                in_control = True
+                output.append(".control")
+                output.append("set noaskquit")
+                output.append("op")
+                for node in normalized_nodes:
+                    output.append(f"print v({node})")
+                output.extend(["quit", ".endc"])
+                continue
+            if folded == ".endc":
+                endc_count += 1
+                if not in_control or endc_count != 1:
+                    raise ValueError(f"{label} deck has unmatched .endc at line {line_number}.")
+                in_control = False
+                continue
+            if in_control:
+                continue
+            if stripped.startswith("+"):
+                raise ValueError(f"{label} deck continuation syntax is unsupported.")
+            output.append(raw)
+        if control_count != 1 or endc_count != 1 or in_control:
+            raise ValueError(f"{label} deck must have exactly one balanced .control block.")
+        # Resolve the model include before changing cwd for isolated execution.
+        for index, raw in enumerate(output):
+            if raw.strip().casefold().startswith(".include "):
+                output[index] = f'.include "{model_path.as_posix()}"'
+        destination.mkdir(parents=True, exist_ok=True)
+        path = destination / f"{label}.cir"
+        path.write_text("\n".join(output) + "\n", encoding="utf-8")
+        return path
+
+    root = Path(output_dir).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    reference_path = prepare(reference_deck_text, "reference", root / "reference")
+    candidate_path = prepare(candidate_deck_text, "candidate", root / "candidate")
+
+    def execute(path: Path, label: str) -> tuple[dict[str, float], str]:
+        completed = subprocess.run(
+            [executable, "-b", str(path)],
+            cwd=path.parent,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        console = completed.stdout + "\n" + completed.stderr
+        (path.parent / "ngspice.log").write_text(console, encoding="utf-8")
+        if completed.returncode != 0 or "No. of Data Rows" not in console:
+            raise RuntimeError(
+                f"{label} ngspice operating-point run failed (exit={completed.returncode}). "
+                f"See {path.parent / 'ngspice.log'}."
+            )
+        values: dict[str, float] = {}
+        for node in normalized_nodes:
+            match = re.search(
+                rf"(?im)^\s*v\(\s*{re.escape(node)}\s*\)\s*=\s*"
+                rf"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
+                console,
+            )
+            if not match:
+                raise ValueError(f"{label} ngspice output did not contain v({node}).")
+            value = float(match.group(1))
+            if not math.isfinite(value):
+                raise ValueError(f"{label} ngspice returned non-finite v({node}).")
+            values[node] = value
+        return values, console
+
+    reference_values, _ = execute(reference_path, "reference")
+    candidate_values, _ = execute(candidate_path, "candidate")
+    comparison = compare_vendor_tia_operating_points(
+        reference_values,
+        candidate_values,
+        absolute_tolerance_v=absolute_tolerance_v,
+        relative_tolerance=relative_tolerance,
+    )
+    return {
+        "schema": "n2s.vendor-tia-operating-point-simulation-comparison/v1",
+        "engine": "ngspice",
+        "simulation_performed": True,
+        "reference_deck": str(reference_path),
+        "candidate_deck": str(candidate_path),
+        "reference_operating_points_v": reference_values,
+        "candidate_operating_points_v": candidate_values,
+        "comparison": comparison,
+        "operating_point_match_verified": comparison["passed"],
+        "limitations": [
+            "Only explicitly listed node voltages are compared; device currents and unlisted nodes are not covered.",
+            "The supplied model and deck parameters must be identical except for the intended injection transformation.",
+            "A DC operating-point match does not validate AC loop gain, other-loop termination, or stability.",
+        ],
+    }
+
+
 def generate_vendor_tia_series_voltage_injection_deck(
     deck_text: str,
     deck_report: dict[str, Any],
