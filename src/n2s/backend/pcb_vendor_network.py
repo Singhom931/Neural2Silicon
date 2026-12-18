@@ -2091,12 +2091,27 @@ def run_vendor_tia_operating_point_comparison(
     current_comparison = None
     if normalized_resistors:
         current_comparison = compare_vendor_tia_operating_point_currents(
-            reference_currents,
-            candidate_currents,
+            {name: reference_currents[name] for name in normalized_resistors},
+            {name: candidate_currents[name] for name in normalized_resistors},
             absolute_tolerance_a=absolute_current_tolerance_a,
             relative_tolerance=relative_current_tolerance,
         )
-    all_passed = comparison["passed"] and (current_comparison is None or current_comparison["passed"])
+    voltage_source_current_comparison = None
+    if normalized_voltage_sources:
+        voltage_source_current_comparison = compare_vendor_tia_operating_point_currents(
+            {name: reference_currents[name] for name in normalized_voltage_sources},
+            {name: candidate_currents[name] for name in normalized_voltage_sources},
+            absolute_tolerance_a=absolute_current_tolerance_a,
+            relative_tolerance=relative_current_tolerance,
+        )
+    all_passed = (
+        comparison["passed"]
+        and (current_comparison is None or current_comparison["passed"])
+        and (
+            voltage_source_current_comparison is None
+            or voltage_source_current_comparison["passed"]
+        )
+    )
     return {
         "schema": "n2s.vendor-tia-operating-point-simulation-comparison/v2",
         "engine": "ngspice",
@@ -2109,6 +2124,7 @@ def run_vendor_tia_operating_point_comparison(
         "reference_resistor_currents_a": reference_currents,
         "candidate_resistor_currents_a": candidate_currents,
         "current_comparison": current_comparison,
+        "voltage_source_current_comparison": voltage_source_current_comparison,
         "reference_voltage_source_currents_a": {
             name: reference_currents[name] for name in normalized_voltage_sources
         },
@@ -2119,7 +2135,8 @@ def run_vendor_tia_operating_point_comparison(
         "limitations": [
             "Only explicitly listed node voltages and (when requested) named top-level resistor and voltage-source currents are compared.",
             "Resistor current probes use ngspice @device[i], positive from the resistor's first listed node to its second.",
-            "Resistor terminal order must remain identical in both decks; voltage-source currents and subcircuit-internal currents are not covered.",
+            "Voltage-source current probes use ngspice i(Vname) and are positive into the source's positive terminal.",
+            "Resistor terminal order must remain identical in both decks; subcircuit-internal currents are not covered.",
             "The supplied model and deck parameters must be identical except for the intended injection transformation.",
             "A DC operating-point match does not validate AC loop gain, other-loop termination, or stability.",
         ],
