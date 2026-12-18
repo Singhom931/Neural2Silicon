@@ -57,9 +57,9 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(tmp_path):
     # Independently excite n2 and measure n1 through a VCCS. This avoids a
     # self-controlled source and tests the nonsymmetric off-diagonal stamp.
     deck = (
-        "R1 n1 0 1k\\nR2 n2 0 2k\\n"
-        "C1 n1 0 1n\\nC2 n2 0 2n\\n"
-        "G1 n1 0 n2 0 0.5m\\n"
+        "R1 n1 0 1k\nR2 n2 0 2k\n"
+        "C1 n1 0 1n\nC2 n2 0 2n\n"
+        "G1 n1 0 n2 0 0.5m\n"
     )
     model = derive_active_rc_state_model_from_spice(deck)
     assert model["classification"] == "asymptotically_stable"
