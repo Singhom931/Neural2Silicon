@@ -159,6 +159,8 @@ def validate_vendor_tia_feedback_cut_plan(
             if line.startswith("+"):
                 raise ValueError("SPICE continuation syntax is unsupported for cut-plan deck validation.")
             tokens = line.split()
+            if not tokens:
+                continue
             reference = tokens[0].casefold()
             if reference.startswith("."):
                 # Directives are not device references. Topology-bearing or
@@ -175,6 +177,16 @@ def validate_vendor_tia_feedback_cut_plan(
                         f"Unsupported SPICE directive {tokens[0]!r} in cut-plan deck validation."
                     )
                 continue
+            # The validator only understands ordinary two-terminal R/C
+            # devices for this cut-plan evidence. Unknown device families,
+            # malformed records, and parameterized values cannot establish
+            # that the physical feedback topology is represented faithfully.
+            kind = reference[:1]
+            expected_tokens = 4 if kind in {"r", "c"} else None
+            if expected_tokens is None or len(tokens) != expected_tokens:
+                raise ValueError(
+                    f"Unsupported or malformed SPICE device record at line {line_number}."
+                )
             if reference in deck_devices:
                 raise ValueError(f"Duplicate SPICE device reference {tokens[0]!r} in cut-plan deck.")
             deck_devices[reference] = tokens
