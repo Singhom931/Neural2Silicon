@@ -2832,6 +2832,80 @@ def test_vendor_tia_series_voltage_injection_rejects_generated_node_collision(
         generate_vendor_tia_series_voltage_injection_deck(mutated, report, loop_id)
 
 
+def test_vendor_tia_voltage_injection_candidate_validator_checks_full_structure(
+    prototype, tmp_path
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_voltage_injection_cut_deck,
+        validate_vendor_tia_voltage_injection_candidate,
+    )
+    design, routes, network = prototype
+    model = tmp_path / "candidate_validate_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    selected = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]
+    candidate, generated = generate_vendor_tia_voltage_injection_cut_deck(
+        deck, report, selected["loop_id"], dc_restoration_resistance_ohm=2e9,
+        ac_injection_voltage_v=0.25,
+    )
+    result = validate_vendor_tia_voltage_injection_candidate(
+        deck, report, candidate, selected["loop_id"]
+    )
+    assert result["valid"] is True
+    assert result["selected_feedback_elements_removed"] == [
+        branch["reference"].casefold()
+        for branch in selected["candidate_break_port"]["branches"]
+    ]
+    assert result["non_selected_feedback_elements_preserved"] == 14
+    assert result["injection_source"]["orientation_matches_audit"] is True
+    assert result["injection_source"]["dc_voltage_v"] == 0.0
+    assert result["injection_source"]["ac_voltage_v"] == pytest.approx(0.25)
+    assert result["dc_restoration"]["resistance_ohm"] == pytest.approx(2e9)
+    assert result["operating_point_equivalence_verified"] is False
+    assert result["non_injected_loop_termination_adequacy_verified"] is False
+    assert result["return_ratio_measured"] is False
+
+
+def test_vendor_tia_voltage_injection_candidate_validator_rejects_changed_other_port(
+    prototype, tmp_path
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_voltage_injection_cut_deck,
+        validate_vendor_tia_voltage_injection_candidate,
+    )
+    design, routes, network = prototype
+    model = tmp_path / "candidate_changed_other_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    loops = audit_vendor_tia_feedback_topology(deck, report)["loops"]
+    selected = loops[0]
+    candidate, _ = generate_vendor_tia_voltage_injection_cut_deck(
+        deck, report, selected["loop_id"]
+    )
+    other_ref = loops[1]["candidate_break_port"]["branches"][0]["reference"]
+    mutated = candidate.replace(
+        next(line for line in candidate.splitlines() if line.split() and line.split()[0] == other_ref),
+        f"{other_ref} WRONG_NODE 0 123",
+        1,
+    )
+    with pytest.raises(ValueError, match="changed or is missing"):
+        validate_vendor_tia_voltage_injection_candidate(
+            deck, report, mutated, selected["loop_id"]
+        )
+
+
 def test_vendor_tia_voltage_injection_cut_deck_removes_only_selected_parallel_feedback_port(
     prototype, tmp_path
 ):
