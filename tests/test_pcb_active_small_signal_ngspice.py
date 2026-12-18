@@ -71,8 +71,8 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(
     actual = _ngspice_ac_response(deck, tmp_path, frequencies_hz)
 
     # Compute Z(jw) = (G + jwC)^-1 from the same matrices that define A.
-    conductance = np.asarray(model["conductance_matrix_s"], dtype=float)
-    capacitance = np.asarray(model["capacitance_matrix_f"], dtype=float)
+    conductance = np.asarray(model["conductance_matrix_siemens"], dtype=float)
+    capacitance = np.asarray(model["capacitance_matrix_farad"], dtype=float)
     assert conductance.shape == (1, 1)
     assert capacitance.shape == (1, 1)
     expected = np.asarray(
