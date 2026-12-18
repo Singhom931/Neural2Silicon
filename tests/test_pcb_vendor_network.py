@@ -1542,18 +1542,19 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
         "resistance_ohm": 1e9,
     }
     removed = {reference.casefold() for reference in refs}
-    cut_lines = [
-        line for line in deck.splitlines()
-        if not (line.split() and line.split()[0].casefold() in removed)
-    ]
-    cut_lines = [
-        line for line in cut_lines
-        if not line.strip().casefold().startswith(".include ")
-    ]
+    cut_lines = []
+    for line in deck.splitlines():
+        if line.strip().casefold() in {".control", ".end"}:
+            break
+        if line.split() and line.split()[0].casefold() in removed:
+            continue
+        if line.strip().casefold().startswith(".include "):
+            continue
+        cut_lines.append(line)
     cut_deck = ".title cut-plan metadata\n" + "\n".join(cut_lines) + "\n"
     cut_deck += (
         f"{restoration['reference']} {restoration['node_a']} "
-        f"{restoration['node_b']} {restoration['resistance_ohm']}\n"
+        f"{restoration['node_b']} {restoration['resistance_ohm']}\n.end\n"
     )
     result = validate_vendor_tia_feedback_cut_plan(port, refs, restoration, deck_text=cut_deck)
     assert result["deck_topology_checked"] is True
@@ -1699,19 +1700,20 @@ def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototyp
 
     # Build a deck where the complete parallel feedback branch is removed and
     # the separately named DC restoration resistor is physically present.
-    deck_lines = [
-        line for line in deck.splitlines()
-        if line.split()[:1] and line.split()[0].casefold() not in {ref.casefold() for ref in refs}
-    ]
+    deck_lines = []
+    for line in deck.splitlines():
+        if line.strip().casefold() in {".control", ".end"}:
+            break
+        if line.split()[:1] and line.split()[0].casefold() in {ref.casefold() for ref in refs}:
+            continue
+        if line.strip().casefold().startswith(".include "):
+            continue
+        deck_lines.append(line)
     deck_lines.append(
         f"{restoration['reference']} {restoration['node_a']} "
         f"{restoration['node_b']} {restoration['resistance_ohm']}"
     )
-    deck_lines = [
-        line for line in deck_lines
-        if not line.strip().casefold().startswith(".include ")
-    ]
-    cut_deck = "\n".join(deck_lines) + "\n"
+    cut_deck = "\n".join(deck_lines + [".end"]) + "\n"
     deck_checked = validate_vendor_tia_feedback_cut_plan(
         port, refs, restoration, deck_text=cut_deck
     )
@@ -2025,15 +2027,16 @@ def test_vendor_tia_multiport_feedback_cut_plan_validates_all_ports(prototype, t
             "interrupted_element_references": refs,
             "dc_restoration": restoration,
         })
-    cut_lines = [
-        line for line in deck.splitlines()
-        if not (line.split()[:1] and line.split()[0].casefold() in removed)
-    ]
-    cut_lines = [
-        line for line in cut_lines
-        if not line.strip().casefold().startswith(".include ")
-    ]
-    cut_deck = "\n".join(cut_lines + restore_lines) + "\n"
+    cut_lines = []
+    for line in deck.splitlines():
+        if line.strip().casefold() in {".control", ".end"}:
+            break
+        if line.split()[:1] and line.split()[0].casefold() in removed:
+            continue
+        if line.strip().casefold().startswith(".include "):
+            continue
+        cut_lines.append(line)
+    cut_deck = "\n".join(cut_lines + restore_lines + [".end"]) + "\n"
     result = validate_vendor_tia_multiport_feedback_cut_plan(manifest, plans, deck_text=cut_deck)
     assert result["valid"] is True
     assert result["dimension"] == 8
@@ -2103,15 +2106,16 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_bad_deck_restoration(
         restoration_lines.append(
             f"{restoration['reference']} {node_a} {node_b} {resistance}"
         )
-    cut_lines = [
-        line for line in deck.splitlines()
-        if not (line.split()[:1] and line.split()[0].casefold() in removed)
-    ]
-    cut_lines = [
-        line for line in cut_lines
-        if not line.strip().casefold().startswith(".include ")
-    ]
-    cut_deck = "\n".join(cut_lines + restoration_lines) + "\n"
+    cut_lines = []
+    for line in deck.splitlines():
+        if line.strip().casefold() in {".control", ".end"}:
+            break
+        if line.split()[:1] and line.split()[0].casefold() in removed:
+            continue
+        if line.strip().casefold().startswith(".include "):
+            continue
+        cut_lines.append(line)
+    cut_deck = "\n".join(cut_lines + restoration_lines + [".end"]) + "\n"
 
     with pytest.raises(ValueError, match=message):
         validate_vendor_tia_multiport_feedback_cut_plan(
