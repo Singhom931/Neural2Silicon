@@ -1377,7 +1377,7 @@ def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototyp
         line for line in deck.splitlines()
         if line.split()[:1] and line.split()[0].casefold() in {ref.casefold() for ref in refs}
     ]
-    still_feedback = cut_deck + "\\n".join(original_feedback_lines) + "\\n"
+    still_feedback = cut_deck + "\n".join(original_feedback_lines) + "\n"
     with pytest.raises(ValueError, match="still present"):
         validate_vendor_tia_feedback_cut_plan(
             port, refs, restoration, deck_text=still_feedback
