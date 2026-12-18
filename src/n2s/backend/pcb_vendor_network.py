@@ -2399,8 +2399,62 @@ def validate_vendor_tia_voltage_injection_candidate(
             raise ValueError(f"{label} has an unterminated .control block.")
         return result
 
+    def non_device_structure(deck: str, label: str) -> list[str]:
+        """Capture SPICE directives and control commands, excluding devices."""
+        structure: list[str] = []
+        in_control = False
+        control_seen = False
+        for line_number, raw in enumerate(deck.splitlines(), start=1):
+            line = raw.strip()
+            if not line or line.startswith("*"):
+                continue
+            folded = " ".join(line.split()).casefold()
+            if folded == ".control":
+                if in_control or control_seen:
+                    raise ValueError(f"{label} contains duplicate or nested .control blocks.")
+                in_control = True
+                control_seen = True
+                structure.append(".control")
+                continue
+            if folded == ".endc":
+                if not in_control:
+                    raise ValueError(f"{label} contains an unmatched .endc.")
+                in_control = False
+                structure.append(".endc")
+                continue
+            if line.startswith("+"):
+                raise ValueError(f"{label} contains unsupported continuation syntax.")
+            if in_control or line.startswith("."):
+                structure.append(folded)
+        if in_control:
+            raise ValueError(f"{label} has an unterminated .control block.")
+        return structure
+
     original = inventory(original_deck_text, "original deck")
     candidate = inventory(candidate_deck_text, "candidate deck")
+
+    # The candidate generator is allowed to add only its three measurement
+    # commands to the original .control block. All other directives and
+    # simulator commands must remain unchanged; otherwise a changed model,
+    # option, include, analysis, or control command could evade device checks.
+    candidate_structure = non_device_structure(candidate_deck_text, "candidate deck")
+    expected_measurement_commands = [
+        f"let tia_cut_port_voltage = v({selected['candidate_break_port']['terminal_positive']}) - v({selected['candidate_break_port']['terminal_negative']})".casefold(),
+        f"let tia_cut_source_current = i(v_tia_inj_{loop_id})".casefold(),
+        f"wrdata vendor_tia_voltage_injection_{loop_id}_ac.dat frequency tia_cut_port_voltage tia_cut_source_current".casefold(),
+    ]
+    for command in expected_measurement_commands:
+        normalized = " ".join(command.split())
+        if candidate_structure.count(normalized) != 1:
+            raise ValueError(
+                "Candidate non-device structure is missing or duplicates an expected measurement command."
+            )
+        candidate_structure.remove(normalized)
+    if candidate_structure != non_device_structure(original_deck_text, "original deck"):
+        raise ValueError(
+            "Candidate non-device structure changed or is missing from the original deck."
+        )
+
     for reference in selected_refs:
         if reference not in original:
             raise ValueError(f"Original audited feedback element {reference} is missing.")
