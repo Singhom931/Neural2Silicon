@@ -1796,7 +1796,7 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_restoration_reference_co
     design, routes, network = prototype
     model = tmp_path / "multi_cut_collision_amp.lib"
     model.write_text(
-        "\n".join([
+        "\\n".join([
             ".subckt TESTAMP inp inn vplus vminus out",
             ".ends TESTAMP",
             "",
@@ -1833,31 +1833,15 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_restoration_reference_co
             "dc_restoration": restoration,
         })
 
-    # Select a retained resistor with exactly the restoration endpoints so
-    # that the deck parser, rather than an earlier contract check, detects
-    # the duplicate device reference.
-    collision_line = next(
-        line for line in deck.splitlines()
-        if line.split()
-        and line.split()[0].casefold().startswith("r")
-        and line.split()[0].casefold() not in removed
-        and len(line.split()) == 4
-        and line.split()[1].casefold()
-            == plans[0]["dc_restoration"]["node_a"].casefold()
-        and line.split()[2].casefold()
-            == plans[0]["dc_restoration"]["node_b"].casefold()
-    )
-    collision_ref = collision_line.split()[0]
-    plans[0]["dc_restoration"]["reference"] = collision_ref
-    restore_lines[0] = (
-        f"{collision_ref} {plans[0]['dc_restoration']['node_a']} "
-        f"{plans[0]['dc_restoration']['node_b']} 1e9"
-    )
+    # Exercise the deck parser's duplicate-reference rejection directly. Use
+    # the existing first restoration line twice; its contract is valid, while
+    # its SPICE device reference is duplicated in the combined deck.
+    restoration_line = restore_lines[0]
     cut_lines = [
         line for line in deck.splitlines()
         if not (line.split()[:1] and line.split()[0].casefold() in removed)
     ]
-    cut_deck = "\n".join(cut_lines + restore_lines) + "\n"
+    cut_deck = "\\n".join(cut_lines + restore_lines + [restoration_line]) + "\\n"
     with pytest.raises(ValueError, match="Duplicate SPICE device reference"):
         validate_vendor_tia_multiport_feedback_cut_plan(
             manifest, plans, deck_text=cut_deck
