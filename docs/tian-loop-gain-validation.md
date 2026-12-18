@@ -432,3 +432,17 @@ This closes only an inventory-consistency gap in the existing audit. It does
 not establish that the selected branch is a valid loop break, preserve the
 op-amp operating point after injection, prove sequential neutralization, or
 demonstrate all-loops-nulled stability.
+
+
+## State-matrix pole classifier regression coverage
+
+The test suite now exercises `analyze_linear_base_poles()` against explicit
+stable real poles, a complex-conjugate stable pair, an unstable right-half-plane
+pole, a pole on the imaginary axis, and a near-axis pole inside a configured
+unresolved tolerance band. Invalid matrix shapes, non-finite entries and
+invalid tolerances are rejected.
+
+These are deterministic mathematical tests of the supplied continuous-time
+state matrix. They do **not** derive a state matrix from a SPICE deck, model an
+active vendor amplifier, identify the all-loops-nulled physical circuit, or
+satisfy the vendor-TIA stability gate.
