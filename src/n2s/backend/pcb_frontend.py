@@ -2217,7 +2217,7 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             tokens = line.split()
             key = tokens[0].casefold()
             if key.startswith("."):
-                if key not in {".option", ".temp", ".title"}:
+                if key not in {".option", ".temp", ".title", ".end"}:
                     raise ValueError(
                         f"Unsupported topology-bearing directive {tokens[0]!r} "
                         f"in feedback excitation {port_index}."
