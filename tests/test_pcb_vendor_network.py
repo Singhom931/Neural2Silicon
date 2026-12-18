@@ -2078,7 +2078,7 @@ def test_passive_rc_spice_extractor_honors_node_order_and_spice_suffixes():
     [
         ("R1 n1 0 0\nC1 n1 0 1n\n", "positive finite"),
         ("R1 n1 0 -1k\nC1 n1 0 1n\n", "positive finite"),
-        ("R1 n1 0 1kfoo\nC1 n1 0 1n\n", "unsupported value suffix"),
+        ("R1 n1 0 1xfoo\nC1 n1 0 1n\n", "unsupported value suffix"),
         ("R1 n1 0 1k\nR1 n1 0 2k\nC1 n1 0 1n\n", "Duplicate passive element"),
         ("R1 n1 n1 1k\nC1 n1 0 1n\n", "identical terminals"),
         ("R1 n1 0 1k\nC1 n1 0 1n\nV1 n2 0 1\n", "only four-token R/C"),
