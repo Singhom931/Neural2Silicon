@@ -821,42 +821,39 @@ def test_run_sequential_multi_loop_tian_analysis_normalizes_neutralized_source_r
             AssertionError("invalid source spellings must fail before simulation")
         ),
     )
-    common = "R1 in out 1k\n"
-    first_voltage = (
-        common + "V_INJ_A in 0 DC 0 AC 1\n"
-        + "I_INJ_A out 0 DC 0 AC 0\n"
-        + "V_INJ_B in 0 DC 0 AC 0\n"
-        + "I_INJ_B out 0 DC 0 AC 0\n"
+
+    def write_pair(prefix, refs, excited_voltage):
+        common = "R1 in out 1k\n"
+        voltage_lines = [common]
+        current_lines = [common]
+        for ref in refs:
+            is_voltage = ref.startswith("V_")
+            first_excitation = (ref == refs[0] and excited_voltage)
+            voltage_ac = 1 if first_excitation else 0
+            current_ac = 0 if first_excitation else (1 if ref == refs[1] and not excited_voltage else 0)
+            if is_voltage:
+                voltage_lines.append(f"{ref} in 0 DC 0 AC {voltage_ac}\n")
+                current_lines.append(f"{ref} in 0 DC 0 AC 0\n")
+            else:
+                voltage_lines.append(f"{ref} out 0 DC 0 AC 0\n")
+                current_lines.append(f"{ref} out 0 DC 0 AC {current_ac}\n")
+        voltage_path = tmp_path / f"{prefix}_v.cir"
+        current_path = tmp_path / f"{prefix}_i.cir"
+        voltage_path.write_text("".join(voltage_lines), encoding="utf-8")
+        current_path.write_text("".join(current_lines), encoding="utf-8")
+        return str(voltage_path), str(current_path)
+
+    a_voltage, a_current = write_pair(
+        "a", ["V_INJ_A", "I_INJ_A", "V_INJ_B", "I_INJ_B"], True
     )
-    first_current = (
-        common + "V_INJ_A in 0 DC 0 AC 0\n"
-        + "I_INJ_A out 0 DC 0 AC 1\n"
-        + "V_INJ_B in 0 DC 0 AC 0\n"
-        + "I_INJ_B out 0 DC 0 AC 0\n"
+    b_voltage, b_current = write_pair(
+        "b", ["V_INJ_A", "I_INJ_A", "V_INJ_B", "I_INJ_B"], False
     )
-    second_voltage = (
-        common + "V_INJ_A in 0 DC 0 AC 0\n"
-        + "I_INJ_A out 0 DC 0 AC 0\n"
-        + "V_INJ_B in 0 DC 0 AC 1\n"
-        + "I_INJ_B out 0 DC 0 AC 0\n"
-    )
-    second_current = (
-        common + "V_INJ_A in 0 DC 0 AC 0\n"
-        + "I_INJ_A out 0 DC 0 AC 0\n"
-        + "V_INJ_B in 0 DC 0 AC 0\n"
-        + "I_INJ_B out 0 DC 0 AC 1\n"
-    )
-    decks = {
-        "a_v.cir": first_voltage, "a_i.cir": first_current,
-        "b_v.cir": second_voltage, "b_i.cir": second_current,
-    }
-    for filename, content in decks.items():
-        (tmp_path / filename).write_text(content, encoding="utf-8")
     experiments = [
         {
             "loop_name": "first",
-            "voltage_injection_deck_path": str(tmp_path / "a_v.cir"),
-            "current_injection_deck_path": str(tmp_path / "a_i.cir"),
+            "voltage_injection_deck_path": a_voltage,
+            "current_injection_deck_path": a_current,
             "neutralized_loops": [],
             "voltage_source_ref": "V_INJ_A",
             "current_source_ref": "I_INJ_A",
@@ -865,8 +862,8 @@ def test_run_sequential_multi_loop_tian_analysis_normalizes_neutralized_source_r
         },
         {
             "loop_name": "second",
-            "voltage_injection_deck_path": str(tmp_path / "b_v.cir"),
-            "current_injection_deck_path": str(tmp_path / "b_i.cir"),
+            "voltage_injection_deck_path": b_voltage,
+            "current_injection_deck_path": b_current,
             "neutralized_loops": ["first"],
             "voltage_source_ref": "V_INJ_B",
             "current_source_ref": "I_INJ_B",
@@ -891,40 +888,34 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_befo
     monkeypatch.setattr(
         pcb_frontend, "run_tian_dual_injection_analysis", unexpected_simulation
     )
-    common = "R1 in out 1k\n"
-    decks = {
-        "a_voltage.cir": (
-            common + "V_INJ_A in 0 DC 0 AC 1\n"
-            + "I_INJ_A out 0 DC 0 AC 0\n"
-            + "V_INJ_B in 0 DC 0 AC 0\n"
-            + "I_INJ_B out 0 DC 0 AC 0\n"
-        ),
-        "a_current.cir": (
-            common + "V_INJ_A in 0 DC 0 AC 0\n"
-            + "I_INJ_A out 0 DC 0 AC 1\n"
-            + "V_INJ_B in 0 DC 0 AC 0\n"
-            + "I_INJ_B out 0 DC 0 AC 0\n"
-        ),
-        "b_voltage.cir": (
-            common + "V_INJ_A in 0 DC 0 AC 0\n"
-            + "I_INJ_A out 0 DC 0 AC 0\n"
-            + "V_INJ_B in 0 DC 0 AC 1\n"
-            + "I_INJ_B out 0 DC 0 AC 0\n"
-        ),
-        "b_current.cir": (
-            common + "V_INJ_A in 0 DC 0 AC 0\n"
-            + "I_INJ_A out 0 DC 0 AC 0\n"
-            + "V_INJ_B in 0 DC 0 AC 0\n"
-            + "I_INJ_B out 0 DC 0 AC 1\n"
-        ),
-    }
-    for filename, content in decks.items():
-        (tmp_path / filename).write_text(content, encoding="utf-8")
+
+    def write_pair(prefix, refs, active_voltage_ref, active_current_ref):
+        common = "R1 in out 1k\n"
+        voltage_lines = [common]
+        current_lines = [common]
+        for ref in refs:
+            if ref.startswith("V_"):
+                voltage_ac = int(ref == active_voltage_ref)
+                voltage_lines.append(f"{ref} in 0 DC 0 AC {voltage_ac}\n")
+                current_lines.append(f"{ref} in 0 DC 0 AC 0\n")
+            else:
+                current_ac = int(ref == active_current_ref)
+                voltage_lines.append(f"{ref} out 0 DC 0 AC 0\n")
+                current_lines.append(f"{ref} out 0 DC 0 AC {current_ac}\n")
+        voltage_path = tmp_path / f"{prefix}_voltage.cir"
+        current_path = tmp_path / f"{prefix}_current.cir"
+        voltage_path.write_text("".join(voltage_lines), encoding="utf-8")
+        current_path.write_text("".join(current_lines), encoding="utf-8")
+        return str(voltage_path), str(current_path)
+
+    inventory = ["V_INJ_A", "I_INJ_A", "V_INJ_B", "I_INJ_B"]
+    a_voltage, a_current = write_pair("a", inventory, "V_INJ_A", "I_INJ_A")
+    b_voltage, b_current = write_pair("b", inventory, "V_INJ_B", "I_INJ_B")
     experiments = [
         {
             "loop_name": "loop_a",
-            "voltage_injection_deck_path": str(tmp_path / "a_voltage.cir"),
-            "current_injection_deck_path": str(tmp_path / "a_current.cir"),
+            "voltage_injection_deck_path": a_voltage,
+            "current_injection_deck_path": a_current,
             "neutralized_loops": [],
             "voltage_source_ref": "V_INJ_A",
             "current_source_ref": "I_INJ_A",
@@ -933,8 +924,8 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_befo
         },
         {
             "loop_name": "loop_b",
-            "voltage_injection_deck_path": str(tmp_path / "b_voltage.cir"),
-            "current_injection_deck_path": str(tmp_path / "b_current.cir"),
+            "voltage_injection_deck_path": b_voltage,
+            "current_injection_deck_path": b_current,
             "neutralized_loops": ["loop_a"],
             "voltage_source_ref": "V_INJ_B",
             "current_source_ref": "I_INJ_B",
@@ -946,6 +937,7 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_befo
         pcb_frontend.run_sequential_multi_loop_tian_analysis(
             experiments, tmp_path / "invalid_sequence"
         )
+
 
 @pytest.mark.parametrize(
     ("experiments", "message"),
