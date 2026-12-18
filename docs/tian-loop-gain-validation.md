@@ -499,3 +499,27 @@ prove that the unchanged non-injected loops are adequate terminations. It must
 be exercised against controlled coupled stable/unstable references and checked
 for bias preservation and source/probe orientation before it can contribute
 return-ratio evidence for the vendor TIA.
+
+
+## Nyquist argument-principle accounting
+
+`analyze_nyquist_stability()` applies the argument principle to a caller-
+supplied, explicitly closed determinant contour `det(I + L(s))`. The contour
+must use the standard right-half-plane Nyquist orientation (imaginary axis
+from negative to positive frequency, closed through the right-half-plane
+semicircle). With the codebase's counterclockwise-positive image winding
+convention, the RHP closed-loop zero count is `Z = P - winding`, where `P`
+is the separately established open-loop RHP pole count, including
+multiplicity.
+
+The helper rejects invalid pole counts, contours that touch/pass through the
+origin, non-closed contours, and winding/pole combinations inconsistent with
+the declared orientation. It will only label a result stable or unstable when
+the caller explicitly attests that the supplied contour is complete; otherwise
+it returns `not_classified_incomplete_contour`.
+
+This is argument-principle bookkeeping, not automatic Nyquist construction.
+The caller remains responsible for validated return-ratio/determinant data,
+negative-frequency symmetry, low/high-frequency coverage, interpolation and
+large-arc closure, and the open-loop RHP pole count. It does not validate a
+vendor TIA loop break, the all-loops-nulled base, or any physical amplifier.
