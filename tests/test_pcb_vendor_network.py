@@ -1546,7 +1546,13 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
         line for line in deck.splitlines()
         if not (line.split() and line.split()[0].casefold() in removed)
     ]
-    cut_lines = [line for line in cut_lines if not line.strip().casefold().startswith(".include ")]
+    cut_lines = [
+        line for line in cut_lines
+        if not line.strip().casefold().startswith(".include ")
+        and not line.strip().casefold().startswith(".control")
+        and not line.strip().casefold().startswith(".endc")
+        and not line.strip().casefold().startswith(".end")
+    ]
     cut_deck = ".title cut-plan metadata\n" + "\n".join(cut_lines) + "\n"
     cut_deck += (
         f"{restoration['reference']} {restoration['node_a']} "
@@ -1578,7 +1584,7 @@ def test_vendor_tia_feedback_cut_plan_rejects_unsupported_or_malformed_device_re
 
     design, routes, network = prototype
     model = tmp_path / "cut_plan_bad_record_amp.lib"
-    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
         design, network, routes, np.ones(4), str(model), "TESTAMP"
     )
@@ -1604,7 +1610,7 @@ def test_vendor_tia_feedback_cut_plan_rejects_unsupported_or_malformed_device_re
     cut_lines.append(device_line)
     with pytest.raises(ValueError, match="Unsupported or malformed SPICE device record"):
         validate_vendor_tia_feedback_cut_plan(
-            port, refs, restoration, deck_text="\\n".join(cut_lines) + "\\n"
+            port, refs, restoration, deck_text="\n".join(cut_lines) + "\n"
         )
 
 
@@ -1699,7 +1705,13 @@ def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototyp
         f"{restoration['reference']} {restoration['node_a']} "
         f"{restoration['node_b']} {restoration['resistance_ohm']}"
     )
-    deck_lines = [line for line in deck_lines if not line.strip().casefold().startswith(".include ")]
+    deck_lines = [
+        line for line in deck_lines
+        if not line.strip().casefold().startswith(".include ")
+        and not line.strip().casefold().startswith(".control")
+        and not line.strip().casefold().startswith(".endc")
+        and not line.strip().casefold().startswith(".end")
+    ]
     cut_deck = "\n".join(deck_lines) + "\n"
     deck_checked = validate_vendor_tia_feedback_cut_plan(
         port, refs, restoration, deck_text=cut_deck
@@ -2018,7 +2030,13 @@ def test_vendor_tia_multiport_feedback_cut_plan_validates_all_ports(prototype, t
         line for line in deck.splitlines()
         if not (line.split()[:1] and line.split()[0].casefold() in removed)
     ]
-    cut_lines = [line for line in cut_lines if not line.strip().casefold().startswith(".include ")]
+    cut_lines = [
+        line for line in cut_lines
+        if not line.strip().casefold().startswith(".include ")
+        and not line.strip().casefold().startswith(".control")
+        and not line.strip().casefold().startswith(".endc")
+        and not line.strip().casefold().startswith(".end")
+    ]
     cut_deck = "\n".join(cut_lines + restore_lines) + "\n"
     result = validate_vendor_tia_multiport_feedback_cut_plan(manifest, plans, deck_text=cut_deck)
     assert result["valid"] is True
@@ -2093,7 +2111,13 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_bad_deck_restoration(
         line for line in deck.splitlines()
         if not (line.split()[:1] and line.split()[0].casefold() in removed)
     ]
-    cut_lines = [line for line in cut_lines if not line.strip().casefold().startswith(".include ")]
+    cut_lines = [
+        line for line in cut_lines
+        if not line.strip().casefold().startswith(".include ")
+        and not line.strip().casefold().startswith(".control")
+        and not line.strip().casefold().startswith(".endc")
+        and not line.strip().casefold().startswith(".end")
+    ]
     cut_deck = "\n".join(cut_lines + restoration_lines) + "\n"
 
     with pytest.raises(ValueError, match=message):
