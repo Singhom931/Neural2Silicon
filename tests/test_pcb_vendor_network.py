@@ -1465,7 +1465,7 @@ def test_vendor_tia_feedback_manifest_validator_matches_fresh_audit(prototype, t
     design, routes, network = prototype
     model = tmp_path / "manifest_validate_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
@@ -1497,7 +1497,7 @@ def test_vendor_tia_feedback_manifest_validator_rejects_altered_port_order(proto
     design, routes, network = prototype
     model = tmp_path / "manifest_order_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
