@@ -2061,6 +2061,24 @@ C3 n2 0 1n
     assert result["all_loops_nulled_base_stability"] == "not_verified"
 
 
+def test_passive_rc_spice_extractor_accepts_full_line_star_comments():
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice
+
+    deck = "* supported SPICE comment\nR1 n1 0 1k\nC1 n1 0 1n\n"
+    result = derive_passive_rc_state_matrices_from_spice(deck)
+    assert result["element_count"] == 2
+    assert result["node_names"] == ["n1"]
+
+
+@pytest.mark.parametrize("marker", [";", "$"])
+def test_passive_rc_spice_extractor_rejects_ambiguous_comment_markers(marker):
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice
+
+    deck = f"{marker} not silently ignored\nR1 n1 0 1k\nC1 n1 0 1n\n"
+    with pytest.raises(ValueError, match="Unsupported SPICE comment marker"):
+        derive_passive_rc_state_matrices_from_spice(deck)
+
+
 def test_passive_rc_spice_extractor_honors_node_order_and_spice_suffixes():
     from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice
 
