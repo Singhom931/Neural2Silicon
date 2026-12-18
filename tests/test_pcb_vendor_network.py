@@ -795,6 +795,8 @@ def test_run_sequential_multi_loop_tian_analysis_orders_and_composes_runs(tmp_pa
         experiments, tmp_path / "sequential"
     )
 
+    assert all("_source_audit" not in experiment for experiment in experiments)
+
     assert report["schema"] == "n2s.sequential-multi-loop-tian-analysis/v1"
     assert report["loop_elimination_order"] == ["input_bus", "feedback"]
     assert calls == [
