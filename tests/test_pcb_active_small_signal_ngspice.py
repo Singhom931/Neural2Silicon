@@ -231,16 +231,20 @@ def test_coupled_active_rc_state_poles_match_ngspice_transient_modes(tmp_path):
     assert expected_poles.size == 2
     assert np.all(expected_poles.real < 0.0)
 
-    # The ngspice transient uses the same DC topology and initial capacitor
-    # voltages. Compare its full response to exp(A t) x(0), with the first
-    # few adaptive-initialization samples excluded.
-    initial = np.asarray([1.0, 0.4], dtype=float)
+    # ngspice may omit the exact t=0 point and can emit a few startup
+    # samples after initializing the capacitors. Anchor the matrix response
+    # at the first measured state, then propagate only by elapsed simulator
+    # time so initialization offset cannot masquerade as a pole mismatch.
+    initial_index = 3
+    initial = observed[initial_index].astype(np.complex128)
+    elapsed_s = time_s[initial_index:] - time_s[initial_index]
     eigenvalues, eigenvectors = np.linalg.eig(state_matrix.astype(np.complex128))
     inverse_eigenvectors = np.linalg.inv(eigenvectors)
+    modal_initial = inverse_eigenvectors @ initial
     predicted = np.asarray([
-        (eigenvectors @ (np.exp(eigenvalues * float(t)) * (inverse_eigenvectors @ initial))).real
-        for t in time_s
+        (eigenvectors @ (np.exp(eigenvalues * float(t)) * modal_initial)).real
+        for t in elapsed_s
     ], dtype=float)
     np.testing.assert_allclose(
-        observed[3:], predicted[3:], rtol=5e-3, atol=3e-5
+        observed[initial_index:], predicted, rtol=5e-3, atol=3e-5
     )
