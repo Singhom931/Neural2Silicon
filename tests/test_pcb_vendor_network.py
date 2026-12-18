@@ -2599,7 +2599,7 @@ def test_vendor_tia_paired_operating_point_runner_compares_resistor_currents(tmp
 def test_vendor_tia_paired_operating_point_runner_rejects_reversed_resistor_terminals(tmp_path):
     from n2s.backend.pcb_vendor_network import run_vendor_tia_operating_point_comparison
 
-    deck = "\\n".join([
+    deck = "\n".join([
         '.include "unused.lib"',
         "V1 IN 0 DC 1",
         "R1 IN SUM 1k",
@@ -2609,7 +2609,7 @@ def test_vendor_tia_paired_operating_point_runner_rejects_reversed_resistor_term
         "quit",
         ".endc",
         ".end",
-    ]) + "\\n"
+     ]) + "\n"
     candidate = deck.replace("R1 IN SUM 1k", "R1 SUM IN 1k")
     with pytest.raises(ValueError, match="terminal order differs"):
         run_vendor_tia_operating_point_comparison(
@@ -2621,7 +2621,7 @@ def test_vendor_tia_paired_operating_point_runner_rejects_reversed_resistor_term
 def test_vendor_tia_paired_operating_point_runner_rejects_missing_resistor_probe(tmp_path):
     from n2s.backend.pcb_vendor_network import run_vendor_tia_operating_point_comparison
 
-    deck = "\\n".join([
+    deck = "\n".join([
         '.include "unused.lib"',
         "V1 IN 0 DC 1",
         "R1 IN 0 1k",
@@ -2630,7 +2630,7 @@ def test_vendor_tia_paired_operating_point_runner_rejects_missing_resistor_probe
         "quit",
         ".endc",
         ".end",
-    ]) + "\\n"
+     ]) + "\n"
     with pytest.raises(ValueError, match="does not declare top-level resistor R2"):
         run_vendor_tia_operating_point_comparison(
             deck, deck, ["IN"], tmp_path / "missing-resistor",
