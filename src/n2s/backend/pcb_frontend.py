@@ -2345,14 +2345,14 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
                     )
         for row in (1, 2):
             returned = devices[f"b_return_{row}"]
-            expected_expression = (
-                f"V(state_{row}_1)+V(state_{row}_2)"
-            )
+            expected_expression = f"v(state_{row}_1)+v(state_{row}_2)"
+            actual_expression = " ".join(returned[5:]).casefold()
+            normalized_expression = re.sub(r"\s+", "", actual_expression)
             if (
                 len(returned) < 6 or returned[1].casefold() != f"ret_{row}"
                 or returned[2] != "0" or returned[3].casefold() != "v"
                 or returned[4] != "="
-                or re.sub(r"\s+", "", " ".join(returned[5:])).casefold() != expected_expression.casefold()
+                or normalized_expression.strip("{}") != expected_expression
             ):
                 raise ValueError(
                     f"Feedback excitation {port_index} B_RETURN_{row} "
@@ -2361,13 +2361,6 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         controls = [line.strip().casefold() for line in deck_text.splitlines() if line.strip().casefold() == ".control"]
         if len(controls) != 1:
             raise ValueError(f"Feedback excitation {port_index} must contain exactly one .control block.")
-
-    expected_columns = {
-        (1, 1): 1.0, (1, 2): 0.0,
-        (2, 1): 0.0, (2, 2): 1.0,
-    }
-    if {(run, source): value for run, source, value in source_ac_values} != expected_columns:
-        raise ValueError("Feedback excitation decks must contain the exact two-port unit-basis AC source pattern.")
 
     destination = Path(output_dir).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
@@ -2704,6 +2697,13 @@ def run_coupled_two_loop_reference_analysis(
     for name, value in tolerances.items():
         if not math.isfinite(float(value)) or value < 0:
             raise ValueError(f"{name} must be finite and non-negative.")
+
+    expected_columns = {
+        (1, 1): 1.0, (1, 2): 0.0,
+        (2, 1): 0.0, (2, 2): 1.0,
+    }
+    if {(run, source): value for run, source, value in source_ac_values} != expected_columns:
+        raise ValueError("Feedback excitation decks must contain the exact two-port unit-basis AC source pattern.")
 
     destination = Path(output_dir).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
