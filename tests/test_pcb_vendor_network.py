@@ -2648,7 +2648,7 @@ def test_vendor_tia_paired_operating_point_runner_checks_series_injected_feedbac
     )
     result = run_vendor_tia_operating_point_comparison(
         reference, candidate, ["SUM", "OUT"], tmp_path / "series-paired-op",
-        resistor_current_references=["RIN", "RLOAD"],
+        resistor_current_references=["RIN", "RFB", "RLOAD"],
         voltage_source_current_references=["VZERO"],
         absolute_tolerance_v=1e-8, relative_tolerance=1e-7,
         absolute_current_tolerance_a=1e-12, relative_current_tolerance=1e-7,
@@ -2660,7 +2660,7 @@ def test_vendor_tia_paired_operating_point_runner_checks_series_injected_feedbac
     assert result["reference_voltage_source_currents_a"] == {}
     assert result["candidate_only_voltage_source_probes"] == ["VZERO"]
     assert result["candidate_only_voltage_source_currents_a"]["VZERO"] == pytest.approx(
-        result["candidate_resistor_currents_a"]["RLOAD"], abs=1e-12
+        -result["candidate_resistor_currents_a"]["RFB"], abs=1e-12
     )
     assert result["reference_resistor_currents_a"]["RIN"] == pytest.approx(
         result["candidate_resistor_currents_a"]["RIN"], abs=1e-12
