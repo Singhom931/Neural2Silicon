@@ -613,27 +613,3 @@ The check is still a textual structural audit of the supported generated
 SPICE subset. It does not parse arbitrary SPICE semantics, compare simulated
 operating points, prove termination adequacy, or establish loop gain or
 stability. The candidate remains an experiment-deck construction aid only.
-
-
-## Distributed-copper series-injection DC operating-point regression (CI #1009)
-
-The integrated ngspice characterization step now exercises one audited
-series-injection candidate on the generated distributed-copper TIA. It runs
-the unmodified circuit and candidate circuit in separate working directories,
-then compares selected output/feedback-port node voltages and unchanged
-top-level resistor currents under explicit absolute/relative tolerances. The
-inserted zero-DC voltage-source current is retained as a candidate-only
-observation. A JSON report records the candidate deck, probes, comparisons and
-scope.
-
-CI run [#1009](https://github.com/Singhom931/Neural2Silicon/actions/runs/50388800142)
-passed with the integration step included. This closes the software regression
-for paired DC equivalence of the selected synthetic behavioral TIA fixture.
-It does not validate an AC injection sign convention, derive a return ratio,
-prove other-loop termination adequacy or classify stability. The amplifier
-remains synthetic and this is not vendor-model or physical hardware evidence.
-
-The next step is a matched paired AC injection experiment on a coupled
-reference circuit, with the actual series-source voltage/current measurements
-checked against an independently derived return-ratio matrix before this
-measurement can be adapted to the distributed-copper TIA.
