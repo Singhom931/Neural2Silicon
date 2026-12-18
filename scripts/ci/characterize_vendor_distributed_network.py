@@ -14,6 +14,8 @@ import numpy as np
 from n2s.backend.pcb_bus import build_bus_routes
 from n2s.backend.pcb_copper import encode_fixed_weight_matrix
 from n2s.backend.pcb_frontend import (
+    generate_series_injection_port_reference_decks,
+    run_series_injection_port_reference_analysis,
     parse_ngspice_complex_ac_wrdata,
     summarize_vendor_tia_transient_response,
   )
@@ -28,6 +30,30 @@ from n2s.backend.pcb_vendor_network import (
 
 root = Path("artifacts/pcb-copper/generated/vendor-network-characterization")
 root.mkdir(parents=True, exist_ok=True)
+
+
+# Calibrate the AC source-voltage/current orientation independently of the
+# distributed TIA. Both source polarities are checked against exact parallel-RC
+# admittance theory before interpreting any injected-port current measurements.
+series_port_reference = generate_series_injection_port_reference_decks(
+    resistance_ohm=2.2e3,
+    capacitance_f=470e-12,
+    injection_voltage_v=0.2,
+    start_frequency_hz=10.0,
+    stop_frequency_hz=1e6,
+    points_per_decade=30,
+)
+series_port_reference_result = run_series_injection_port_reference_analysis(
+    series_port_reference,
+    root / "series-injection-port-reference",
+)
+assert series_port_reference_result["validation"]["passed"] is True
+assert series_port_reference_result["validation"]["source_current_sign_convention_calibrated"] is True
+(root / "series_injection_port_reference_report.json").write_text(
+    json.dumps(series_port_reference_result, indent=2) + "\n",
+    encoding="utf-8",
+)
+
 weights = np.array([
     [1.0, -0.5, 0.25, 0.0],
     [-0.25, 0.75, 0.0, -1.0],
