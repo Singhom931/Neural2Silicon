@@ -18,8 +18,11 @@ def _ngspice_ac_response(
 
     data_path = tmp_path / "active_reference_ac.dat"
     ac_deck = tmp_path / "active_reference_ac.cir"
+    # SPICE treats the first physical line as the deck title. Keep a
+    # title ahead of the first component so R1 is not silently discarded.
     ac_deck.write_text(
-        deck
+        "* active R/C/VCCS AC reference\n"
+        + deck
         + "\nVTEST " + source_node + " 0 DC 0 AC 1\n"
         + ".control\nset noaskquit\nset wr_singlescale\n"
         + f"ac dec 6 {frequencies_hz[0]:.17g} {frequencies_hz[-1]:.17g}\n"
