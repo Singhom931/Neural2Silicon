@@ -2404,13 +2404,15 @@ def test_parse_ngspice_operating_point_branch_currents_from_real_simulator(tmp_p
         "VIN in 0 DC 1",
         "R1 in out 1k",
         "RLOAD out 0 1k",
-        ".save all @r1[i] @rload[i] @vin[i]",
         ".control",
         "set noaskquit",
         "op",
-        "print i(VIN)",
-        "print @r1[i]",
-        "print @rload[i]",
+        "let i_vin = i(VIN)",
+        "let i_r1 = @r1[i]",
+        "let i_rload = @rload[i]",
+        "print i_vin",
+        "print i_r1",
+        "print i_rload",
         "quit",
         ".endc",
         ".end",
@@ -2425,10 +2427,13 @@ def test_parse_ngspice_operating_point_branch_currents_from_real_simulator(tmp_p
     output = run.stdout + "\n" + run.stderr
     assert run.returncode == 0
     assert "No. of Data Rows" in output
-    currents = parse_ngspice_operating_point_branch_currents(output, ["VIN", "R1", "RLOAD"])
+    currents = parse_ngspice_operating_point_branch_currents(
+        output, ["VIN", "R1", "RLOAD"],
+    )
     assert currents["VIN"] == pytest.approx(-0.0005, rel=1e-6, abs=1e-12)
     assert currents["R1"] == pytest.approx(0.0005, rel=1e-6, abs=1e-12)
     assert currents["RLOAD"] == pytest.approx(0.0005, rel=1e-6, abs=1e-12)
+
 
 
 def test_parse_ngspice_operating_point_branch_currents_parses_device_vectors():
