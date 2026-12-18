@@ -2029,3 +2029,100 @@ def test_analyze_linear_base_poles_tolerance_keeps_near_axis_pole_unresolved():
     )
     assert result["classification"] == "marginal_or_unresolved"
     assert result["all_poles_strictly_left_of_tolerance"] is False
+
+
+def test_passive_rc_spice_extractor_builds_grounded_nodal_matrices():
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice
+
+    deck = """
+* two-node passive RC network
+R1 n1 0 1k
+R2 n1 n2 2k
+R3 n2 0 3k
+C1 n1 0 2n
+C2 n1 n2 0.5n
+C3 n2 0 1n
+"""
+    result = derive_passive_rc_state_matrices_from_spice(deck)
+    expected_g = np.array([
+        [1.0 / 1000.0 + 1.0 / 2000.0, -1.0 / 2000.0],
+        [-1.0 / 2000.0, 1.0 / 2000.0 + 1.0 / 3000.0],
+    ])
+    expected_c = np.array([[2.5e-9, -0.5e-9], [-0.5e-9, 1.5e-9]])
+    assert result["schema"] == "n2s.passive-rc-netlist-state-model/v1"
+    assert result["node_names"] == ["n1", "n2"]
+    assert result["element_count"] == 6
+    assert result["resistor_count"] == 3
+    assert result["capacitor_count"] == 3
+    np.testing.assert_allclose(result["conductance_matrix_siemens"], expected_g)
+    np.testing.assert_allclose(result["capacitance_matrix_farad"], expected_c)
+    assert result["topology_inferred_from_spice"] is True
+    assert result["vendor_tia_model_supported"] is False
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
+
+
+def test_passive_rc_spice_extractor_honors_node_order_and_spice_suffixes():
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice
+
+    deck = "R1 n1 0 1kOhm\nR2 n1 n2 2k\nR3 n2 0 3k\nC1 n1 0 2nF\nC2 n1 n2 0.5nF\nC3 n2 0 1nF\n"
+    normal = derive_passive_rc_state_matrices_from_spice(deck)
+    reverse = derive_passive_rc_state_matrices_from_spice(deck, node_names=("n2", "n1"))
+    permutation = np.array([[0.0, 1.0], [1.0, 0.0]])
+    np.testing.assert_allclose(reverse["conductance_matrix_siemens"], permutation @ np.asarray(normal["conductance_matrix_siemens"]) @ permutation)
+    np.testing.assert_allclose(reverse["capacitance_matrix_farad"], permutation @ np.asarray(normal["capacitance_matrix_farad"]) @ permutation)
+    assert reverse["node_names"] == ["n2", "n1"]
+
+
+@pytest.mark.parametrize(
+    ("deck", "message"),
+    [
+        ("R1 n1 0 0\nC1 n1 0 1n\n", "positive finite"),
+        ("R1 n1 0 -1k\nC1 n1 0 1n\n", "positive finite"),
+        ("R1 n1 0 1kfoo\nC1 n1 0 1n\n", "unsupported value suffix"),
+        ("R1 n1 0 1k\nR1 n1 0 2k\nC1 n1 0 1n\n", "Duplicate passive element"),
+        ("R1 n1 n1 1k\nC1 n1 0 1n\n", "identical terminals"),
+        ("R1 n1 0 1k\nC1 n1 0 1n\nV1 n2 0 1\n", "only four-token R/C"),
+        ("R1 n1 0 1k\nC1 n1 0 1n\n.control\n", "directive"),
+        ("R1 n1 0 1k\nC1 n1 0 1n\n+ continuation\n", "continuation"),
+    ],
+)
+def test_passive_rc_spice_extractor_rejects_unsupported_or_invalid_decks(deck, message):
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice
+    with pytest.raises(ValueError, match=message):
+        derive_passive_rc_state_matrices_from_spice(deck)
+
+
+def test_passive_rc_spice_extractor_rejects_floating_dc_nodes():
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice
+    deck = "R1 n1 0 1k\nC1 n1 0 1n\nC2 n2 n1 1n\n"
+    with pytest.raises(ValueError, match="without a DC resistive path"):
+        derive_passive_rc_state_matrices_from_spice(deck)
+
+
+def test_passive_rc_spice_extractor_rejects_capacitance_floating_state():
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice
+    deck = "R1 n1 0 1k\nR2 n2 0 2k\nC1 n1 n2 1n\n"
+    with pytest.raises(ValueError, match="Capacitance matrix must be positive definite"):
+        derive_passive_rc_state_matrices_from_spice(deck)
+
+
+def test_passive_rc_spice_extractor_requires_exact_node_list():
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice
+    deck = "R1 n1 0 1k\nC1 n1 0 1n\n"
+    with pytest.raises(ValueError, match="enumerate every non-ground node"):
+        derive_passive_rc_state_matrices_from_spice(deck, node_names=("n2",))
+
+
+def test_passive_rc_spice_extractor_ngspice_pole_crosscheck(tmp_path):
+    import shutil
+    from n2s.backend.pcb_frontend import derive_passive_rc_state_matrices_from_spice, generate_passive_rc_ngspice_pole_deck, run_passive_rc_ngspice_pole_analysis
+    if shutil.which("ngspice") is None:
+        pytest.skip("ngspice is required for passive RC pole cross-check")
+    deck = "R1 n1 0 1k\nR2 n1 n2 2k\nR3 n2 0 3k\nC1 n1 0 2n\nC2 n1 n2 0.5n\nC3 n2 0 1n\n"
+    model = derive_passive_rc_state_matrices_from_spice(deck)
+    pole_deck = generate_passive_rc_ngspice_pole_deck(np.asarray(model["conductance_matrix_siemens"]), np.asarray(model["capacitance_matrix_farad"]), output_node_names=("n1", "n2"))
+    result = run_passive_rc_ngspice_pole_analysis(pole_deck, tmp_path / "pole_check")
+    assert result["simulation_performed"] is True
+    assert result["pole_match"] is True
+    assert result["maximum_absolute_pole_error_per_s"] < 1e-3
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
