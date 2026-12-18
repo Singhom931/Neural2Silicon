@@ -2975,6 +2975,62 @@ def test_vendor_tia_voltage_injection_candidate_validator_checks_full_structure(
     assert result["return_ratio_measured"] is False
 
 
+def test_vendor_tia_voltage_injection_candidate_validator_rejects_changed_non_feedback_device(
+    prototype, tmp_path
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_voltage_injection_cut_deck,
+        validate_vendor_tia_voltage_injection_candidate,
+    )
+    design, routes, network = prototype
+    model = tmp_path / "candidate_changed_load_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    loop = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]
+    candidate, _ = generate_vendor_tia_voltage_injection_cut_deck(deck, report, loop["loop_id"])
+    load_line = next(
+        line for line in candidate.splitlines()
+        if line.strip().casefold().startswith("rload ")
+    )
+    mutated = candidate.replace(load_line, load_line.replace("100k", "101k"), 1)
+    with pytest.raises(ValueError, match="Non-selected device RLOAD changed or is missing"):
+        validate_vendor_tia_voltage_injection_candidate(
+            deck, report, mutated, loop["loop_id"]
+        )
+
+
+def test_vendor_tia_voltage_injection_candidate_validator_rejects_unexpected_added_device(
+    prototype, tmp_path
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_voltage_injection_cut_deck,
+        validate_vendor_tia_voltage_injection_candidate,
+    )
+    design, routes, network = prototype
+    model = tmp_path / "candidate_added_device_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    loop = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]
+    candidate, _ = generate_vendor_tia_voltage_injection_cut_deck(deck, report, loop["loop_id"])
+    mutated = candidate.replace(".control", "R_UNEXPECTED OUT 0 1k\\n.control", 1)
+    with pytest.raises(ValueError, match="unexpected added devices"):
+        validate_vendor_tia_voltage_injection_candidate(
+            deck, report, mutated, loop["loop_id"]
+        )
+
+
 def test_vendor_tia_voltage_injection_candidate_validator_rejects_changed_other_port(
     prototype, tmp_path
 ):
