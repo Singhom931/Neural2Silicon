@@ -1042,11 +1042,15 @@ def _audit_sequential_tian_deck_pair(
         raise ValueError(f"Loop {loop_name} target voltage/current injection source is missing.")
     if not vref.startswith("V_INJ_") or not iref.startswith("I_INJ_"):
         raise ValueError(f"Loop {loop_name} target source references must identify voltage and current sources.")
+    if vref.removeprefix("V_INJ_") != iref.removeprefix("I_INJ_"):
+        raise ValueError(f"Loop {loop_name} target voltage/current injection sources must form one named loop pair.")
 
     all_voltage_refs = {ref for ref in voltage_sources if ref.startswith("V_INJ_")}
     all_current_refs = {ref for ref in current_sources if ref.startswith("I_INJ_")}
     if vref in neutralized or iref in neutralized:
         raise ValueError(f"Loop {loop_name} target source cannot also be neutralized.")
+    if len(neutralized) != len(set(neutralized)):
+        raise ValueError(f"Loop {loop_name} neutralized source references must be unique.")
     unknown_neutralized = set(neutralized).difference(all_voltage_refs | all_current_refs)
     if unknown_neutralized:
         raise ValueError(
