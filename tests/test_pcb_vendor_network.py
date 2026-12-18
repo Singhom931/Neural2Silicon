@@ -2424,8 +2424,8 @@ def test_parse_ngspice_operating_point_branch_currents_from_real_simulator(tmp_p
     assert "No. of Data Rows" in output
     # This test currently exercises only explicitly available printed vectors;
     # it does not assume ngspice exposes arbitrary device currents in op mode.
-    assert re.search(r"(?im)^\s*in\s*:\s*voltage", output)
-    assert re.search(r"(?im)^\s*out\s*:\s*voltage", output)
+    assert re.search(r"(?im)^\s*in\s*:\s*voltage,\s*real", output)
+    assert re.search(r"(?im)^\s*out\s*:\s*voltage,\s*real", output)
     currents = parse_ngspice_operating_point_branch_currents(
         "i(R1) = 5.000000e-04\ni(RLOAD) = 5.000000e-04",
         ["R1", "RLOAD"],
