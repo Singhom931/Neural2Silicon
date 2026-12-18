@@ -2329,3 +2329,94 @@ def test_passive_rc_spice_extractor_ngspice_pole_crosscheck(tmp_path):
     assert result["maximum_relative_pole_error"] < result["relative_tolerance"]
     assert result["maximum_absolute_pole_error_per_s"] >= 0.0
     assert result["all_loops_nulled_base_stability"] == "not_verified"
+
+
+def test_vendor_tia_voltage_injection_cut_deck_removes_only_selected_parallel_feedback_port(
+    prototype, tmp_path
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_voltage_injection_cut_deck,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "voltage_cut_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    selected = audit["loops"][0]
+    generated, result = generate_vendor_tia_voltage_injection_cut_deck(
+        deck, report, selected["loop_id"], dc_restoration_resistance_ohm=2e9,
+        ac_injection_voltage_v=0.5,
+    )
+
+    selected_refs = {
+        branch["reference"].casefold()
+        for branch in selected["candidate_break_port"]["branches"]
+    }
+    original_lines = deck.splitlines()
+    generated_lines = generated.splitlines()
+    generated_devices = {
+        line.split()[0].casefold(): line.split()
+        for line in generated_lines
+        if line.strip() and not line.lstrip().startswith(("*", "."))
+        and not line.lstrip().casefold().startswith(("let ", "wrdata "))
+    }
+    assert selected_refs.isdisjoint(generated_devices)
+    assert result["interrupted_element_references"] == [
+        branch["reference"] for branch in selected["candidate_break_port"]["branches"]
+    ]
+    assert generated_devices["r_tia_dc_restore_" + selected["loop_id"].casefold()][1:3] == [
+        result["positive_terminal"], result["negative_terminal"]
+    ]
+    assert generated_devices["v_tia_inj_" + selected["loop_id"].casefold()][1:3] == [
+        result["positive_terminal"], result["negative_terminal"]
+    ]
+    assert generated_devices["v_tia_inj_" + selected["loop_id"].casefold()][3:] == [
+        "DC", "0", "AC", "0.5"
+    ]
+    for loop in audit["loops"][1:]:
+        for branch in loop["candidate_break_port"]["branches"]:
+            assert branch["reference"].casefold() in generated_devices
+    assert result["remaining_feedback_ports_unchanged"] is True
+    assert result["simulation_performed"] is False
+    assert result["return_ratio_measured"] is False
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
+    assert "wrdata vendor_tia_voltage_injection_" in generated
+    assert len(generated_lines) > len(original_lines) - len(selected_refs)
+
+
+@pytest.mark.parametrize(
+    "loop_id,restoration,amplitude,error",
+    [
+        ("NOT_A_LOOP", 1e9, 1.0, "does not identify"),
+        ("P_0", 0.0, 1.0, "must be positive"),
+        ("P_0", 1e9, float("nan"), "must be a finite"),
+        ("../P_0", 1e9, 1.0, "simple audited loop identifier"),
+    ],
+)
+def test_vendor_tia_voltage_injection_cut_deck_rejects_invalid_inputs(
+    prototype, tmp_path, loop_id, restoration, amplitude, error
+):
+    from n2s.backend.pcb_vendor_network import generate_vendor_tia_voltage_injection_cut_deck
+
+    design, routes, network = prototype
+    model = tmp_path / "voltage_cut_invalid_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    with pytest.raises(ValueError, match=error):
+        generate_vendor_tia_voltage_injection_cut_deck(
+            deck, report, loop_id,
+            dc_restoration_resistance_ohm=restoration,
+            ac_injection_voltage_v=amplitude,
+        )
