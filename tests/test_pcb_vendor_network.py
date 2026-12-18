@@ -2843,7 +2843,7 @@ def test_vendor_tia_voltage_injection_candidate_validator_checks_full_structure(
     design, routes, network = prototype
     model = tmp_path / "candidate_validate_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
@@ -2883,7 +2883,7 @@ def test_vendor_tia_voltage_injection_candidate_validator_rejects_changed_other_
     design, routes, network = prototype
     model = tmp_path / "candidate_changed_other_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
