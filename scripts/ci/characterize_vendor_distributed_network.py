@@ -13,7 +13,10 @@ import numpy as np
 
 from n2s.backend.pcb_bus import build_bus_routes
 from n2s.backend.pcb_copper import encode_fixed_weight_matrix
-from n2s.backend.pcb_frontend import summarize_vendor_tia_transient_response
+from n2s.backend.pcb_frontend import (
+    parse_ngspice_complex_ac_wrdata,
+    summarize_vendor_tia_transient_response,
+  )
 from n2s.backend.pcb_network import build_bus_resistance_network
 from n2s.backend.pcb_route import build_resistor_routes
 from n2s.backend.pcb_vendor_network import (
@@ -79,6 +82,7 @@ assert all(math.isfinite(value) for value in operating_points.values())
 # comparisons, not a sequential neutralization experiment.
 feedback_audit = audit_vendor_tia_feedback_topology(deck, report)
 series_injection_results = []
+series_injection_ac_results = []
 for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
     injected_deck, injection_report = generate_vendor_tia_series_voltage_injection_deck(
         deck, report, selected_loop["loop_id"], ac_injection_voltage_v=0.1
@@ -119,6 +123,84 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
         paired_operating_point["current_comparison"],
     )
     assert injection_report["dc_feedback_connectivity_preserved_by_zero_volt_series_source"] is True
+
+    # Execute the candidate AC deck independently after the DC-preservation
+    # gate. Validate the measured series-source voltage polarity/amplitude and
+    # ensure its complex current phasor is exported on the same frequency grid.
+    # This is a source-port observation only, not a Tian return-ratio result.
+    ac_dir = root / "series-injection-ac" / selected_loop["loop_id"]
+    ac_dir.mkdir(parents=True, exist_ok=True)
+    ac_deck_path = ac_dir / "series_injection_candidate.cir"
+    ac_deck_path.write_text(injected_deck, encoding="utf-8")
+    ac_run = subprocess.run(
+        ["ngspice", "-b", ac_deck_path.name],
+        cwd=ac_dir,
+        capture_output=True,
+        text=True,
+    )
+    ac_log = ac_run.stdout + "\n" + ac_run.stderr
+    (ac_dir / "ngspice.log").write_text(ac_log, encoding="utf-8")
+    assert ac_run.returncode == 0, (selected_loop["loop_id"], ac_log)
+    ac_data_path = ac_dir / (
+        f"vendor_tia_series_injection_{selected_loop['loop_id']}_ac.dat"
+    )
+    ac_data = parse_ngspice_complex_ac_wrdata(
+        ac_data_path,
+        vector_names=(
+            "tia_series_injection_voltage",
+            "tia_series_injection_current",
+        ),
+    )
+    ac_frequency = np.asarray(ac_data["frequency_hz"], dtype=np.float64)
+    injected_voltage = np.asarray(
+        ac_data["phasors"]["tia_series_injection_voltage"],
+        dtype=np.complex128,
+    )
+    injected_current = np.asarray(
+        ac_data["phasors"]["tia_series_injection_current"],
+        dtype=np.complex128,
+    )
+    expected_injection_voltage = np.full(
+        ac_frequency.shape, 0.1 + 0.0j, dtype=np.complex128
+    )
+    maximum_injection_voltage_error = float(
+        np.max(np.abs(injected_voltage - expected_injection_voltage))
+    )
+    assert np.allclose(
+        injected_voltage, expected_injection_voltage, rtol=1e-8, atol=1e-10
+    ), (selected_loop["loop_id"], maximum_injection_voltage_error)
+    assert np.all(np.isfinite(injected_current.real))
+    assert np.all(np.isfinite(injected_current.imag))
+    assert float(np.max(np.abs(injected_current))) > 0.0
+    series_injection_ac_results.append({
+        "loop_id": selected_loop["loop_id"],
+        "simulation_performed": True,
+        "ngspice_exit_code": ac_run.returncode,
+        "frequency_sample_count": int(ac_frequency.size),
+        "frequency_range_hz": [
+            float(ac_frequency[0]), float(ac_frequency[-1])
+        ],
+        "measured_source_voltage_maximum_absolute_error_v": (
+            maximum_injection_voltage_error
+        ),
+        "source_current_magnitude_min_a": float(
+            np.min(np.abs(injected_current))
+        ),
+        "source_current_magnitude_max_a": float(
+            np.max(np.abs(injected_current))
+        ),
+        "source_current_sign_convention": (
+            "ngspice i(Vsource), positive into the source positive terminal; "
+            "reported but not independently calibrated as a Tian sign convention"
+        ),
+        "validation": {
+            "passed": True,
+            "source_voltage_polarity_and_amplitude_verified": True,
+            "complex_source_current_export_verified": True,
+            "return_ratio_extracted": False,
+            "stability_conclusion": "not_provided",
+        },
+    })
     series_injection_results.append({
         "sequence_index": loop_index,
         "loop_id": selected_loop["loop_id"],
@@ -163,6 +245,35 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
 )
 assert len(series_injection_results) == feedback_audit["loop_count"]
 assert all(item["validation"]["passed"] for item in series_injection_results)
+assert len(series_injection_ac_results) == feedback_audit["loop_count"]
+assert all(item["validation"]["passed"] for item in series_injection_ac_results)
+(root / "series_injection_ac_source_validation.json").write_text(
+    json.dumps({
+        "schema": "n2s.distributed-copper-series-injection-ac-source-validation/v1",
+        "loop_order": list(feedback_audit["multiport_experiment_manifest"]["loop_order"]),
+        "independent_candidate_runs": series_injection_ac_results,
+        "validation": {
+            "passed": True,
+            "candidate_count": len(series_injection_ac_results),
+            "candidate_count_matches_audit": (
+                len(series_injection_ac_results) == feedback_audit["loop_count"]
+            ),
+            "source_voltage_polarity_and_amplitude_verified": True,
+            "complex_source_current_export_verified": True,
+            "return_ratio_matrix_extracted": False,
+            "sequential_neutralization_verified": False,
+            "stability_conclusion": "not_provided",
+            "scope": (
+                "Independent ngspice AC source-port checks for every audited "
+                "series-injection candidate. The ideal source voltage and "
+                "complex source-current export are checked; source-current "
+                "sign is recorded but not calibrated as a Tian convention. "
+                "No return ratio, loop matrix or stability result is produced."
+            ),
+        },
+    }, indent=2) + "\n",
+    encoding="utf-8",
+)
 
 ac_summaries = []
 transient_summaries = []
