@@ -15,7 +15,7 @@ def _ngspice_ac_response(deck: str, tmp_path: Path, frequencies_hz: np.ndarray) 
 
     data_path = tmp_path / "active_reference_ac.dat"
     ac_deck = tmp_path / "active_reference_ac.cir"
-    # Inject +1 A into n1. V(n1) is then the driving-point impedance.
+    # A current source from ground to n1 injects +1 A into the node.
     ac_deck.write_text(
         deck
         + "\nIAC 0 n1 DC 0 AC 1\n"
@@ -45,7 +45,7 @@ def _ngspice_ac_response(deck: str, tmp_path: Path, frequencies_hz: np.ndarray) 
     if rows.shape[1] == 3:
         response = rows[:, 1] + 1j * rows[:, 2]
     elif rows.shape[1] == 7:
-        # ngspice 45 emits two scale/vector triplets for a complex vector.
+        # ngspice 45.2 writes both the explicit scale and vector scale.
         response = rows[:, -2] + 1j * rows[:, -1]
     else:
         raise AssertionError(
@@ -70,23 +70,18 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(
     frequencies_hz = np.geomspace(1e3, 1e8, 31)
     actual = _ngspice_ac_response(deck, tmp_path, frequencies_hz)
 
-    # Compute Z(jw) = (G + jwC)^-1 from the same matrices that define A.
-    conductance = np.asarray(model["conductance_matrix_siemens"], dtype=float)
-    capacitance = np.asarray(model["capacitance_matrix_farad"], dtype=float)
-    assert conductance.shape == (1, 1)
-    assert capacitance.shape == (1, 1)
-    expected = np.asarray(
-        [
-            np.linalg.solve(
-                conductance + 1j * (2.0 * np.pi * frequency) * capacitance,
-                np.ones(1, dtype=np.complex128),
-            )[0]
-            for frequency in frequencies_hz
-        ],
-        dtype=np.complex128,
-    )
+    # Independent analytical stamp for this one-node fixture:
+    # R contributes 1/R and the VCCS G1 contributes +gm to G[n1,n1].
+    # The one-amp test source therefore gives Z = 1 / (1/R + gm + jwC).
+    gm_token = deck.split("G1", 1)[1].split()[4]
+    gm = float(gm_token[:-1]) * 1e-3 if gm_token.lower().endswith("m") else float(gm_token)
+    g_total = 1.0 / 1000.0 + gm
+    omega = 2.0 * np.pi * frequencies_hz
+    expected = 1.0 / (g_total + 1j * omega * 1e-9)
     np.testing.assert_allclose(actual, expected, rtol=2e-5, atol=1e-8)
 
-    expected_pole = -conductance[0, 0] / capacitance[0, 0]
+    # The extractor's state matrix must yield the same pole as this independent
+    # conductance/capacitance stamp.
+    expected_pole = -g_total / 1e-9
     model_pole = complex(model["poles_per_s"][0]["real"], model["poles_per_s"][0]["imag"])
     assert model_pole == pytest.approx(expected_pole, rel=1e-10, abs=1e-6)
