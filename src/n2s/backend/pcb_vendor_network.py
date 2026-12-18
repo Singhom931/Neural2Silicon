@@ -1894,11 +1894,12 @@ def run_vendor_tia_operating_point_comparison(
     absolute_current_tolerance_a: float = 1e-12,
     relative_current_tolerance: float = 1e-6,
 ) -> dict[str, Any]:
-    """Run paired ngspice operating points and compare node and optional resistor currents.
+    """Run paired ngspice operating points and compare explicit voltage/current probes.
 
-    Resistor current probes use ngspice's @device[i] vector and must name
-    two-terminal resistors present in both decks with identical terminal order.
-    Other device-current types and subcircuit-internal currents are not inferred.
+    Resistor probes use @Rname[i] and must be top-level resistors present in both
+    decks with identical terminal order. Voltage-source probes use i(Vname);
+    a source may be candidate-only when it is introduced by the transformation.
+    Only shared voltage-source probes are compared between runs.
     """
 
     import subprocess
@@ -1931,6 +1932,8 @@ def run_vendor_tia_operating_point_comparison(
             raise ValueError("Resistor current references must be unique ignoring case.")
         seen_resistors.add(reference.casefold())
         normalized_resistors.append(reference)
+    if set(seen_resistors).intersection(seen_voltage_sources if "seen_voltage_sources" in locals() else set()):
+        raise ValueError("Current probe device references must be unique across probe types.")
     if not isinstance(voltage_source_current_references, (list, tuple)):
         raise TypeError("voltage_source_current_references must be a list or tuple.")
     normalized_voltage_sources: list[str] = []
@@ -2186,6 +2189,7 @@ def run_vendor_tia_operating_point_comparison(
             "Only explicitly listed node voltages and (when requested) named top-level resistor and voltage-source currents are compared.",
             "Resistor current probes use ngspice @device[i], positive from the resistor's first listed node to its second.",
             "Voltage-source current probes use ngspice i(Vname) and are positive into the source's positive terminal.",
+            "Candidate-only voltage-source currents are observations of the transformed circuit and have no reference-current comparison.",
             "Resistor terminal order must remain identical in both decks; subcircuit-internal currents are not covered.",
             "The supplied model and deck parameters must be identical except for the intended injection transformation.",
             "A DC operating-point match does not validate AC loop gain, other-loop termination, or stability.",
