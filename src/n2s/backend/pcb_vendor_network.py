@@ -2419,6 +2419,188 @@ def generate_vendor_tia_series_voltage_injection_deck(
     }
 
 
+def validate_vendor_tia_series_voltage_injection_candidate(
+    original_deck_text: str,
+    deck_report: dict[str, Any],
+    candidate_deck_text: str,
+    loop_id: str,
+) -> dict[str, Any]:
+    """Validate a series-injection candidate against its original audited TIA.
+
+    The selected parallel R/C elements must remain present with only their
+    audited positive-side terminal moved to the declared internal node. A
+    zero-DC voltage source must connect the original positive terminal to that
+    node. All other devices and non-device deck structure must be preserved.
+
+    This is a structural contract check, not a simulated DC operating-point
+    comparison, a paired Tian experiment, or a stability qualification.
+    """
+    if not isinstance(candidate_deck_text, str) or not candidate_deck_text.strip():
+        raise ValueError("candidate_deck_text must be a non-empty SPICE deck.")
+    audit = audit_vendor_tia_feedback_topology(original_deck_text, deck_report)
+    matches = [
+        item for item in audit["loops"]
+        if item["loop_id"].casefold() == str(loop_id).casefold()
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"loop_id {loop_id!r} does not identify exactly one audited feedback port.")
+    selected = matches[0]
+    port = selected["candidate_break_port"]
+    positive = port["terminal_positive"]
+    negative = port["terminal_negative"]
+    internal_node = f"N_TIA_SERIES_INJ_{selected['loop_id']}"
+    source_ref = f"V_TIA_SERIES_INJ_{selected['loop_id']}".casefold()
+    selected_refs = {
+        branch["reference"].casefold()
+        for branch in port["branches"]
+    }
+
+    def inventory(deck: str, label: str) -> dict[str, list[str]]:
+        devices: dict[str, list[str]] = {}
+        in_control = False
+        for line_number, raw in enumerate(deck.splitlines(), start=1):
+            line = raw.strip()
+            if not line or line.startswith("*"):
+                continue
+            folded = line.casefold()
+            if folded == ".control":
+                if in_control:
+                    raise ValueError(f"{label} contains a nested .control block.")
+                in_control = True
+                continue
+            if folded == ".endc":
+                if not in_control:
+                    raise ValueError(f"{label} contains an unmatched .endc.")
+                in_control = False
+                continue
+            if in_control or line.startswith("."):
+                continue
+            if line.startswith("+"):
+                raise ValueError(f"{label} contains unsupported continuation syntax.")
+            tokens = line.split()
+            reference = tokens[0].casefold()
+            if reference in devices:
+                raise ValueError(f"{label} contains duplicate device reference {tokens[0]}.")
+            devices[reference] = tokens
+        if in_control:
+            raise ValueError(f"{label} has an unterminated .control block.")
+        return devices
+
+    def non_device_structure(deck: str, label: str) -> list[str]:
+        structure: list[str] = []
+        in_control = False
+        control_seen = False
+        for raw in deck.splitlines():
+            line = raw.strip()
+            if not line or line.startswith("*"):
+                continue
+            folded = " ".join(line.split()).casefold()
+            if folded == ".control":
+                if in_control or control_seen:
+                    raise ValueError(f"{label} contains duplicate or nested .control blocks.")
+                in_control = control_seen = True
+                structure.append(".control")
+                continue
+            if folded == ".endc":
+                if not in_control:
+                    raise ValueError(f"{label} contains an unmatched .endc.")
+                in_control = False
+                structure.append(".endc")
+                continue
+            if line.startswith("+"):
+                raise ValueError(f"{label} contains unsupported continuation syntax.")
+            if in_control or line.startswith("."):
+                structure.append(folded)
+        if in_control:
+            raise ValueError(f"{label} has an unterminated .control block.")
+        return structure
+
+    original = inventory(original_deck_text, "original deck")
+    candidate = inventory(candidate_deck_text, "candidate deck")
+    expected_commands = [
+        f"let tia_series_injection_voltage = v({positive}) - v({internal_node})".casefold(),
+        f"let tia_series_injection_current = i(v_tia_series_inj_{selected['loop_id']})".casefold(),
+        (
+            f"wrdata vendor_tia_series_injection_{selected['loop_id']}_ac.dat "
+            "frequency tia_series_injection_voltage tia_series_injection_current"
+        ).casefold(),
+    ]
+    structure = non_device_structure(candidate_deck_text, "candidate deck")
+    for command in expected_commands:
+        normalized = " ".join(command.split())
+        if structure.count(normalized) != 1:
+            raise ValueError("Candidate is missing or duplicates a required series-injection measurement command.")
+        structure.remove(normalized)
+    if structure != non_device_structure(original_deck_text, "original deck"):
+        raise ValueError("Candidate non-device structure changed or is missing from the original deck.")
+
+    if set(candidate) - set(original) != {source_ref}:
+        raise ValueError("Candidate must add exactly its one series-injection voltage source.")
+    for reference, tokens in original.items():
+        if reference == source_ref:
+            raise ValueError("Original deck already contains the generated series-injection source reference.")
+        if reference in selected_refs:
+            expected = list(tokens)
+            endpoints = [expected[1].casefold(), expected[2].casefold()]
+            if endpoints.count(positive.casefold()) != 1 or endpoints.count(negative.casefold()) != 1:
+                raise ValueError(f"Original feedback element {tokens[0]} no longer spans its audited port.")
+            expected[1 if endpoints[0] == positive.casefold() else 2] = internal_node
+            if candidate.get(reference) != expected:
+                raise ValueError(f"Selected feedback element {tokens[0]} was not relocated exactly as audited.")
+        elif candidate.get(reference) != tokens:
+            raise ValueError(f"Non-selected device {tokens[0]} changed or is missing from candidate deck.")
+
+    source = candidate[source_ref]
+    if (
+        len(source) != 7
+        or source[0][0:1].casefold() != "v"
+        or source[1].casefold() != positive.casefold()
+        or source[2].casefold() != internal_node.casefold()
+        or source[3].casefold() != "dc"
+        or float(source[4]) != 0.0
+        or source[5].casefold() != "ac"
+    ):
+        raise ValueError("Series-injection source terminals or DC/AC declaration differ from the audited contract.")
+    try:
+        amplitude = float(source[6])
+    except ValueError:
+        raise ValueError("Series-injection AC amplitude must be a numeric literal.") from None
+    if not math.isfinite(amplitude) or amplitude <= 0.0:
+        raise ValueError("Series-injection AC amplitude must be positive and finite.")
+
+    return {
+        "schema": "n2s.vendor-tia-series-voltage-injection-candidate-validation/v1",
+        "valid": True,
+        "loop_id": selected["loop_id"],
+        "series_source": {
+            "reference": source[0],
+            "positive_node": source[1],
+            "negative_node": source[2],
+            "dc_voltage_v": 0.0,
+            "ac_voltage_v": amplitude,
+            "orientation_matches_audited_port": True,
+        },
+        "relocated_feedback_elements": sorted(selected_refs),
+        "non_selected_feedback_elements_preserved": sum(
+            len(loop["candidate_break_port"]["branches"])
+            for loop in audit["loops"]
+            if loop["loop_id"].casefold() != selected["loop_id"].casefold()
+        ),
+        "all_other_devices_preserved": True,
+        "dc_feedback_connectivity_structurally_preserved": True,
+        "structural_validation_only": True,
+        "operating_point_equivalence_verified": False,
+        "return_ratio_measured": False,
+        "stability_conclusion": "not_provided",
+        "interpretation": (
+            "The series-injection candidate matches the audited structural contract. "
+            "The retained feedback elements and zero-DC series source preserve a DC "
+            "connection structurally, but electrical bias equivalence, loop isolation, "
+            "return ratio and stability remain unverified."
+        ),
+    }
+
+
 def validate_vendor_tia_voltage_injection_candidate(
     original_deck_text: str,
     deck_report: dict[str, Any],
