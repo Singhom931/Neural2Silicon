@@ -2331,6 +2331,55 @@ def test_passive_rc_spice_extractor_ngspice_pole_crosscheck(tmp_path):
     assert result["all_loops_nulled_base_stability"] == "not_verified"
 
 
+
+def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and_dc_path(
+    prototype, tmp_path
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_series_voltage_injection_deck,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "series_injection_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audited = audit_vendor_tia_feedback_topology(deck, report)
+    selected = audited["loops"][0]
+    generated, result = generate_vendor_tia_series_voltage_injection_deck(
+        deck, report, selected["loop_id"], ac_injection_voltage_v=0.25
+    )
+    devices = {
+        line.split()[0].casefold(): line.split()
+        for line in generated.splitlines()
+        if line.strip() and not line.lstrip().startswith(("*", "."))
+        and not line.lstrip().casefold().startswith(("let ", "wrdata "))
+    }
+    source = "v_tia_series_inj_" + selected["loop_id"].casefold()
+    assert source in devices
+    assert devices[source][1:5] == [
+        result["positive_terminal"], result["injection_node"], "DC", "0"
+    ]
+    assert devices[source][5:] == ["AC", "0.25"]
+    for branch in selected["candidate_break_port"]["branches"]:
+        tokens = devices[branch["reference"].casefold()]
+        assert result["injection_node"].casefold() in [tokens[1].casefold(), tokens[2].casefold()]
+    for loop in audited["loops"][1:]:
+        for branch in loop["candidate_break_port"]["branches"]:
+            assert branch["reference"].casefold() in devices
+    assert result["all_parallel_feedback_elements_preserved"] is True
+    assert result["dc_feedback_connectivity_preserved_by_zero_volt_series_source"] is True
+    assert result["simulation_performed"] is False
+    assert result["return_ratio_measured"] is False
+    assert "wrdata vendor_tia_series_injection_" in generated
+
+
+
 def test_vendor_tia_voltage_injection_cut_deck_removes_only_selected_parallel_feedback_port(
     prototype, tmp_path
 ):
