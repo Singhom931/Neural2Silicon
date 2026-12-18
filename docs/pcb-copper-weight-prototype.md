@@ -249,3 +249,6 @@ The unit test recomputes each per-file digest from the generated files and
 recomputes the aggregate bundle digest. This checks the fingerprint mechanism
 against the exact bytes written by the package generator, rather than merely
 checking digest formatting.
+
+
+The passive AC comparator now requires numerical mesh evidence rather than accepting a lone `mesh_converged: true`: at least two refinement runs, the maximum elementwise relative change in the 12-port admittance, measured maximum absolute change, and separately approved relative/absolute thresholds. Both measured changes must satisfy the supplied thresholds. The handoff's suggested 2% remains explicitly unapproved; the comparator does not assume it as a design requirement. These fields remain operator-supplied evidence and must be backed by retained SIwave projects, mesh settings and raw matrices.
