@@ -1750,6 +1750,50 @@ def compare_vendor_tia_operating_point_currents(
     }
 
 
+def parse_ngspice_operating_point_branch_currents(
+    console_output: str,
+    device_references: list[str] | tuple[str, ...],
+) -> dict[str, float]:
+    """Parse ngspice DC currents for explicitly named top-level devices.
+
+    Current polarity follows ngspice's element convention (positive into the
+    first terminal for voltage-source/device branch-current vectors, as
+    represented by the simulator's i(device) expression). The function does
+    not infer equivalent polarity across different device types or subcircuit
+    internals; use the same device reference, terminal order and model in both
+    decks. Values are returned in amperes.
+    """
+    if not isinstance(console_output, str) or not console_output.strip():
+        raise ValueError("console_output must be non-empty ngspice text.")
+    if not isinstance(device_references, (list, tuple)) or not device_references:
+        raise ValueError("device_references must contain at least one device.")
+    names: list[str] = []
+    seen: set[str] = set()
+    for reference in device_references:
+        if not isinstance(reference, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", reference):
+            raise ValueError("Every device reference must be a simple SPICE identifier.")
+        if reference.casefold() in seen:
+            raise ValueError("Device references must be unique ignoring case.")
+        seen.add(reference.casefold())
+        names.append(reference)
+
+    currents: dict[str, float] = {}
+    for reference in names:
+        match = re.search(
+            rf"(?im)^\\s*i\\(\\s*{re.escape(reference)}\\s*\\)\\s*=\\s*"
+            rf"([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?)",
+            console_output,
+        )
+        if not match:
+            raise ValueError(f"ngspice output did not contain i({reference}).")
+        value = float(match.group(1))
+        if not math.isfinite(value):
+            raise ValueError(f"ngspice returned non-finite i({reference}).")
+        currents[reference] = value
+    return currents
+
+
+
 def run_vendor_tia_operating_point_comparison(
     reference_deck_text: str,
     candidate_deck_text: str,
