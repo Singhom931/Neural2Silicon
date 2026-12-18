@@ -867,20 +867,11 @@ def analyze_nyquist_stability(
     contour_complete: bool,
     origin_tolerance: float = 1e-12,
 ) -> dict[str, Any]:
-    """Apply Nyquist's argument principle to a complete RHP determinant contour.
+    """Count argument-principle zeros without asserting physical stability.
 
-    The caller supplies the closed contour of det(I + L(s)) in the standard
-    right-half-plane Nyquist orientation: the imaginary axis runs from
-    -j*infinity to +j*infinity and the contour closes through the RHP
-    semicircle. With the repository's CCW-positive image winding convention,
-    the RHP zero count is Z = P - winding, where P is the separately
-    established number of open-loop RHP poles (counted with multiplicity).
-
-    This helper never constructs the contour or determines P. It refuses to
-    classify stability unless the caller explicitly attests that the contour
-    is complete and supplies a non-negative integer pole count. A sampled
-    contour is only as trustworthy as its frequency coverage, interpolation,
-    asymptotic closure, and source measurements.
+    The completeness flag is caller-attested metadata only. It is not
+    independent evidence that the contour, pole count, loop matrix, or
+    underlying circuit model is valid.
     """
     if type(open_loop_rhp_pole_count) is not int or open_loop_rhp_pole_count < 0:
         raise ValueError("open_loop_rhp_pole_count must be a non-negative integer.")
@@ -897,29 +888,21 @@ def analyze_nyquist_stability(
             "Nyquist winding and open-loop RHP pole count are inconsistent "
             "with the supplied RHP contour orientation."
         )
-    classified = contour_complete
-    if classified:
-        classification = (
-            "asymptotically_stable"
-            if closed_loop_rhp_zero_count == 0
-            else "unstable"
-        )
-    else:
-        classification = "not_classified_incomplete_contour"
     return {
         "schema": "n2s.nyquist-stability-accounting/v1",
         "contour_complete_attested": contour_complete,
         "open_loop_rhp_pole_count": open_loop_rhp_pole_count,
         "winding_number_ccw_positive": winding["winding_number_ccw_positive"],
         "closed_loop_rhp_zero_count": closed_loop_rhp_zero_count,
-        "classification": classification,
-        "stability_conclusion_provided": bool(classified),
+        "classification": "not_classified_unvalidated_evidence",
+        "stability_conclusion_provided": False,
         "nyquist_count": winding,
         "interpretation": (
-            "Argument-principle accounting for the caller-supplied determinant "
-            "contour only. The helper does not validate the physical loop-gain "
-            "matrix, contour sampling/closure, open-loop pole count, all-loops-"
-            "nulled base circuit, or any vendor-TIA measurement."
+            "Argument-principle count for caller-supplied determinant samples "
+            "only. Completeness is self-attested and not independently checked. "
+            "The helper does not validate the physical loop-gain matrix, "
+            "contour sampling/closure, open-loop pole count, all-loops-nulled "
+            "base circuit, or any vendor-TIA measurement."
         ),
     }
 
