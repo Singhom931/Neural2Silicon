@@ -898,6 +898,17 @@ def test_run_sequential_multi_loop_tian_analysis_normalizes_neutralized_source_r
             experiments, tmp_path / "mixed_case_sequence"
         )
 
+    # Canonical source identifiers are uppercase; case folding is only for
+    # parsing existing deck declarations, not for caller metadata contracts.
+    malformed = [dict(item) for item in experiments]
+    malformed[1] = dict(malformed[1])
+    malformed[1]["neutralized_source_refs"] = ["V_INJ_A", "I_INJ_A"]
+    malformed[1]["source_refs"] = ["v_inj_b", "I_INJ_B"]
+    with pytest.raises(ValueError, match="source_refs must contain"):
+        pcb_frontend.run_sequential_multi_loop_tian_analysis(
+            malformed, tmp_path / "lower_case_source_sequence"
+        )
+
 
 def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_before_simulation(
     tmp_path, monkeypatch
