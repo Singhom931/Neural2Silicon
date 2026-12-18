@@ -418,6 +418,82 @@ def validate_vendor_tia_multiport_feedback_cut_plan(
         ),
     }
 
+def generate_vendor_tia_multiport_voltage_injection_cut_decks(
+    deck_text: str,
+    deck_report: dict[str, Any],
+    *,
+    dc_restoration_resistance_ohm: float = 1e9,
+    ac_injection_voltage_v: float = 1.0,
+) -> dict[str, Any]:
+    """Generate one independent voltage-cut deck for each audited feedback loop.
+
+    This ordered batch does not compose the cuts into one sequentially nulled
+    circuit. Other-loop termination, paired current injection, operating-point
+    equivalence, return-ratio extraction and stability remain unverified.
+    """
+    audit = audit_vendor_tia_feedback_topology(deck_text, deck_report)
+    manifest = audit.get("multiport_experiment_manifest")
+    if not isinstance(manifest, dict):
+        raise ValueError("Fresh topology audit did not produce a multiport manifest.")
+    manifest_validation = validate_vendor_tia_feedback_manifest_against_audit(
+        deck_text, deck_report, manifest
+    )
+    loop_order = manifest.get("loop_order")
+    if (
+        not isinstance(loop_order, list)
+        or not loop_order
+        or any(not isinstance(item, str) or not item for item in loop_order)
+        or len(loop_order) != len(set(loop_order))
+        or len(loop_order) != len(audit.get("loops", []))
+    ):
+        raise ValueError("Audited multiport manifest has an invalid loop order.")
+
+    candidates = []
+    for index, loop_id in enumerate(loop_order):
+        candidate_deck, candidate_report = generate_vendor_tia_voltage_injection_cut_deck(
+            deck_text,
+            deck_report,
+            loop_id,
+            dc_restoration_resistance_ohm=dc_restoration_resistance_ohm,
+            ac_injection_voltage_v=ac_injection_voltage_v,
+        )
+        if (
+            candidate_report.get("loop_id") != loop_id
+            or candidate_report.get("remaining_feedback_ports_unchanged") is not True
+        ):
+            raise ValueError(f"Candidate for loop {loop_id!r} violates the audited loop contract.")
+        candidates.append({
+            "sequence_index": index,
+            "loop_id": loop_id,
+            "deck_text": candidate_deck,
+            "report": candidate_report,
+            "previously_neutralized_loops": [],
+            "remaining_loops_termination_status": "not_verified",
+            "sequential_neutralization_verified": False,
+        })
+
+    return {
+        "schema": "n2s.vendor-tia-multiport-voltage-injection-candidates/v1",
+        "dimension": len(candidates),
+        "loop_order": list(loop_order),
+        "manifest_validation": manifest_validation,
+        "candidates": candidates,
+        "candidate_decks_generated": True,
+        "simulations_performed": False,
+        "paired_current_injection_decks_generated": False,
+        "sequential_neutralization_verified": False,
+        "return_ratio_matrix_measured": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "hardware_qualification": False,
+        "interpretation": (
+            "One independent cut candidate was generated for each audited feedback "
+            "port. These are not combined sequential experiments; remaining-loop "
+            "termination, paired current injection, bias matching, return-ratio "
+            "extraction and stability have not been validated."
+        ),
+    }
+
+
 def validate_vendor_tia_feedback_manifest_against_audit(
     deck_text: str,
     deck_report: dict[str, Any],
