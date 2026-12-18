@@ -591,3 +591,25 @@ large-arc closure, and the open-loop RHP pole count. A stability conclusion
 requires independently validated circuit-derived loop data, pole count and
 complete contour. This helper does not validate a vendor TIA loop break,
 the all-loops-nulled base, or any physical amplifier.
+
+## Candidate-deck structural preservation audit
+
+The voltage-injection candidate validator now compares more than device
+inventories. It also captures the original deck's non-device structure:
+SPICE directives, the `.control` / `.endc` delimiters, and simulator-control
+commands. The candidate must preserve this structure exactly after removing
+only the three measurement commands intentionally inserted by
+`generate_vendor_tia_voltage_injection_cut_deck()`.
+
+This catches accidental or malicious changes to model includes, simulator
+options, temperature/directive settings, analysis commands, and existing
+control commands that a device-only comparison would miss. Regression tests
+mutate a simulator option and inject an extra control command; both must be
+rejected. The ordinary device-inventory checks continue to ensure that only
+the selected feedback branch is removed and the declared injection source
+and DC-restoration resistor are added.
+
+The check is still a textual structural audit of the supported generated
+SPICE subset. It does not parse arbitrary SPICE semantics, compare simulated
+operating points, prove termination adequacy, or establish loop gain or
+stability. The candidate remains an experiment-deck construction aid only.
