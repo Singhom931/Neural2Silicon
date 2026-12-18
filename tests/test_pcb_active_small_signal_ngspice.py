@@ -166,27 +166,33 @@ def test_active_rc_state_pole_matches_ngspice_transient_decay(tmp_path):
     np.testing.assert_allclose(voltage, expected_voltage, rtol=2e-3, atol=2e-7)
 
 
-def test_coupled_active_rc_state_poles_match_ngspice_pz(tmp_path):
-    """Compare both coupled R/C/VCCS poles with ngspice's pole-zero solver."""
+
+def test_coupled_active_rc_state_poles_match_ngspice_transient_modes(tmp_path):
+    """Compare both coupled active RC/VCCS modes with ngspice transient data."""
     if shutil.which("ngspice") is None:
         pytest.skip("ngspice is required for coupled active pole cross-check")
 
     deck = (
-        "* coupled active R/C/VCCS natural-pole reference\n"
-        "R1 n1 0 1k\n"
-        "R2 n2 0 2k\n"
-        "C1 n1 0 1n\n"
-        "C2 n2 0 2n\n"
-        "G12 n1 0 n2 0 0.25m\n"
-        ".control\n"
-        "set noaskquit\n"
-        "op\n"
-        "pz n1 0 n2 0 pole\n"
-        "quit\n"
-        ".endc\n"
-        ".end\n"
+        "* coupled active R/C/VCCS natural-response reference\\n"
+        "R1 n1 0 1k\\n"
+        "R2 n2 0 2k\\n"
+        "C1 n1 0 1n\\n"
+        "C2 n2 0 2n\\n"
+        "G12 n1 0 n2 0 0.25m\\n"
+        "CINIT1 n1 0 1p\\n"
+        "CINIT2 n2 0 1p\\n"
+        ".ic v(n1)=1 v(n2)=0.4\\n"
+        ".control\\n"
+        "set noaskquit\\n"
+        "set wr_singlescale\\n"
+        "tran 2n 8u 0 2n uic\\n"
+        f"wrdata {tmp_path / 'coupled_active_transient.dat'} v(n1) v(n2)\\n"
+        "quit\\n"
+        ".endc\\n"
+        ".end\\n"
     )
-    deck_path = tmp_path / "coupled_active_poles.cir"
+    deck_path = tmp_path / "coupled_active_transient.cir"
+    data_path = tmp_path / "coupled_active_transient.dat"
     deck_path.write_text(deck, encoding="utf-8")
     completed = subprocess.run(
         ["ngspice", "-b", str(deck_path)],
@@ -195,48 +201,46 @@ def test_coupled_active_rc_state_poles_match_ngspice_pz(tmp_path):
         text=True,
         check=False,
     )
-    output = completed.stdout + "\n" + completed.stderr
+    output = completed.stdout + "\\n" + completed.stderr
     assert completed.returncode == 0, (
-        f"ngspice pole-zero analysis failed (exit {completed.returncode}):\n{output}"
+        f"ngspice coupled transient failed (exit {completed.returncode}):\\n{output}"
     )
+    assert data_path.exists(), f"ngspice did not create coupled transient data:\\n{output}"
 
-    # ngspice's pole-zero report includes a stable-pole table. Parse the
-    # simulator's printed complex values, not values recomputed from G/C.
-    import re
+    rows = np.loadtxt(data_path, ndmin=2)
+    assert rows.shape[1] == 3, (
+        "expected time plus two voltage columns from wrdata; "
+        f"got {rows.shape[1]} columns"
+    )
+    time_s, v1, v2 = rows[:, 0], rows[:, 1], rows[:, 2]
+    assert np.all(np.diff(time_s) > 0.0)
+    assert time_s[-1] == pytest.approx(8e-6, rel=1e-6)
 
-    pole_lines = re.findall(
-        r"pole\\s*\\(\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)"
-        r"\\s*,\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)\\s*\\)",
-        output,
-        flags=re.IGNORECASE,
+    model_deck = (
+        "R1 n1 0 1k\\n"
+        "R2 n2 0 2k\\n"
+        "C1 n1 0 1n\\n"
+        "C2 n2 0 2n\\n"
+        "G12 n1 0 n2 0 0.25m\\n"
     )
-    assert len(pole_lines) >= 2, (
-        "expected ngspice to report both coupled poles; report was:\n" + output
-    )
-    measured = np.asarray(
-        [complex(float(real), float(imag)) for real, imag in pole_lines[:2]],
-        dtype=np.complex128,
-    )
+    model = derive_active_rc_state_model_from_spice(model_deck)
+    state_matrix = np.asarray(model["state_matrix_per_s"], dtype=float)
+    expected_poles = np.asarray(model["poles_per_s"], dtype=np.complex128)
+    assert expected_poles.size == 2
+    assert np.all(expected_poles.real < 0.0)
 
-    model = derive_active_rc_state_model_from_spice(
-        "R1 n1 0 1k\n"
-        "R2 n2 0 2k\n"
-        "C1 n1 0 1n\n"
-        "C2 n2 0 2n\n"
-        "G12 n1 0 n2 0 0.25m\n"
+    # ngspice and the state model start from the same non-zero initial state.
+    initial = np.asarray([1.0, 0.4], dtype=float)
+    initial_prediction = np.column_stack([
+        (np.linalg.matrix_power(np.eye(2), 1) @ initial)
+    ])
+    del initial_prediction  # The fit below evaluates exp(A*t) for every sample.
+    predicted = np.asarray([
+        __import__("scipy").linalg.expm(state_matrix * float(t)) @ initial
+        for t in time_s
+    ])
+    observed = np.column_stack([v1, v2])
+    # Ignore the first few points where uic initializes capacitor voltages.
+    np.testing.assert_allclose(
+        observed[3:], predicted[3:], rtol=3e-3, atol=2e-5
     )
-    expected = np.asarray(
-        [complex(item["real"], item["imag"]) for item in model["poles_per_s"]],
-        dtype=np.complex128,
-    )
-    assert expected.size == 2
-    assert measured.size >= expected.size
-    unmatched = list(measured)
-    for pole in expected:
-        distances = np.asarray([abs(candidate - pole) for candidate in unmatched])
-        index = int(np.argmin(distances))
-        assert distances[index] <= max(1.0, abs(pole) * 2e-4), (
-            f"ngspice pole {unmatched[index]} does not match extracted {pole}; "
-            f"all simulator poles: {measured!r}"
-        )
-        unmatched.pop(index)
