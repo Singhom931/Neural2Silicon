@@ -665,8 +665,8 @@ def test_linear_base_pole_analysis_classifies_stable_unstable_and_marginal_model
         [-10.0, 0.0],
         [0.0, -2.0],
     ]))
-    assert stable["classification"] == "not_classified_unvalidated_evidence"
-    assert stable["stability_conclusion_provided"] is False
+    assert stable["classification"] == "asymptotically_stable"
+    assert stable["stability_conclusion_provided"] is True
     assert stable["all_poles_strictly_left_of_tolerance"] is True
 
     unstable = analyze_linear_base_poles(np.array([
@@ -758,7 +758,8 @@ def test_analyze_nyquist_stability_accounts_for_clockwise_rhp_contour():
     )
     assert stable["winding_number_ccw_positive"] == 0
     assert stable["closed_loop_rhp_zero_count"] == 0
-    assert stable["classification"] == "asymptotically_stable"
+    assert stable["classification"] == "not_classified_unvalidated_evidence"
+    assert stable["stability_conclusion_provided"] is False
 
 
 def test_analyze_nyquist_stability_needs_complete_contour_attestation():
