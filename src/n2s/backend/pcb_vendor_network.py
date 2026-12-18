@@ -1559,6 +1559,145 @@ def audit_vendor_tia_feedback_topology(
     }
 
 
+def generate_vendor_tia_series_voltage_injection_deck(
+    deck_text: str,
+    deck_report: dict[str, Any],
+    loop_id: str,
+    *,
+    ac_injection_voltage_v: float = 1.0,
+) -> tuple[str, dict[str, Any]]:
+    """Insert an AC voltage source in series with one complete feedback branch.
+
+    The audited parallel R/C feedback elements are moved together to an
+    internal node. An ideal source with DC=0 is inserted between the original
+    positive terminal and that node. Its zero-volt DC operating point preserves
+    the original feedback connectivity; its AC value provides series injection.
+    This is a topology-preserving candidate, not a return-ratio extractor.
+    """
+    if not isinstance(loop_id, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", loop_id):
+        raise ValueError("loop_id must be a simple audited loop identifier.")
+    if (
+        isinstance(ac_injection_voltage_v, bool)
+        or not isinstance(ac_injection_voltage_v, (int, float))
+        or not math.isfinite(float(ac_injection_voltage_v))
+        or ac_injection_voltage_v <= 0
+    ):
+        raise ValueError("ac_injection_voltage_v must be a finite positive number.")
+
+    audit = audit_vendor_tia_feedback_topology(deck_text, deck_report)
+    matches = [item for item in audit["loops"] if item["loop_id"].casefold() == loop_id.casefold()]
+    if len(matches) != 1:
+        raise ValueError(f"loop_id {loop_id!r} does not identify exactly one audited feedback port.")
+    port = matches[0]["candidate_break_port"]
+    positive = port["terminal_positive"]
+    negative = port["terminal_negative"]
+    branch_refs = {item["reference"].casefold() for item in port["branches"]}
+    source_ref = f"V_TIA_SERIES_INJ_{loop_id}"
+    internal_node = f"N_TIA_SERIES_INJ_{loop_id}"
+
+    occupied_refs: set[str] = set()
+    occupied_nodes: set[str] = set()
+    control_count = endc_count = ac_count = 0
+    in_control = False
+    moved: set[str] = set()
+    output: list[str] = []
+    for line_number, raw_line in enumerate(deck_text.splitlines(), start=1):
+        stripped = raw_line.strip()
+        folded = stripped.casefold()
+        if folded == ".control":
+            control_count += 1
+            if control_count != 1 or in_control:
+                raise ValueError("Series-injection deck requires exactly one balanced .control block.")
+            in_control = True
+            output.append(raw_line)
+            continue
+        if folded == ".endc":
+            endc_count += 1
+            if not in_control or endc_count != 1:
+                raise ValueError("SPICE .endc without .control in source deck.")
+            in_control = False
+            output.append(raw_line)
+            continue
+        if not in_control and stripped and not stripped.startswith(("*", ".")):
+            tokens = stripped.split()
+            reference = tokens[0].casefold()
+            if reference in occupied_refs:
+                raise ValueError(f"Duplicate device reference {tokens[0]!r} in source deck.")
+            occupied_refs.add(reference)
+            if len(tokens) >= 3:
+                occupied_nodes.update(token.casefold() for token in tokens[1:3])
+            if reference in branch_refs:
+                if len(tokens) < 4:
+                    raise ValueError(f"Malformed audited feedback element {tokens[0]!r}.")
+                endpoints = [tokens[1].casefold(), tokens[2].casefold()]
+                if endpoints.count(positive.casefold()) != 1 or endpoints.count(negative.casefold()) != 1:
+                    raise ValueError(f"Feedback element {tokens[0]!r} no longer spans the audited port.")
+                tokens[1 if endpoints[0] == positive.casefold() else 2] = internal_node
+                output.append(" ".join(tokens))
+                moved.add(reference)
+                continue
+            output.append(raw_line)
+            continue
+        if in_control and re.fullmatch(r"ac\s+dec\s+100\s+1\s+100meg", folded):
+            ac_count += 1
+            output.append(raw_line)
+            output.extend([
+                f"let tia_series_injection_voltage = v({positive}) - v({internal_node})",
+                f"let tia_series_injection_current = i({source_ref})",
+                f'wrdata vendor_tia_series_injection_{loop_id}_ac.dat frequency tia_series_injection_voltage tia_series_injection_current',
+            ])
+            continue
+        output.append(raw_line)
+
+    if control_count != 1 or endc_count != 1 or in_control:
+        raise ValueError("Source deck must contain exactly one balanced .control/.endc block.")
+    if ac_count != 1:
+        raise ValueError("Source deck must contain one supported AC analysis command.")
+    if moved != branch_refs:
+        raise ValueError(f"Could not relocate every audited parallel feedback element: {sorted(branch_refs - moved)}.")
+    if source_ref.casefold() in occupied_refs:
+        raise ValueError("Generated series-injection source reference collides with an existing device.")
+    if internal_node.casefold() in occupied_nodes:
+        raise ValueError("Generated series-injection node collides with an existing SPICE node.")
+    control_index = next((i for i, line in enumerate(output) if line.strip().casefold() == ".control"), None)
+    if control_index is None:
+        raise ValueError("Source deck .control insertion point is missing.")
+    output.insert(control_index, f"{source_ref} {positive} {internal_node} DC 0 AC {float(ac_injection_voltage_v):.12g}")
+    generated = "\n".join(output)
+    if not generated.endswith("\n"):
+        generated += "\n"
+    return generated, {
+        "schema": "n2s.vendor-tia-series-voltage-injection-deck/v1",
+        "loop_id": loop_id,
+        "port_id": port["port_id"],
+        "positive_terminal": positive,
+        "negative_terminal": negative,
+        "injection_node": internal_node,
+        "injection_source": {
+            "reference": source_ref,
+            "positive_node": positive,
+            "negative_node": internal_node,
+            "dc_voltage_v": 0.0,
+            "ac_voltage_v": float(ac_injection_voltage_v),
+            "current_sign_convention": f"positive {source_ref} current flows from {positive} to {internal_node}",
+        },
+        "relocated_feedback_elements": [item["reference"] for item in port["branches"]],
+        "all_parallel_feedback_elements_preserved": True,
+        "dc_feedback_connectivity_preserved_by_zero_volt_series_source": True,
+        "simulation_performed": False,
+        "return_ratio_measured": False,
+        "operating_point_match_verified": False,
+        "other_loop_terminations_verified": False,
+        "stability_conclusion": "not_provided",
+        "interpretation": (
+            "Series-injection topology candidate: every audited parallel feedback "
+            "element is retained and moved to the internal node; an ideal zero-DC "
+            "source is inserted in series. DC connectivity is structurally preserved, "
+            "but operating-point equivalence, probe polarity and return ratio remain unverified."
+        ),
+    }
+
+
 def generate_vendor_tia_voltage_injection_cut_deck(
     deck_text: str,
     deck_report: dict[str, Any],
