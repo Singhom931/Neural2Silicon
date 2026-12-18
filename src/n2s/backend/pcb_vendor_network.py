@@ -1802,14 +1802,17 @@ def run_vendor_tia_operating_point_comparison(
     *,
     absolute_tolerance_v: float = 1e-9,
     relative_tolerance: float = 1e-6,
+    resistor_current_references: list[str] | tuple[str, ...] = (),
+    absolute_current_tolerance_a: float = 1e-12,
+    relative_current_tolerance: float = 1e-6,
 ) -> dict[str, Any]:
-    """Run two ngspice DC operating points and compare named node voltages.
+    """Run paired ngspice operating points and compare node and optional resistor currents.
 
-    Both decks are written into isolated subdirectories and run with ngspice
-    batch mode. Their original analysis control blocks are replaced by an
-    explicit operating-point probe block. The decks must contain exactly one
-    simple .include directive so model dependencies resolve independently.
+    Resistor current probes use ngspice's @device[i] vector and must name
+    two-terminal resistors present in both decks with identical terminal order.
+    Other device-current types and subcircuit-internal currents are not inferred.
     """
+
     import subprocess
     import shutil
     from pathlib import Path
@@ -1829,6 +1832,23 @@ def run_vendor_tia_operating_point_comparison(
             raise ValueError("Probe node names must be unique ignoring case.")
         seen_nodes.add(node.casefold())
         normalized_nodes.append(node)
+    if not isinstance(resistor_current_references, (list, tuple)):
+        raise TypeError("resistor_current_references must be a list or tuple.")
+    normalized_resistors: list[str] = []
+    seen_resistors: set[str] = set()
+    for reference in resistor_current_references:
+        if not isinstance(reference, str) or not re.fullmatch(r"R[A-Za-z0-9_]*", reference, re.IGNORECASE):
+            raise ValueError("Current probes must identify simple resistor references.")
+        if reference.casefold() in seen_resistors:
+            raise ValueError("Resistor current references must be unique ignoring case.")
+        seen_resistors.add(reference.casefold())
+        normalized_resistors.append(reference)
+    for name, value in (
+        ("absolute_current_tolerance_a", absolute_current_tolerance_a),
+        ("relative_current_tolerance", relative_current_tolerance),
+    ):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"{name} must be finite and non-negative.")
     executable = shutil.which("ngspice")
     if executable is None:
         raise RuntimeError("ngspice is required for paired operating-point comparison.")
@@ -1863,6 +1883,9 @@ def run_vendor_tia_operating_point_comparison(
                 output.append("op")
                 for node in normalized_nodes:
                     output.append(f"print v({node})")
+                for reference in normalized_resistors:
+                    output.append(f"let n2s_current_{reference.casefold()} = @{reference.casefold()}[i]")
+                    output.append(f"print n2s_current_{reference.casefold()}")
                 output.extend(["quit", ".endc"])
                 continue
             if folded == ".endc":
@@ -1892,7 +1915,7 @@ def run_vendor_tia_operating_point_comparison(
     reference_path = prepare(reference_deck_text, "reference", root / "reference")
     candidate_path = prepare(candidate_deck_text, "candidate", root / "candidate")
 
-    def execute(path: Path, label: str) -> tuple[dict[str, float], str]:
+    def execute(path: Path, label: str) -> tuple[dict[str, float], dict[str, float], str]:
         completed = subprocess.run(
             [executable, "-b", str(path)],
             cwd=path.parent,
@@ -1920,18 +1943,41 @@ def run_vendor_tia_operating_point_comparison(
             if not math.isfinite(value):
                 raise ValueError(f"{label} ngspice returned non-finite v({node}).")
             values[node] = value
-        return values, console
+        currents: dict[str, float] = {}
+        for reference in normalized_resistors:
+            vector_name = f"n2s_current_{reference.casefold()}"
+            current_match = re.search(
+                rf"(?im)^\\s*{re.escape(vector_name)}\\s*=\\s*"
+                rf"([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?)",
+                console,
+            )
+            if not current_match:
+                raise ValueError(f"{label} ngspice output did not contain resistor current {reference}.")
+            current = float(current_match.group(1))
+            if not math.isfinite(current):
+                raise ValueError(f"{label} ngspice returned non-finite current for {reference}.")
+            currents[reference] = current
+        return values, currents, console
 
-    reference_values, _ = execute(reference_path, "reference")
-    candidate_values, _ = execute(candidate_path, "candidate")
+    reference_values, reference_currents, _ = execute(reference_path, "reference")
+    candidate_values, candidate_currents, _ = execute(candidate_path, "candidate")
     comparison = compare_vendor_tia_operating_points(
         reference_values,
         candidate_values,
         absolute_tolerance_v=absolute_tolerance_v,
         relative_tolerance=relative_tolerance,
     )
+    current_comparison = None
+    if normalized_resistors:
+        current_comparison = compare_vendor_tia_operating_point_currents(
+            reference_currents,
+            candidate_currents,
+            absolute_tolerance_a=absolute_current_tolerance_a,
+            relative_tolerance=relative_current_tolerance,
+        )
+    all_passed = comparison["passed"] and (current_comparison is None or current_comparison["passed"])
     return {
-        "schema": "n2s.vendor-tia-operating-point-simulation-comparison/v1",
+        "schema": "n2s.vendor-tia-operating-point-simulation-comparison/v2",
         "engine": "ngspice",
         "simulation_performed": True,
         "reference_deck": str(reference_path),
@@ -1939,9 +1985,13 @@ def run_vendor_tia_operating_point_comparison(
         "reference_operating_points_v": reference_values,
         "candidate_operating_points_v": candidate_values,
         "comparison": comparison,
-        "operating_point_match_verified": comparison["passed"],
+        "reference_resistor_currents_a": reference_currents,
+        "candidate_resistor_currents_a": candidate_currents,
+        "current_comparison": current_comparison,
+        "operating_point_match_verified": all_passed,
         "limitations": [
-            "Only explicitly listed node voltages are compared; device currents and unlisted nodes are not covered.",
+            "Only explicitly listed node voltages and (when requested) named top-level resistor currents are compared.",
+            "Resistor terminal order must remain identical in both decks; voltage-source currents and subcircuit-internal currents are not covered.",
             "The supplied model and deck parameters must be identical except for the intended injection transformation.",
             "A DC operating-point match does not validate AC loop gain, other-loop termination, or stability.",
         ],
