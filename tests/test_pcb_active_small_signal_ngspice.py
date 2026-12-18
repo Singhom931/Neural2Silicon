@@ -172,19 +172,19 @@ def test_coupled_active_rc_state_poles_match_ngspice_pz(tmp_path):
         pytest.skip("ngspice is required for coupled active pole cross-check")
 
     deck = (
-        "* coupled active R/C/VCCS natural-pole reference\\n"
-        "R1 n1 0 1k\\n"
-        "R2 n2 0 2k\\n"
-        "C1 n1 0 1n\\n"
-        "C2 n2 0 2n\\n"
-        "G12 n1 0 n2 0 0.25m\\n"
-        ".control\\n"
-        "set noaskquit\\n"
-        "op\\n"
-        "pz n1 0 n2 0 pole\\n"
-        "quit\\n"
-        ".endc\\n"
-        ".end\\n"
+        "* coupled active R/C/VCCS natural-pole reference\n"
+        "R1 n1 0 1k\n"
+        "R2 n2 0 2k\n"
+        "C1 n1 0 1n\n"
+        "C2 n2 0 2n\n"
+        "G12 n1 0 n2 0 0.25m\n"
+        ".control\n"
+        "set noaskquit\n"
+        "op\n"
+        "pz n1 0 n2 0 pole\n"
+        "quit\n"
+        ".endc\n"
+        ".end\n"
     )
     deck_path = tmp_path / "coupled_active_poles.cir"
     deck_path.write_text(deck, encoding="utf-8")
@@ -195,9 +195,9 @@ def test_coupled_active_rc_state_poles_match_ngspice_pz(tmp_path):
         text=True,
         check=False,
     )
-    output = completed.stdout + "\\n" + completed.stderr
+    output = completed.stdout + "\n" + completed.stderr
     assert completed.returncode == 0, (
-        f"ngspice pole-zero analysis failed (exit {completed.returncode}):\\n{output}"
+        f"ngspice pole-zero analysis failed (exit {completed.returncode}):\n{output}"
     )
 
     # ngspice's pole-zero report includes a stable-pole table. Parse the
@@ -205,13 +205,13 @@ def test_coupled_active_rc_state_poles_match_ngspice_pz(tmp_path):
     import re
 
     pole_lines = re.findall(
-        r"pole\\s*\\(\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)"
-        r"\\s*,\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)\\s*\\)",
+        r"pole\s*\(\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)"
+        r"\s*,\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)\s*\)",
         output,
         flags=re.IGNORECASE,
     )
     assert len(pole_lines) >= 2, (
-        "expected ngspice to report both coupled poles; report was:\\n" + output
+        "expected ngspice to report both coupled poles; report was:\n" + output
     )
     measured = np.asarray(
         [complex(float(real), float(imag)) for real, imag in pole_lines[:2]],
@@ -219,11 +219,11 @@ def test_coupled_active_rc_state_poles_match_ngspice_pz(tmp_path):
     )
 
     model = derive_active_rc_state_model_from_spice(
-        "R1 n1 0 1k\\n"
-        "R2 n2 0 2k\\n"
-        "C1 n1 0 1n\\n"
-        "C2 n2 0 2n\\n"
-        "G12 n1 0 n2 0 0.25m\\n"
+        "R1 n1 0 1k\n"
+        "R2 n2 0 2k\n"
+        "C1 n1 0 1n\n"
+        "C2 n2 0 2n\n"
+        "G12 n1 0 n2 0 0.25m\n"
     )
     expected = np.asarray(
         [complex(item["real"], item["imag"]) for item in model["poles_per_s"]],
