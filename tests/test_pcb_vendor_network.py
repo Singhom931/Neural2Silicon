@@ -708,17 +708,17 @@ def test_sequential_tian_source_audit_requires_matching_voltage_current_loop_ids
 
     voltage = tmp_path / "voltage.cir"
     current = tmp_path / "current.cir"
-    common = "R1 in out 1k\\n"
+    common = "R1 in out 1k\n"
     voltage.write_text(
         common
-        + "V_INJ_LOOP_A in 0 DC 0 AC 1\\n"
-        + "I_INJ_LOOP_B out 0 DC 0 AC 0\\n",
+        + "V_INJ_LOOP_A in 0 DC 0 AC 1\n"
+        + "I_INJ_LOOP_B out 0 DC 0 AC 0\n",
         encoding="utf-8",
     )
     current.write_text(
         common
-        + "V_INJ_LOOP_A in 0 DC 0 AC 0\\n"
-        + "I_INJ_LOOP_B out 0 DC 0 AC 1\\n",
+        + "V_INJ_LOOP_A in 0 DC 0 AC 0\n"
+        + "I_INJ_LOOP_B out 0 DC 0 AC 1\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="must form one named loop pair"):
@@ -737,15 +737,15 @@ def test_sequential_tian_source_audit_rejects_duplicate_neutralized_refs(tmp_pat
     voltage = tmp_path / "voltage.cir"
     current = tmp_path / "current.cir"
     voltage.write_text(
-        "R1 in out 1k\\n"
-        "V_INJ_A in 0 DC 0 AC 1\\n"
-        "I_INJ_A out 0 DC 0 AC 0\\n",
+        "R1 in out 1k\n"
+        "V_INJ_A in 0 DC 0 AC 1\n"
+        "I_INJ_A out 0 DC 0 AC 0\n",
         encoding="utf-8",
     )
     current.write_text(
-        "R1 in out 1k\\n"
-        "V_INJ_A in 0 DC 0 AC 0\\n"
-        "I_INJ_A out 0 DC 0 AC 1\\n",
+        "R1 in out 1k\n"
+        "V_INJ_A in 0 DC 0 AC 0\n"
+        "I_INJ_A out 0 DC 0 AC 1\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="must be unique"):
