@@ -2858,10 +2858,10 @@ def test_vendor_tia_voltage_injection_candidate_validator_checks_full_structure(
         deck, report, candidate, selected["loop_id"]
     )
     assert result["valid"] is True
-    assert result["selected_feedback_elements_removed"] == [
+    assert result["selected_feedback_elements_removed"] == sorted(
         branch["reference"].casefold()
         for branch in selected["candidate_break_port"]["branches"]
-    ]
+    )
     assert result["non_selected_feedback_elements_preserved"] == 14
     assert result["injection_source"]["orientation_matches_audit"] is True
     assert result["injection_source"]["dc_voltage_v"] == 0.0
