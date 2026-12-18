@@ -1780,8 +1780,8 @@ def parse_ngspice_operating_point_branch_currents(
     currents: dict[str, float] = {}
     for reference in names:
         match = re.search(
-            rf"(?im)^\\s*i\\(\\s*{re.escape(reference)}\\s*\\)\\s*=\\s*"
-            rf"([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?)",
+            rf"(?im)^\s*i\(\s*{re.escape(reference)}\s*\)\s*=\s*"
+            rf"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
             console_output,
         )
         if not match:
