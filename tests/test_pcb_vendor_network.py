@@ -3382,3 +3382,66 @@ def test_vendor_tia_voltage_injection_cut_deck_rejects_generated_reference_colli
             generate_vendor_tia_voltage_injection_cut_deck(
                 mutated, report, loop_id
             )
+
+
+@pytest.mark.skipif(
+    __import__("shutil").which("ngspice") is None,
+    reason="ngspice is not installed",
+)
+def test_ngspice_series_injection_port_reference_calibrates_voltage_and_current_sign(tmp_path):
+    from n2s.backend.pcb_frontend import (
+        generate_series_injection_port_reference_decks,
+        run_series_injection_port_reference_analysis,
+    )
+
+    reference = generate_series_injection_port_reference_decks(
+        resistance_ohm=2.2e3,
+        capacitance_f=470e-12,
+        injection_voltage_v=0.2,
+        start_frequency_hz=10.0,
+        stop_frequency_hz=1e6,
+        points_per_decade=30,
+    )
+    result = run_series_injection_port_reference_analysis(
+        reference, tmp_path / "series_injection_port_reference"
+    )
+    assert result["schema"] == "n2s.series-injection-port-reference-analysis/v1"
+    assert result["simulation_performed"] is True
+    assert result["validation"]["passed"] is True
+    assert result["validation"]["both_source_orientations_verified"] is True
+    assert result["validation"]["source_current_sign_convention_calibrated"] is True
+    assert result["validation"]["return_ratio_extracted"] is False
+    assert [item["orientation"] for item in result["orientation_runs"]] == [
+        "forward", "reversed"
+    ]
+    assert all(item["source_voltage_polarity_verified"] for item in result["orientation_runs"])
+    assert all(
+        item["source_current_sign_and_complex_phasor_verified"]
+        for item in result["orientation_runs"]
+    )
+    assert max(
+        item["maximum_source_current_absolute_error_a"]
+        for item in result["orientation_runs"]
+    ) < 1e-8
+    assert (
+        tmp_path / "series_injection_port_reference"
+        / "series_injection_port_reference_report.json"
+    ).is_file()
+
+
+@pytest.mark.parametrize(
+    "kwargs,error",
+    [
+        ({"resistance_ohm": 0.0}, "must be positive"),
+        ({"capacitance_f": -1.0}, "must be positive"),
+        ({"injection_voltage_v": float("nan")}, "must be finite"),
+        ({"stop_frequency_hz": 10.0}, "positive and increasing"),
+        ({"points_per_decade": 1}, "at least 10"),
+    ],
+)
+def test_generate_series_injection_port_reference_decks_rejects_invalid_inputs(kwargs,error):
+    from n2s.backend.pcb_frontend import generate_series_injection_port_reference_decks
+
+    with pytest.raises(ValueError, match=error):
+        generate_series_injection_port_reference_decks(**kwargs)
+
