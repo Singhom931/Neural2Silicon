@@ -2401,7 +2401,7 @@ def test_parse_ngspice_operating_point_branch_currents_from_real_simulator(tmp_p
         pytest.skip("ngspice is required for branch-current simulator integration.")
     deck = tmp_path / "branch_current_op.cir"
     deck.write_text("\n".join([
-        "VIN in 0 DC 1",
+        "V1 in 0 DC 1",
         "R1 in out 1k",
         "RLOAD out 0 1k",
         ".control",
@@ -2425,6 +2425,8 @@ def test_parse_ngspice_operating_point_branch_currents_from_real_simulator(tmp_p
     output = run.stdout + "\n" + run.stderr
     assert run.returncode == 0
     assert "No. of Data Rows" in output
+    # ngspice's resistor @device[i] vector is positive from the first
+    # listed node to the second; this symmetric divider carries 0.5 mA.
     currents = parse_ngspice_operating_point_branch_currents(output, ["R1", "RLOAD"])
     assert currents["R1"] == pytest.approx(0.0005, rel=1e-6, abs=1e-12)
     assert currents["RLOAD"] == pytest.approx(0.0005, rel=1e-6, abs=1e-12)
