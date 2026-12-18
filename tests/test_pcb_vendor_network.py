@@ -2332,6 +2332,64 @@ def test_passive_rc_spice_extractor_ngspice_pole_crosscheck(tmp_path):
 
 
 
+
+@pytest.mark.parametrize(
+    "reference,candidate,abs_tol,rel_tol,passed",
+    [
+        ({"out": 1.0, "sum": 1e-6}, {"OUT": 1.0 + 2e-7, "SUM": 1.1e-6}, 1e-9, 1e-6, True),
+        ({"out": 1.0}, {"out": 1.01}, 1e-9, 1e-6, False),
+        ({"out": 0.0}, {"out": 5e-10}, 1e-9, 1e-6, True),
+    ],
+)
+def test_vendor_tia_operating_point_comparison_reports_declared_tolerances(
+    reference, candidate, abs_tol, rel_tol, passed
+):
+    from n2s.backend.pcb_vendor_network import compare_vendor_tia_operating_points
+
+    result = compare_vendor_tia_operating_points(
+        reference, candidate,
+        absolute_tolerance_v=abs_tol,
+        relative_tolerance=rel_tol,
+    )
+    assert result["passed"] is passed
+    assert result["operating_point_match_verified"] is passed
+    assert result["simulation_performed"] is False
+    assert result["node_count"] == len(reference)
+    assert bool(result["failed_nodes"]) is (not passed)
+
+
+@pytest.mark.parametrize(
+    "reference,candidate,error",
+    [
+        ({"out": 1.0}, {"other": 1.0}, "inventories differ"),
+        ({"out": float("nan")}, {"out": 1.0}, "must be finite"),
+        ({"out": 1.0}, {"out": float("inf")}, "must be finite"),
+        ({"out": 1.0, "OUT": 1.0}, {"out": 1.0, "OUT": 1.0}, "duplicate node names"),
+        ({}, {}, "at least one node"),
+    ],
+)
+def test_vendor_tia_operating_point_comparison_rejects_invalid_inputs(
+    reference, candidate, error
+):
+    from n2s.backend.pcb_vendor_network import compare_vendor_tia_operating_points
+
+    with pytest.raises(ValueError, match=error):
+        compare_vendor_tia_operating_points(reference, candidate)
+
+
+def test_vendor_tia_operating_point_comparison_rejects_invalid_tolerances():
+    from n2s.backend.pcb_vendor_network import compare_vendor_tia_operating_points
+
+    for kwargs in (
+        {"absolute_tolerance_v": -1.0},
+        {"relative_tolerance": float("nan")},
+        {"relative_tolerance": True},
+    ):
+        with pytest.raises(ValueError, match="finite and non-negative"):
+            compare_vendor_tia_operating_points({"out": 0.0}, {"out": 0.0}, **kwargs)
+
+
+
 def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and_dc_path(
     prototype, tmp_path
 ):
