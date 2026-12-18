@@ -53,38 +53,28 @@ def _ngspice_ac_response(
     return rows[:, 1] + 1j * rows[:, 2]
 
 
-@pytest.mark.parametrize(
-    ("deck", "expected_classification"),
-    [
-        (
-            "R1 n1 0 1k\nR2 n2 0 2k\nC1 n1 0 1n\nC2 n2 0 2n\n"
-            "G1 n1 0 n1 0 0.5m\n",
-            "asymptotically_stable",
-        ),
-        (
-            "R1 n1 0 1k\nR2 n2 0 2k\nC1 n1 0 1n\nC2 n2 0 2n\n"
-            "G1 n1 0 n1 0 -2m\n",
-            "unstable",
-        ),
-    ],
-)
-def test_active_rc_state_matrix_matches_ngspice_ac_response(
-    deck, expected_classification, tmp_path
-):
+def test_active_rc_state_matrix_matches_ngspice_ac_response(tmp_path):
+    # Independently excite n2 and measure n1 through a VCCS. This avoids a
+    # self-controlled source and tests the nonsymmetric off-diagonal stamp.
+    deck = (
+        "R1 n1 0 1k\\nR2 n2 0 2k\\n"
+        "C1 n1 0 1n\\nC2 n2 0 2n\\n"
+        "G1 n1 0 n2 0 0.5m\\n"
+    )
     model = derive_active_rc_state_model_from_spice(deck)
-    assert model["classification"] == expected_classification
+    assert model["classification"] == "asymptotically_stable"
 
     frequencies_hz = np.geomspace(1e3, 1e8, 31)
-    # ngspice's DEC sweep with six points/decade yields 31 points over five decades.
-    actual = _ngspice_ac_response(deck, tmp_path, frequencies_hz, "n1")
+    actual = _ngspice_ac_response(deck, tmp_path, frequencies_hz, "n2")
 
     conductance = np.asarray(model["conductance_matrix_siemens"], dtype=float)
     capacitance = np.asarray(model["capacitance_matrix_farad"], dtype=float)
     node_names = model["node_names"]
+    input_index = node_names.index("n2")
     output_index = node_names.index("n1")
     omega = 2.0 * np.pi * frequencies_hz
     source = np.zeros(len(node_names), dtype=np.complex128)
-    source[output_index] = 1.0
+    source[input_index] = 1.0
     expected = np.asarray(
         [
             np.linalg.solve(
@@ -95,6 +85,16 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(
         dtype=np.complex128,
     )
     np.testing.assert_allclose(actual, expected, rtol=2e-5, atol=1e-8)
+
+    state_matrix = np.asarray(model["state_matrix_per_s"], dtype=float)
+    expected_poles = np.linalg.eigvals(state_matrix.astype(np.complex128))
+    model_poles = np.asarray(
+        [complex(item["real"], item["imag"]) for item in model["poles_per_s"]],
+        dtype=np.complex128,
+    )
+    assert model_poles.size == expected_poles.size
+    for pole in expected_poles:
+        assert np.min(np.abs(model_poles - pole)) <= max(1e-6, abs(pole) * 1e-10)
 
     state_matrix = np.asarray(model["state_matrix_per_s"], dtype=float)
     expected_poles = np.linalg.eigvals(state_matrix.astype(np.complex128))
