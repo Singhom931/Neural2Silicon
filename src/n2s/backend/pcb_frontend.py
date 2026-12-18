@@ -2617,6 +2617,210 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
     return report
 
 
+
+def generate_series_injection_port_reference_decks(
+    *,
+    resistance_ohm: float = 1e3,
+    capacitance_f: float = 1e-9,
+    injection_voltage_v: float = 0.1,
+    start_frequency_hz: float = 10.0,
+    stop_frequency_hz: float = 1e6,
+    points_per_decade: int = 40,
+) -> dict[str, Any]:
+    """Build paired source-port AC fixtures with known impedance and polarity.
+
+    The test load is a parallel RC to ground. The series AC source is driven
+    in both orientations, while the source current is exported using ngspice's
+    i(Vsource) convention. The analytical source current therefore predicts
+    the sign as well as the complex impedance-dependent magnitude/phase.
+
+    This calibrates source-port phasor parsing and polarity for this fixture;
+    it is not a Tian return-ratio measurement or a physical TIA loop break.
+    """
+    scalars = {
+        "resistance_ohm": resistance_ohm,
+        "capacitance_f": capacitance_f,
+        "injection_voltage_v": injection_voltage_v,
+        "start_frequency_hz": start_frequency_hz,
+        "stop_frequency_hz": stop_frequency_hz,
+    }
+    for name, value in scalars.items():
+        if not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    if resistance_ohm <= 0 or capacitance_f <= 0 or injection_voltage_v <= 0:
+        raise ValueError("R, C and injection voltage must be positive.")
+    if start_frequency_hz <= 0 or stop_frequency_hz <= start_frequency_hz:
+        raise ValueError("AC frequency limits must be positive and increasing.")
+    if not isinstance(points_per_decade, int) or points_per_decade < 10:
+        raise ValueError("points_per_decade must be an integer of at least 10.")
+
+    def deck_for_orientation(orientation: str) -> str:
+        if orientation == "forward":
+            source = f"VINJ port 0 DC 0 AC {injection_voltage_v:.16g}"
+        elif orientation == "reversed":
+            source = f"VINJ 0 port DC 0 AC {injection_voltage_v:.16g}"
+        else:
+            raise ValueError("Unknown source orientation.")
+        return "\n".join([
+            "* N2S series-injection source-port calibration fixture.",
+            "* Parallel-RC load; not a physical amplifier or Tian loop reference.",
+            ".option numdgt=15",
+            source,
+            f"RLOAD port 0 {resistance_ohm:.16g}",
+            f"CLOAD port 0 {capacitance_f:.16g}",
+            ".control",
+            "set noaskquit",
+            "set wr_singlescale",
+            "ac dec {} {} {}".format(
+                points_per_decade, start_frequency_hz, stop_frequency_hz
+            ),
+            "let measured_port_voltage = v(port)",
+            "let measured_source_current = i(VINJ)",
+            "wrdata series_injection_port_ac.dat measured_port_voltage measured_source_current",
+            "quit",
+            ".endc",
+            ".end",
+            "",
+        ])
+
+    return {
+        "schema": "n2s.series-injection-port-reference-decks/v1",
+        "resistance_ohm": float(resistance_ohm),
+        "capacitance_f": float(capacitance_f),
+        "injection_voltage_v": float(injection_voltage_v),
+        "frequency_range_hz": [float(start_frequency_hz), float(stop_frequency_hz)],
+        "points_per_decade": points_per_decade,
+        "orientations": ["forward", "reversed"],
+        "decks": [deck_for_orientation("forward"), deck_for_orientation("reversed")],
+        "measurement_scope": (
+            "paired ngspice series-source voltage/current sign calibration on a "
+            "known passive RC load only; not Tian return ratio or amplifier stability"
+        ),
+        "simulation_performed": False,
+    }
+
+
+def run_series_injection_port_reference_analysis(
+    reference_decks: dict[str, Any],
+    output_dir: str | Path,
+    *,
+    relative_tolerance: float = 2e-4,
+    absolute_tolerance: float = 2e-8,
+) -> dict[str, Any]:
+    """Run both source orientations and compare complex phasors to exact RC theory."""
+    import json
+    from .spice import run_ngspice
+
+    if not isinstance(reference_decks, dict) or reference_decks.get("schema") != (
+        "n2s.series-injection-port-reference-decks/v1"
+    ):
+        raise ValueError("reference_decks must come from generate_series_injection_port_reference_decks().")
+    decks = reference_decks.get("decks")
+    if not isinstance(decks, list) or len(decks) != 2:
+        raise ValueError("Reference must contain forward and reversed decks.")
+    for name, value in {
+        "relative_tolerance": relative_tolerance,
+        "absolute_tolerance": absolute_tolerance,
+    }.items():
+        if not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"{name} must be finite and non-negative.")
+
+    destination = Path(output_dir).expanduser().resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    resistance = float(reference_decks["resistance_ohm"])
+    capacitance = float(reference_decks["capacitance_f"])
+    drive = float(reference_decks["injection_voltage_v"])
+    records = []
+    frequencies = None
+    for index, orientation in enumerate(("forward", "reversed")):
+        run_dir = destination / orientation
+        run_dir.mkdir(parents=True, exist_ok=True)
+        deck_path = run_dir / "series_injection_port_reference.cir"
+        deck_path.write_text(decks[index], encoding="utf-8")
+        simulation = run_ngspice(deck_path, run_dir)
+        if simulation.get("exit_code") != 0:
+            raise RuntimeError(f"ngspice {orientation} source-port reference failed.")
+        parsed = parse_ngspice_complex_ac_wrdata(
+            run_dir / "series_injection_port_ac.dat",
+            vector_names=("measured_port_voltage", "measured_source_current"),
+        )
+        frequency = np.asarray(parsed["frequency_hz"], dtype=np.float64)
+        if frequencies is None:
+            frequencies = frequency
+        elif frequencies.shape != frequency.shape or not np.allclose(
+            frequencies, frequency, rtol=1e-10, atol=0.0
+        ):
+            raise ValueError("Forward/reversed source-port frequency grids differ.")
+
+        voltage = np.asarray(
+            parsed["phasors"]["measured_port_voltage"], dtype=np.complex128
+        )
+        current = np.asarray(
+            parsed["phasors"]["measured_source_current"], dtype=np.complex128
+        )
+        omega = 2.0 * np.pi * frequency
+        admittance = 1.0 / resistance + 1j * omega * capacitance
+        expected_voltage = np.full(
+            frequency.shape,
+            drive if orientation == "forward" else -drive,
+            dtype=np.complex128,
+        )
+        # ngspice i(VINJ) is positive into the source's positive terminal.
+        # The passive load current enters the source's negative terminal.
+        expected_current = -expected_voltage * admittance
+        voltage_error = float(np.max(np.abs(voltage - expected_voltage)))
+        current_error = float(np.max(np.abs(current - expected_current)))
+        if not np.allclose(
+            voltage, expected_voltage,
+            rtol=relative_tolerance, atol=absolute_tolerance
+        ):
+            raise RuntimeError(f"{orientation} source voltage polarity failed.")
+        if not np.allclose(
+            current, expected_current,
+            rtol=relative_tolerance, atol=absolute_tolerance
+        ):
+            raise RuntimeError(f"{orientation} source current sign/phasor failed.")
+        records.append({
+            "orientation": orientation,
+            "simulation_performed": True,
+            "ngspice_exit_code": simulation.get("exit_code"),
+            "sample_count": int(frequency.size),
+            "maximum_source_voltage_absolute_error_v": voltage_error,
+            "maximum_source_current_absolute_error_a": current_error,
+            "source_current_sign_convention": (
+                "i(VINJ), positive into the source positive terminal"
+            ),
+            "source_voltage_polarity_verified": True,
+            "source_current_sign_and_complex_phasor_verified": True,
+        })
+
+    report = {
+        "schema": "n2s.series-injection-port-reference-analysis/v1",
+        "frequency_hz": frequencies.tolist(),
+        "orientation_runs": records,
+        "validation": {
+            "passed": len(records) == 2 and all(
+                item["source_voltage_polarity_verified"]
+                and item["source_current_sign_and_complex_phasor_verified"]
+                for item in records
+            ),
+            "both_source_orientations_verified": True,
+            "source_current_sign_convention_calibrated": True,
+            "return_ratio_extracted": False,
+            "stability_conclusion": "not_provided",
+        },
+        "measurement_scope": (
+            "ngspice source-port polarity and current-sign calibration on a "
+            "known parallel-RC load; not a loop-gain measurement or physical TIA qualification"
+        ),
+        "simulation_performed": True,
+    }
+    (destination / "series_injection_port_reference_report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return report
+
+
 def generate_coupled_two_loop_reference_decks(
     *,
     matrix_gains: tuple[tuple[float, float], tuple[float, float]] = (
