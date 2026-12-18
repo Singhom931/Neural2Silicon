@@ -1193,8 +1193,13 @@ def run_sequential_multi_loop_tian_analysis(
                     f"Loop {name} source_refs reuse earlier injection source references: "
                     f"{sorted(collisions)}."
                 )
-            expected_neutralized = list(declared_source_refs)
-            if experiment["neutralized_source_refs"] != expected_neutralized:
+            neutralized_refs = experiment["neutralized_source_refs"]
+            if (
+                not isinstance(neutralized_refs, list)
+                or any(not isinstance(item, str) or not item.strip() for item in neutralized_refs)
+                or [item.casefold() for item in neutralized_refs]
+                != [item.casefold() for item in declared_source_refs]
+            ):
                 raise ValueError(
                     f"Loop {name} neutralized_source_refs do not match the preceding loop source references."
                 )
