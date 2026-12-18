@@ -319,6 +319,14 @@ def _write_admittance_reference(generated):
             "termination": "all_other_ports_held_at_0v_ac",
             "stackup_confirmed": True,
             "mesh_converged": True,
+            "mesh_convergence": {
+                "refinement_runs": 2,
+                "metric": "maximum_elementwise_relative_change_in_12_port_admittance",
+                "maximum_relative_change": 0.005,
+                "approved_relative_threshold": 0.01,
+                "maximum_absolute_change_siemens": 2e-8,
+                "approved_absolute_threshold_siemens": 1e-7,
+            },
         },
     }, matrix
 
@@ -434,6 +442,46 @@ def test_compare_siwave_admittance_rejects_unconfirmed_mesh(tmp_path):
     export_path = tmp_path / "siwave_y.json"
     _write_admittance_export(export_path, payload)
     with pytest.raises(ValueError, match="mesh-convergence"):
+        compare_siwave_admittance_export(generated, export_path)
+
+
+
+
+
+def test_compare_siwave_admittance_rejects_boolean_only_mesh_convergence(tmp_path):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    del payload["extraction"]["mesh_convergence"]
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+    with pytest.raises(ValueError, match="mesh_convergence evidence"):
+        compare_siwave_admittance_export(generated, export_path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("refinement_runs", 1, "at least two refinement runs"),
+        ("refinement_runs", True, "at least two refinement runs"),
+        ("maximum_relative_change", 0.02, "relative mesh-convergence change exceeds"),
+        ("maximum_absolute_change_siemens", 2e-7, "absolute mesh-convergence change exceeds"),
+        ("approved_relative_threshold", float("nan"), "must be finite numeric data"),
+        ("approved_absolute_threshold_siemens", 0.0, "thresholds must be positive"),
+    ],
+)
+def test_compare_siwave_admittance_rejects_invalid_mesh_convergence(
+    tmp_path, field, value, message
+):
+    generated = tmp_path / "generated"
+    _write_fixture(generated)
+    prepare_siwave_validation_package(generated)
+    payload, _ = _write_admittance_reference(generated)
+    payload["extraction"]["mesh_convergence"][field] = value
+    export_path = tmp_path / "siwave_y.json"
+    _write_admittance_export(export_path, payload)
+    with pytest.raises(ValueError, match=message):
         compare_siwave_admittance_export(generated, export_path)
 
 
