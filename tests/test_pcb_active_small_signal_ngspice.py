@@ -136,11 +136,11 @@ def test_active_rc_state_pole_matches_ngspice_transient_decay(tmp_path):
         text=True,
         check=False,
     )
-    output = completed.stdout + "\\n" + completed.stderr
+    output = completed.stdout + "\n" + completed.stderr
     assert completed.returncode == 0, (
-        f"ngspice transient analysis failed (exit {completed.returncode}):\\n{output}"
+        f"ngspice transient analysis failed (exit {completed.returncode}):\n{output}"
     )
-    assert data_path.exists(), f"ngspice did not create transient data:\\n{output}"
+    assert data_path.exists(), f"ngspice did not create transient data:\n{output}"
 
     rows = np.loadtxt(data_path, ndmin=2)
     assert rows.shape[1] == 2, (
@@ -154,7 +154,7 @@ def test_active_rc_state_pole_matches_ngspice_transient_decay(tmp_path):
     assert np.all(voltage > 0.0)
 
     model = derive_active_rc_state_model_from_spice(
-        "R1 n1 0 1k\\nC1 n1 0 1n\\nG1 n1 0 n1 0 0.5m\\n"
+        "R1 n1 0 1k\nC1 n1 0 1n\nG1 n1 0 n1 0 0.5m\n"
     )
     expected_pole = model["poles_per_s"][0]["real"]
     assert expected_pole == pytest.approx(-1.5e6, rel=1e-12)
