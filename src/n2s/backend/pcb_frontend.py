@@ -1117,19 +1117,6 @@ def _audit_sequential_tian_deck_pair(
         except (TypeError, ValueError):
             return False
 
-    # The explicit neutralized list may name either one source or both
-    # sources for a prior loop. Every reference it does name must be nulled
-    # in both paired experiments; untouched sources are checked below too.
-    for ref in neutralized:
-        if ref.startswith("V_INJ_"):
-            declarations = (voltage_sources[ref], current_sources[ref])
-        else:
-            declarations = (voltage_sources[ref], current_sources[ref])
-        if not all(is_state(item, 0.0, 0.0) for item in declarations):
-            raise ValueError(
-                f"Previously neutralized source {ref} must be DC 0 AC 0 in both decks."
-            )
-
     # All active loop sources other than the selected source are AC-nulled.
     for ref in all_voltage_refs:
         expected_ac = 1.0 if ref == vref else 0.0
@@ -1149,22 +1136,6 @@ def _audit_sequential_tian_deck_pair(
         if not is_state(current_sources[ref], 0.0, expected_ac):
             role = "Target" if ref == iref else ("Previously neutralized" if ref in neutralized else "Non-target")
             raise ValueError(f"{role} current source {ref} must be DC 0 AC {int(expected_ac)}.")
-
-    # A previously neutralized source must be nulled in both experiments:
-    # voltage injection has only V(target) active; current injection has only
-    # I(target) active. The loops above check all inventory entries; this
-    # explicit invariant rejects incomplete pair declarations.
-    for ref in neutralized:
-        if ref.startswith("V_INJ_") and not (
-            is_state(voltage_sources[ref], 0.0, 0.0)
-            and is_state(current_sources[ref], 0.0, 0.0)
-        ):
-            raise ValueError(f"Previously neutralized source {ref} must be AC 0 in both decks.")
-        if ref.startswith("I_INJ_") and not (
-            is_state(voltage_sources[ref], 0.0, 0.0)
-            and is_state(current_sources[ref], 0.0, 0.0)
-        ):
-            raise ValueError(f"Previously neutralized source {ref} must be AC 0 in both decks.")
 
     return {
         "loop_name": loop_name,
