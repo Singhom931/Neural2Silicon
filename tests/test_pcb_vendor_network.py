@@ -2391,6 +2391,37 @@ def test_vendor_tia_operating_point_comparison_rejects_invalid_tolerances():
 
 
 
+def test_parse_ngspice_operating_point_branch_currents_parses_device_vectors():
+    from n2s.backend.pcb_vendor_network import parse_ngspice_operating_point_branch_currents
+
+    console = """
+i(VIN) = -1.250000e-03
+i(RFB) = 2.500000e-04
+"""
+    values = parse_ngspice_operating_point_branch_currents(console, ["VIN", "RFB"])
+    assert values == {"VIN": -1.25e-3, "RFB": 2.5e-4}
+
+
+@pytest.mark.parametrize(
+    "console,references,error",
+    [
+        ("", ["R1"], "non-empty"),
+        ("i(R1) = 1e-3", [], "at least one device"),
+        ("i(R1) = 1e-3", ["R1", "r1"], "unique"),
+        ("i(R1) = nan", ["R1"], "did not contain"),
+        ("i(R1) = 1e-3", ["R2"], "did not contain"),
+        ("i(R1) = 1e999", ["R1"], "non-finite"),
+    ],
+)
+def test_parse_ngspice_operating_point_branch_currents_rejects_invalid_data(
+    console, references, error
+):
+    from n2s.backend.pcb_vendor_network import parse_ngspice_operating_point_branch_currents
+
+    with pytest.raises(ValueError, match=error):
+        parse_ngspice_operating_point_branch_currents(console, references)
+
+
 def test_vendor_tia_operating_point_current_comparison_reports_tolerances():
     from n2s.backend.pcb_vendor_network import compare_vendor_tia_operating_point_currents
 
