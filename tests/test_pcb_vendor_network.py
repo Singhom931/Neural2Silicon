@@ -737,19 +737,19 @@ def test_sequential_tian_source_audit_rejects_incomplete_neutralized_pair(tmp_pa
     voltage = tmp_path / "voltage.cir"
     current = tmp_path / "current.cir"
     voltage.write_text(
-        "R1 in out 1k\\n"
-        "V_INJ_A in 0 DC 0 AC 0\\n"
-        "I_INJ_A out 0 DC 0 AC 0\\n"
-        "V_INJ_B in 0 DC 0 AC 1\\n"
-        "I_INJ_B out 0 DC 0 AC 0\\n",
+        "R1 in out 1k\n"
+        "V_INJ_A in 0 DC 0 AC 0\n"
+        "I_INJ_A out 0 DC 0 AC 0\n"
+        "V_INJ_B in 0 DC 0 AC 1\n"
+        "I_INJ_B out 0 DC 0 AC 0\n",
         encoding="utf-8",
     )
     current.write_text(
-        "R1 in out 1k\\n"
-        "V_INJ_A in 0 DC 0 AC 0\\n"
-        "I_INJ_A out 0 DC 0 AC 0\\n"
-        "V_INJ_B in 0 DC 0 AC 0\\n"
-        "I_INJ_B out 0 DC 0 AC 1\\n",
+        "R1 in out 1k\n"
+        "V_INJ_A in 0 DC 0 AC 0\n"
+        "I_INJ_A out 0 DC 0 AC 0\n"
+        "V_INJ_B in 0 DC 0 AC 0\n"
+        "I_INJ_B out 0 DC 0 AC 1\n",
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="complete voltage/current pairs"):
