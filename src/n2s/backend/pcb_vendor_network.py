@@ -1645,7 +1645,7 @@ def generate_vendor_tia_series_voltage_injection_deck(
                 continue
             output.append(raw_line)
             continue
-        if in_control and re.fullmatch(r"ac\\s+dec\\s+100\\s+1\\s+100meg", folded):
+        if in_control and re.fullmatch(r"ac\s+dec\s+100\s+1\s+100meg", folded):
             ac_count += 1
             output.append(raw_line)
             output.extend([
