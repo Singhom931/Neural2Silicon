@@ -1629,7 +1629,7 @@ def generate_vendor_tia_voltage_injection_cut_deck(
             if ref in interrupted:
                 removed.add(ref)
                 continue
-        if in_control and re.fullmatch(r"ac\\s+dec\\s+100\\s+1\\s+100Meg", folded):
+        if in_control and re.fullmatch(r"ac\s+dec\s+100\s+1\s+100meg", folded):
             ac_command_count += 1
             output_lines.append(raw_line)
             positive = port["terminal_positive"]
@@ -1659,8 +1659,8 @@ def generate_vendor_tia_voltage_injection_cut_deck(
     if control_index is None:
         raise ValueError("Source deck .control insertion point is missing.")
     output_lines[control_index:control_index] = insertion
-    generated = "\\n".join(output_lines)
-    if not generated.endswith("\\n"):
+    generated = "\n".join(output_lines)
+    if not generated.endswith("\n"):
         generated += "\\n"
     return generated, {
         "schema": "n2s.vendor-tia-voltage-injection-cut-deck/v1",
