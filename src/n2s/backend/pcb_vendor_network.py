@@ -394,8 +394,28 @@ def validate_vendor_tia_multiport_feedback_cut_plan(
         "per_port": validated,
         "dc_operating_point_verified": False,
         "injection_topology_generated": False,
+        "injection_source_polarity_verified": False,
+        "probe_mapping_verified": False,
+        "non_injected_loop_terminations_verified": False,
+        "sequential_neutralization_verified": False,
         "return_ratio_matrix_measured": False,
         "all_loops_nulled_base_stability": "not_verified",
+        "hardware_qualification": False,
+        "remaining_validation_gates": [
+            "matched_dc_operating_point_for_every_excitation",
+            "verified_source_current_sign_and_probe_orientation",
+            "all_non_injected_feedback_ports_properly_terminated",
+            "sequential_neutralization_topology_verified",
+            "all_loops_nulled_base_stability_verified",
+            "coupled_stable_and_unstable_reference_matrix_recovered",
+        ],
+        "interpretation": (
+            "This result validates only the proposed physical branch cuts and "
+            "declared DC-restoration resistor topology. It does not generate "
+            "injection sources, verify source/probe orientation, measure return "
+            "ratios, prove sequential neutralization or establish the stability "
+            "of the all-loops-nulled circuit."
+        ),
     }
 
 def evaluate_vendor_tia_feedback_manifest_readiness(
