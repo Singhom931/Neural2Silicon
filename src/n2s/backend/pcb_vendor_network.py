@@ -418,6 +418,57 @@ def validate_vendor_tia_multiport_feedback_cut_plan(
         ),
     }
 
+def validate_vendor_tia_feedback_manifest_against_audit(
+    deck_text: str,
+    deck_report: dict[str, Any],
+    manifest: dict[str, Any],
+) -> dict[str, Any]:
+    """Verify an experiment manifest's ordered physical ports against a fresh deck audit.
+
+    This is topology inventory validation only. It does not instrument the
+    circuit, verify loop neutralization, or establish return ratios/stability.
+    """
+    audit = audit_vendor_tia_feedback_topology(deck_text, deck_report)
+    actual = audit.get("multiport_experiment_manifest")
+    if not isinstance(manifest, dict) or manifest.get("schema") != (
+        "n2s.vendor-tia-feedback-experiment-manifest/v1"
+    ):
+        raise ValueError("manifest must use the supported vendor-TIA feedback schema.")
+    if not isinstance(actual, dict):
+        raise ValueError("Fresh topology audit did not produce a multiport manifest.")
+    if manifest.get("dimension") != actual.get("dimension"):
+        raise ValueError("Manifest dimension differs from the audited feedback-port count.")
+    if manifest.get("loop_order") != actual.get("loop_order"):
+        raise ValueError("Manifest loop order differs from the audited feedback-port order.")
+    if manifest.get("ports") != actual.get("ports"):
+        raise ValueError("Manifest physical port inventory differs from the audited deck.")
+    if manifest.get("sequential_neutralization_order") != actual.get(
+        "sequential_neutralization_order"
+    ):
+        raise ValueError("Manifest sequential order differs from the audited topology plan.")
+    if manifest.get("required_validation_gates") != actual.get("required_validation_gates"):
+        raise ValueError("Manifest validation gates differ from the audited topology contract.")
+    return {
+        "schema": "n2s.vendor-tia-feedback-manifest-audit-validation/v1",
+        "valid": True,
+        "status": "topology_inventory_matches",
+        "dimension": actual["dimension"],
+        "loop_order": list(actual["loop_order"]),
+        "physical_port_count": len(actual["ports"]),
+        "physical_branch_count": sum(
+            len(port["physical_branch_elements"]) for port in actual["ports"]
+        ),
+        "injection_source_pairs_designed": False,
+        "return_ratio_matrix_extracted": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "interpretation": (
+            "The supplied manifest exactly matches a fresh topology audit. "
+            "This verifies inventory/order consistency only, not injection "
+            "validity, loop gain, neutralization, or stability."
+        ),
+    }
+
+
 def evaluate_vendor_tia_feedback_manifest_readiness(
     manifest: dict[str, Any],
     validation_evidence: dict[str, bool],
