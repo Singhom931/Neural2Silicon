@@ -1557,6 +1557,50 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
     assert result["deck_topology_evidence"]["restoration_element_present"] is True
 
 
+def test_vendor_tia_feedback_cut_plan_rejects_unexpanded_include(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_feedback_cut_plan,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "cut_plan_include_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    port = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]["candidate_break_port"]
+    refs = [branch["reference"] for branch in port["branches"]]
+    restoration = {
+        "reference": "R_DC_RESTORE",
+        "kind": "resistor",
+        "node_a": port["terminal_positive"],
+        "node_b": port["terminal_negative"],
+        "resistance_ohm": 1e9,
+    }
+    removed = {reference.casefold() for reference in refs}
+    cut_lines = [
+        line for line in deck.splitlines()
+        if not (line.split() and line.split()[0].casefold() in removed)
+    ]
+    cut_lines.append(
+        f".include {model.resolve().as_posix()}"
+    )
+    cut_lines.append(
+        f"R_DC_RESTORE {restoration['node_a']} "
+        f"{restoration['node_b']} {restoration['resistance_ohm']}"
+    )
+    cut_deck = "\n".join(cut_lines) + "\n"
+
+    with pytest.raises(ValueError, match="referenced topology is not expanded"):
+        validate_vendor_tia_feedback_cut_plan(
+            port, refs, restoration, deck_text=cut_deck
+        )
+
+
 def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import (
         audit_vendor_tia_feedback_topology,
