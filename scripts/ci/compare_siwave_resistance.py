@@ -517,8 +517,4 @@ def compare_siwave_admittance_main() -> None:
 
 
 if __name__ == "__main__":
-    import sys
-    if "compare_siwave_admittance.py" in Path(sys.argv[0]).name:
-        compare_siwave_admittance_main()
-    else:
-        main()
+    main()
