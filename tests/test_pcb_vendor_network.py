@@ -2390,6 +2390,71 @@ def test_vendor_tia_operating_point_comparison_rejects_invalid_tolerances():
 
 
 
+
+def test_vendor_tia_paired_operating_point_runner_matches_zero_volt_series_source(
+    tmp_path
+):
+    import shutil
+    from n2s.backend.pcb_vendor_network import (
+        run_vendor_tia_operating_point_comparison,
+    )
+
+    if shutil.which("ngspice") is None:
+        pytest.skip("ngspice is required for paired operating-point comparison.")
+    model = tmp_path / "opamp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n"
+        "E1 out 0 inp inn 1e5\\n"
+        ".ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    reference = (
+        f'.include "{model.as_posix()}"\\n'
+        "VCC VCC 0 2.5\\nVEE VEE 0 -2.5\\n"
+        "VIN IN 0 DC 0.25\\nRIN IN SUM 1k\\n"
+        "XU 0 SUM VCC VEE OUT TESTAMP\\n"
+        "RFB OUT SUM 10k\\nRLOAD OUT 0 100k\\n"
+        ".control\\nset noaskquit\\nop\\nprint v(SUM)\\nprint v(OUT)\\nquit\\n.endc\\n.end\\n"
+    )
+    candidate = reference.replace(
+        "RFB OUT SUM 10k",
+        "RFB NFB SUM 10k\\nVZERO OUT NFB DC 0",
+    )
+    result = run_vendor_tia_operating_point_comparison(
+        reference, candidate, ["SUM", "OUT"], tmp_path / "paired-op",
+        absolute_tolerance_v=1e-8, relative_tolerance=1e-7,
+    )
+    assert result["simulation_performed"] is True
+    assert result["operating_point_match_verified"] is True
+    assert result["comparison"]["passed"] is True
+    assert result["comparison"]["node_count"] == 2
+
+
+def test_vendor_tia_paired_operating_point_runner_rejects_missing_probe_node(
+    tmp_path
+):
+    import shutil
+    from n2s.backend.pcb_vendor_network import run_vendor_tia_operating_point_comparison
+
+    if shutil.which("ngspice") is None:
+        pytest.skip("ngspice is required for paired operating-point comparison.")
+    model = tmp_path / "missing_probe.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck = (
+        f'.include "{model.as_posix()}"\\n'
+        "V1 n1 0 1\\nR1 n1 0 1k\\n"
+        ".control\\nop\\nquit\\n.endc\\n.end\\n"
+    )
+    with pytest.raises(ValueError, match="did not contain v\(missing\)"):
+        run_vendor_tia_operating_point_comparison(
+            deck, deck, ["missing"], tmp_path / "missing-probe"
+        )
+
+
+
 def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and_dc_path(
     prototype, tmp_path
 ):
