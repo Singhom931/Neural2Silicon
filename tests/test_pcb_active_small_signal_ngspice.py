@@ -164,3 +164,79 @@ def test_active_rc_state_pole_matches_ngspice_transient_decay(tmp_path):
     elapsed_s = time_s - time_s[0]
     expected_voltage = voltage[0] * np.exp(expected_pole * elapsed_s)
     np.testing.assert_allclose(voltage, expected_voltage, rtol=2e-3, atol=2e-7)
+
+
+def test_coupled_active_rc_state_poles_match_ngspice_pz(tmp_path):
+    """Compare both coupled R/C/VCCS poles with ngspice's pole-zero solver."""
+    if shutil.which("ngspice") is None:
+        pytest.skip("ngspice is required for coupled active pole cross-check")
+
+    deck = (
+        "* coupled active R/C/VCCS natural-pole reference\\n"
+        "R1 n1 0 1k\\n"
+        "R2 n2 0 2k\\n"
+        "C1 n1 0 1n\\n"
+        "C2 n2 0 2n\\n"
+        "G12 n1 0 n2 0 0.25m\\n"
+        ".control\\n"
+        "set noaskquit\\n"
+        "op\\n"
+        "pz n1 0 n2 0 pole\\n"
+        "quit\\n"
+        ".endc\\n"
+        ".end\\n"
+    )
+    deck_path = tmp_path / "coupled_active_poles.cir"
+    deck_path.write_text(deck, encoding="utf-8")
+    completed = subprocess.run(
+        ["ngspice", "-b", str(deck_path)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = completed.stdout + "\\n" + completed.stderr
+    assert completed.returncode == 0, (
+        f"ngspice pole-zero analysis failed (exit {completed.returncode}):\\n{output}"
+    )
+
+    # ngspice's pole-zero report includes a stable-pole table. Parse the
+    # simulator's printed complex values, not values recomputed from G/C.
+    import re
+
+    pole_lines = re.findall(
+        r"pole\\s*\\(\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)"
+        r"\\s*,\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)\\s*\\)",
+        output,
+        flags=re.IGNORECASE,
+    )
+    assert len(pole_lines) >= 2, (
+        "expected ngspice to report both coupled poles; report was:\\n" + output
+    )
+    measured = np.asarray(
+        [complex(float(real), float(imag)) for real, imag in pole_lines[:2]],
+        dtype=np.complex128,
+    )
+
+    model = derive_active_rc_state_model_from_spice(
+        "R1 n1 0 1k\\n"
+        "R2 n2 0 2k\\n"
+        "C1 n1 0 1n\\n"
+        "C2 n2 0 2n\\n"
+        "G12 n1 0 n2 0 0.25m\\n"
+    )
+    expected = np.asarray(
+        [complex(item["real"], item["imag"]) for item in model["poles_per_s"]],
+        dtype=np.complex128,
+    )
+    assert expected.size == 2
+    assert measured.size >= expected.size
+    unmatched = list(measured)
+    for pole in expected:
+        distances = np.asarray([abs(candidate - pole) for candidate in unmatched])
+        index = int(np.argmin(distances))
+        assert distances[index] <= max(1.0, abs(pole) * 2e-4), (
+            f"ngspice pole {unmatched[index]} does not match extracted {pole}; "
+            f"all simulator poles: {measured!r}"
+        )
+        unmatched.pop(index)
