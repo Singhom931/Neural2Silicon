@@ -20,7 +20,7 @@ def _ngspice_ac_response(
     ac_deck.write_text(
         deck
         + "\nIAC 0 " + output_node + " DC 0 AC 1\n"
-        + ".control\nset noaskquit\n"
+        + ".control\nset noaskquit\nset wr_singlescale\n"
         + f"ac lin {len(frequencies_hz)} {frequencies_hz[0]:.17g} {frequencies_hz[-1]:.17g}\n"
         + f"wrdata {data_path} v({output_node})\n"
         + "quit\n.endc\n.end\n",
@@ -43,13 +43,14 @@ def _ngspice_ac_response(
     assert rows.shape[0] == len(frequencies_hz), (
         f"expected {len(frequencies_hz)} AC samples, got {rows.shape[0]}: {rows!r}"
     )
-    if rows.shape[1] == 7:
-        return rows[:, -2] + 1j * rows[:, -1]
-    if rows.shape[1] == 3:
-        return rows[:, 1] + 1j * rows[:, 2]
-    raise AssertionError(
-        f"unexpected ngspice wrdata layout ({rows.shape[1]} columns): {rows[:2]!r}"
+    assert rows.shape[1] == 3, (
+        "set wr_singlescale should produce exactly frequency, real and imaginary "
+        f"columns; got {rows.shape[1]}: {rows[:2]!r}"
     )
+    np.testing.assert_allclose(
+        rows[:, 0], frequencies_hz, rtol=2e-6, atol=1e-9
+    )
+    return rows[:, 1] + 1j * rows[:, 2]
 
 
 @pytest.mark.parametrize(
