@@ -256,21 +256,21 @@ def test_coupled_active_rc_state_unstable_poles_match_ngspice_transient_modes(tm
         pytest.skip("ngspice is required for coupled unstable pole cross-check")
 
     deck = (
-        "* coupled active R/C/VCCS unstable natural-response reference\\n"
-        "R1 n1 0 1k\\n"
-        "R2 n2 0 2k\\n"
-        "C1 n1 0 1n\\n"
-        "C2 n2 0 2n\\n"
-        "G12 n1 0 n2 0 -2.5m\\n"
-        ".ic v(n1)=0.02 v(n2)=0.01\\n"
-        ".control\\n"
-        "set noaskquit\\n"
-        "set wr_singlescale\\n"
-        "tran 2n 2u 0 2n uic\\n"
-        f"wrdata {tmp_path / 'coupled_unstable_active_transient.dat'} v(n1) v(n2)\\n"
-        "quit\\n"
-        ".endc\\n"
-        ".end\\n"
+        "* coupled active R/C/VCCS unstable natural-response reference\n"
+        "R1 n1 0 1k\n"
+        "R2 n2 0 2k\n"
+        "C1 n1 0 1n\n"
+        "C2 n2 0 2n\n"
+        "G12 n1 0 n2 0 -2.5m\n"
+        ".ic v(n1)=0.02 v(n2)=0.01\n"
+        ".control\n"
+        "set noaskquit\n"
+        "set wr_singlescale\n"
+        "tran 2n 2u 0 2n uic\n"
+        f"wrdata {tmp_path / 'coupled_unstable_active_transient.dat'} v(n1) v(n2)\n"
+        "quit\n"
+        ".endc\n"
+        ".end\n"
     )
     deck_path = tmp_path / "coupled_unstable_active_transient.cir"
     data_path = tmp_path / "coupled_unstable_active_transient.dat"
@@ -282,12 +282,12 @@ def test_coupled_active_rc_state_unstable_poles_match_ngspice_transient_modes(tm
         text=True,
         check=False,
     )
-    output = completed.stdout + "\\n" + completed.stderr
+    output = completed.stdout + "\n" + completed.stderr
     assert completed.returncode == 0, (
-        f"ngspice coupled unstable transient failed (exit {completed.returncode}):\\n{output}"
+        f"ngspice coupled unstable transient failed (exit {completed.returncode}):\n{output}"
     )
     assert data_path.exists(), (
-        f"ngspice did not create coupled unstable transient data:\\n{output}"
+        f"ngspice did not create coupled unstable transient data:\n{output}"
     )
 
     rows = np.loadtxt(data_path, ndmin=2)
@@ -302,11 +302,11 @@ def test_coupled_active_rc_state_unstable_poles_match_ngspice_transient_modes(tm
     assert np.all(np.isfinite(observed))
 
     model = derive_active_rc_state_model_from_spice(
-        "R1 n1 0 1k\\n"
-        "R2 n2 0 2k\\n"
-        "C1 n1 0 1n\\n"
-        "C2 n2 0 2n\\n"
-        "G12 n1 0 n2 0 -2.5m\\n"
+        "R1 n1 0 1k\n"
+        "R2 n2 0 2k\n"
+        "C1 n1 0 1n\n"
+        "C2 n2 0 2n\n"
+        "G12 n1 0 n2 0 -2.5m\n"
     )
     state_matrix = np.asarray(model["state_matrix_per_s"], dtype=float)
     expected_poles = np.asarray(
