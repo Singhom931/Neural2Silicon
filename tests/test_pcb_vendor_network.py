@@ -1307,7 +1307,8 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
         line for line in deck.splitlines()
         if not (line.split() and line.split()[0].casefold() in removed)
     ]
-    cut_deck = "\\n".join(cut_lines) + "\\n"\n    cut_deck = cut_deck.replace(".include", ".title cut-plan metadata\\n.include", 1)
+    cut_deck = "\n".join(cut_lines) + "\n"
+    cut_deck = cut_deck.replace(".include", ".title cut-plan metadata\n.include", 1)
     cut_deck += (
         f"{restoration['reference']} {restoration['node_a']} "
         f"{restoration['node_b']} {restoration['resistance_ohm']}\\n"
