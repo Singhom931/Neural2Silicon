@@ -703,6 +703,61 @@ def test_run_tian_dual_injection_analysis_rejects_empty_vector_names(tmp_path):
 
 
 
+def test_sequential_tian_source_audit_requires_matching_voltage_current_loop_ids(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    common = "R1 in out 1k\\n"
+    voltage.write_text(
+        common
+        + "V_INJ_LOOP_A in 0 DC 0 AC 1\\n"
+        + "I_INJ_LOOP_B out 0 DC 0 AC 0\\n",
+        encoding="utf-8",
+    )
+    current.write_text(
+        common
+        + "V_INJ_LOOP_A in 0 DC 0 AC 0\\n"
+        + "I_INJ_LOOP_B out 0 DC 0 AC 1\\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="must form one named loop pair"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current,
+            loop_name="loop_a",
+            voltage_source_ref="V_INJ_LOOP_A",
+            current_source_ref="I_INJ_LOOP_B",
+            neutralized_source_refs=[],
+        )
+
+
+def test_sequential_tian_source_audit_rejects_duplicate_neutralized_refs(tmp_path):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    voltage.write_text(
+        "R1 in out 1k\\n"
+        "V_INJ_A in 0 DC 0 AC 1\\n"
+        "I_INJ_A out 0 DC 0 AC 0\\n",
+        encoding="utf-8",
+    )
+    current.write_text(
+        "R1 in out 1k\\n"
+        "V_INJ_A in 0 DC 0 AC 0\\n"
+        "I_INJ_A out 0 DC 0 AC 1\\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="must be unique"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current,
+            loop_name="loop_a",
+            voltage_source_ref="V_INJ_A",
+            current_source_ref="I_INJ_A",
+            neutralized_source_refs=["V_INJ_OLD", "V_INJ_OLD"],
+        )
+
+
 def test_run_sequential_multi_loop_tian_analysis_orders_and_composes_runs(tmp_path, monkeypatch):
     from n2s.backend import pcb_frontend
 
