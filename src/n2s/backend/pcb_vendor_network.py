@@ -1557,3 +1557,148 @@ def audit_vendor_tia_feedback_topology(
             "instrumenting the vendor TIA deck."
         ),
     }
+
+
+def generate_vendor_tia_voltage_injection_cut_deck(
+    deck_text: str,
+    deck_report: dict[str, Any],
+    loop_id: str,
+    *,
+    dc_restoration_resistance_ohm: float = 1e9,
+    ac_injection_voltage_v: float = 1.0,
+) -> tuple[str, dict[str, Any]]:
+    """Create a single-port voltage-injection candidate from an audited TIA deck.
+
+    The selected loop's complete parallel R/C feedback branch is removed. A
+    zero-DC AC voltage source is placed across the audited port terminals, in
+    parallel with a high-value DC-restoration resistor. Every other feedback
+    branch and all other circuit devices are retained unchanged.
+
+    This is an experiment-deck constructor, not a Tian return-ratio extractor:
+    source-current polarity, bias equality, amplifier model validity, other-loop
+    termination adequacy, and base-network stability still require independent
+    validation. The report exposes raw port voltage and source current only.
+    """
+    if not isinstance(loop_id, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", loop_id):
+        raise ValueError("loop_id must be a simple audited loop identifier.")
+    for name, value in (
+        ("dc_restoration_resistance_ohm", dc_restoration_resistance_ohm),
+        ("ac_injection_voltage_v", ac_injection_voltage_v),
+    ):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be a finite number.")
+    if dc_restoration_resistance_ohm <= 0 or ac_injection_voltage_v <= 0:
+        raise ValueError("DC restoration resistance and AC injection amplitude must be positive.")
+
+    audit = audit_vendor_tia_feedback_topology(deck_text, deck_report)
+    matches = [item for item in audit["loops"] if item["loop_id"].casefold() == loop_id.casefold()]
+    if len(matches) != 1:
+        raise ValueError(f"loop_id {loop_id!r} does not identify exactly one audited feedback port.")
+    port = matches[0]["candidate_break_port"]
+    branches = port["branches"]
+    interrupted = {branch["reference"].casefold() for branch in branches}
+    source_ref = f"V_TIA_INJ_{loop_id}"
+    restoration_ref = f"R_TIA_DC_RESTORE_{loop_id}"
+    occupied = set()
+    control_count = 0
+    ac_command_count = 0
+    in_control = False
+    output_lines: list[str] = []
+    removed: set[str] = set()
+    inserted = False
+    for line_number, raw_line in enumerate(deck_text.splitlines(), start=1):
+        stripped = raw_line.strip()
+        folded = stripped.casefold()
+        if folded == ".control":
+            control_count += 1
+            if control_count != 1:
+                raise ValueError("Voltage-injection deck requires exactly one .control block.")
+            in_control = True
+            output_lines.append(raw_line)
+            continue
+        if folded == ".endc":
+            in_control = False
+            output_lines.append(raw_line)
+            continue
+        if not in_control and stripped and not stripped.startswith("*") and not stripped.startswith("."):
+            tokens = stripped.split()
+            ref = tokens[0].casefold()
+            if ref in occupied:
+                raise ValueError(f"Duplicate device reference {tokens[0]!r} in source deck.")
+            occupied.add(ref)
+            if ref in interrupted:
+                removed.add(ref)
+                continue
+        if in_control and re.fullmatch(r"ac\\s+dec\\s+100\\s+1\\s+100Meg", folded):
+            ac_command_count += 1
+            output_lines.append(raw_line)
+            positive = port["terminal_positive"]
+            negative = port["terminal_negative"]
+            output_lines.extend([
+                f"let tia_cut_port_voltage = v({positive}) - v({negative})",
+                f"let tia_cut_source_current = i({source_ref})",
+                f'wrdata vendor_tia_voltage_injection_{loop_id}_ac.dat frequency tia_cut_port_voltage tia_cut_source_current',
+            ])
+            continue
+        output_lines.append(raw_line)
+
+    if control_count != 1 or ac_command_count != 1:
+        raise ValueError("Source deck must contain one .control block and one supported AC analysis command.")
+    if removed != interrupted:
+        missing = sorted(interrupted - removed)
+        raise ValueError(f"Could not locate every audited feedback element for removal: {missing}.")
+    if source_ref.casefold() in occupied or restoration_ref.casefold() in occupied:
+        raise ValueError("Generated injection or restoration reference collides with an existing device.")
+    positive = port["terminal_positive"]
+    negative = port["terminal_negative"]
+    insertion = [
+        f"{restoration_ref} {positive} {negative} {float(dc_restoration_resistance_ohm):.12g}",
+        f"{source_ref} {positive} {negative} DC 0 AC {float(ac_injection_voltage_v):.12g}",
+    ]
+    control_index = next((i for i, line in enumerate(output_lines) if line.strip().casefold() == ".control"), None)
+    if control_index is None:
+        raise ValueError("Source deck .control insertion point is missing.")
+    output_lines[control_index:control_index] = insertion
+    generated = "\\n".join(output_lines)
+    if not generated.endswith("\\n"):
+        generated += "\\n"
+    return generated, {
+        "schema": "n2s.vendor-tia-voltage-injection-cut-deck/v1",
+        "loop_id": loop_id,
+        "port_id": port["port_id"],
+        "positive_terminal": positive,
+        "negative_terminal": negative,
+        "interrupted_element_references": [branch["reference"] for branch in branches],
+        "dc_restoration": {
+            "reference": restoration_ref,
+            "resistance_ohm": float(dc_restoration_resistance_ohm),
+            "dc_source_voltage_v": 0.0,
+        },
+        "injection_source": {
+            "reference": source_ref,
+            "positive_node": positive,
+            "negative_node": negative,
+            "dc_voltage_v": 0.0,
+            "ac_voltage_v": float(ac_injection_voltage_v),
+            "current_sign_convention": f"positive {source_ref} current flows from {positive} to {negative}",
+        },
+        "raw_measurements": {
+            "port_voltage": f"V({positive}) - V({negative})",
+            "source_current": f"I({source_ref})",
+            "data_file": f"vendor_tia_voltage_injection_{loop_id}_ac.dat",
+        },
+        "remaining_feedback_ports_unchanged": True,
+        "simulation_performed": False,
+        "return_ratio_measured": False,
+        "operating_point_match_verified": False,
+        "non_injected_loop_terminations_verified": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "stability_conclusion": "not_provided",
+        "interpretation": (
+            "Generated a topology-bound single-port voltage-injection candidate. "
+            "The selected parallel feedback branch is removed and a DC-restoration "
+            "resistor plus zero-DC AC source span its audited terminals. Other "
+            "feedback branches are retained. Raw source current and port voltage "
+            "are exported; this is not a return-ratio or stability measurement."
+        ),
+    }
