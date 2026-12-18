@@ -332,9 +332,11 @@ def validate_vendor_tia_multiport_feedback_cut_plan(
             or manifest_port.get("port_index") != index
             or not isinstance(manifest_port.get("positive_terminal"), str)
             or not isinstance(manifest_port.get("negative_terminal"), str)
-            or port.get("terminal_positive", "").casefold()
+            or not isinstance(port.get("terminal_positive"), str)
+            or not isinstance(port.get("terminal_negative"), str)
+            or port["terminal_positive"].casefold()
             != manifest_port["positive_terminal"].casefold()
-            or port.get("terminal_negative", "").casefold()
+            or port["terminal_negative"].casefold()
             != manifest_port["negative_terminal"].casefold()
             or len(branches) != len(physical_elements)
         ):
