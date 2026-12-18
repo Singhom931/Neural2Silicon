@@ -235,13 +235,12 @@ def test_coupled_active_rc_state_poles_match_ngspice_transient_modes(tmp_path):
     # voltages. Compare its full response to exp(A t) x(0), with the first
     # few adaptive-initialization samples excluded.
     initial = np.asarray([1.0, 0.4], dtype=float)
+    eigenvalues, eigenvectors = np.linalg.eig(state_matrix.astype(np.complex128))
+    inverse_eigenvectors = np.linalg.inv(eigenvectors)
     predicted = np.asarray([
-        np.linalg.eig(state_matrix)[1]
-        @ np.diag(np.exp(np.linalg.eigvals(state_matrix) * float(t)))
-        @ np.linalg.inv(np.linalg.eig(state_matrix)[1])
-        @ initial
+        (eigenvectors @ (np.exp(eigenvalues * float(t)) * (inverse_eigenvectors @ initial))).real
         for t in time_s
-    ], dtype=np.complex128).real
+    ], dtype=float)
     np.testing.assert_allclose(
         observed[3:], predicted[3:], rtol=5e-3, atol=3e-5
     )
