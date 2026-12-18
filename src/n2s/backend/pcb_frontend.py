@@ -2362,6 +2362,13 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
         if len(controls) != 1:
             raise ValueError(f"Feedback excitation {port_index} must contain exactly one .control block.")
 
+    expected_columns = {
+        (1, 1): 1.0, (1, 2): 0.0,
+        (2, 1): 0.0, (2, 2): 1.0,
+    }
+    if {(run, source): value for run, source, value in source_ac_values} != expected_columns:
+        raise ValueError("Feedback excitation decks must contain the exact two-port unit-basis AC source pattern.")
+
     destination = Path(output_dir).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
     columns = []
@@ -2697,13 +2704,6 @@ def run_coupled_two_loop_reference_analysis(
     for name, value in tolerances.items():
         if not math.isfinite(float(value)) or value < 0:
             raise ValueError(f"{name} must be finite and non-negative.")
-
-    expected_columns = {
-        (1, 1): 1.0, (1, 2): 0.0,
-        (2, 1): 0.0, (2, 2): 1.0,
-    }
-    if {(run, source): value for run, source, value in source_ac_values} != expected_columns:
-        raise ValueError("Feedback excitation decks must contain the exact two-port unit-basis AC source pattern.")
 
     destination = Path(output_dir).expanduser().resolve()
     destination.mkdir(parents=True, exist_ok=True)
