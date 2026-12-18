@@ -1252,7 +1252,7 @@ def test_vendor_tia_multiport_voltage_injection_batch_covers_audited_loop_order(
         # branch, so validate it against the dedicated cut-plan contract instead.
         from n2s.backend.pcb_vendor_network import validate_vendor_tia_voltage_injection_candidate
         candidate_validation = validate_vendor_tia_voltage_injection_candidate(
-            deck, candidate["deck_text"], report, candidate["loop_id"]
+            deck, report, candidate["deck_text"], candidate["loop_id"]
         )
         assert candidate_validation["valid"] is True
         assert candidate_validation["selected_feedback_elements_removed"] == sorted(
