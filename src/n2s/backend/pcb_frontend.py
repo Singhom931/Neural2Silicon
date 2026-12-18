@@ -1105,6 +1105,13 @@ def _audit_sequential_tian_deck_pair(
             f"Loop {loop_name} neutralized source inventory contains unknown references: "
             f"{', '.join(sorted(unknown_neutralized))}."
         )
+    # Every declared prior source pair must be present in the two decks. A
+    # neutralized list that names only one half of a pair is not a valid
+    # sequential experiment contract.
+    if len(neutralized) % 2:
+        raise ValueError(
+            f"Loop {loop_name} neutralized source references must contain complete voltage/current pairs."
+        )
 
     def is_state(declaration: tuple[str, ...], dc: float, ac: float) -> bool:
         try:
@@ -1136,6 +1143,22 @@ def _audit_sequential_tian_deck_pair(
         if not is_state(current_sources[ref], 0.0, expected_ac):
             role = "Target" if ref == iref else ("Previously neutralized" if ref in neutralized else "Non-target")
             raise ValueError(f"{role} current source {ref} must be DC 0 AC {int(expected_ac)}.")
+
+    # A previously neutralized source must be nulled in both experiments:
+    # voltage injection has only V(target) active; current injection has only
+    # I(target) active. The loops above check all inventory entries; this
+    # explicit invariant rejects incomplete pair declarations.
+    for ref in neutralized:
+        if ref.startswith("V_INJ_") and not (
+            is_state(voltage_sources[ref], 0.0, 0.0)
+            and is_state(current_sources[ref], 0.0, 0.0)
+        ):
+            raise ValueError(f"Previously neutralized source {ref} must be AC 0 in both decks.")
+        if ref.startswith("I_INJ_") and not (
+            is_state(voltage_sources[ref], 0.0, 0.0)
+            and is_state(current_sources[ref], 0.0, 0.0)
+        ):
+            raise ValueError(f"Previously neutralized source {ref} must be AC 0 in both decks.")
 
     return {
         "loop_name": loop_name,
