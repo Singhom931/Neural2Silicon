@@ -16,7 +16,12 @@ from n2s.backend.pcb_copper import encode_fixed_weight_matrix
 from n2s.backend.pcb_frontend import summarize_vendor_tia_transient_response
 from n2s.backend.pcb_network import build_bus_resistance_network
 from n2s.backend.pcb_route import build_resistor_routes
-from n2s.backend.pcb_vendor_network import generate_vendor_opamp_distributed_copper_tia_deck
+from n2s.backend.pcb_vendor_network import (
+    audit_vendor_tia_feedback_topology,
+    generate_vendor_opamp_distributed_copper_tia_deck,
+    generate_vendor_tia_series_voltage_injection_deck,
+    run_vendor_tia_operating_point_comparison,
+)
 
 root = Path("artifacts/pcb-copper/generated/vendor-network-characterization")
 root.mkdir(parents=True, exist_ok=True)
@@ -58,6 +63,75 @@ log = run.stdout + "\n" + run.stderr
 (root / "ngspice.log").write_text(log, encoding="utf-8")
 assert run.returncode == 0, log
 assert "No. of Data Rows" in log, log
+
+# Exercise the topology-preserving zero-DC series-injection candidate against
+# the unmodified distributed-copper network. This verifies DC operating-point
+# equivalence for the explicitly probed nodes and unchanged top-level resistor
+# currents; it does not calculate AC return ratio or stability margins.
+feedback_audit = audit_vendor_tia_feedback_topology(deck, report)
+selected_loop = feedback_audit["loops"][0]
+injected_deck, injection_report = generate_vendor_tia_series_voltage_injection_deck(
+    deck, report, selected_loop["loop_id"], ac_injection_voltage_v=0.1
+)
+selected_feedback_refs = {
+    branch["reference"].casefold()
+    for branch in selected_loop["candidate_break_port"]["branches"]
+}
+unchanged_resistor_refs = sorted({
+    tokens[0]
+    for line in deck.splitlines()
+    if (tokens := line.strip().split())
+    and len(tokens) == 4
+    and tokens[0].casefold().startswith("r")
+    and tokens[0].casefold() not in selected_feedback_refs
+}, key=str.casefold)
+probe_nodes = list(dict.fromkeys([
+    *report["output_nodes"],
+    selected_loop["candidate_break_port"]["terminal_positive"],
+    selected_loop["candidate_break_port"]["terminal_negative"],
+]))
+paired_operating_point = run_vendor_tia_operating_point_comparison(
+    deck,
+    injected_deck,
+    probe_nodes,
+    root / "series-injection-operating-point",
+    absolute_tolerance_v=1e-9,
+    relative_tolerance=1e-6,
+    resistor_current_references=unchanged_resistor_refs,
+    voltage_source_current_references=[injection_report["injection_source"]["reference"]],
+    absolute_current_tolerance_a=1e-12,
+    relative_current_tolerance=1e-6,
+)
+assert paired_operating_point["simulation_performed"] is True
+assert paired_operating_point["operating_point_match_verified"] is True, (
+    paired_operating_point["comparison"],
+    paired_operating_point["current_comparison"],
+)
+assert injection_report["dc_feedback_connectivity_preserved_by_zero_volt_series_source"] is True
+assert injection_report["injection_source"]["reference"] in (
+    paired_operating_point["candidate_only_voltage_source_currents_a"]
+)
+(root / "series_injection_operating_point_comparison.json").write_text(
+    json.dumps({
+        "schema": "n2s.distributed-copper-series-injection-op-validation/v1",
+        "selected_loop_id": selected_loop["loop_id"],
+        "injection_deck": injection_report,
+        "comparison": paired_operating_point,
+        "validation": {
+            "passed": True,
+            "probed_node_count": len(probe_nodes),
+            "unchanged_resistor_current_count": len(unchanged_resistor_refs),
+            "candidate_only_injection_current_observed": True,
+            "scope": (
+                "Paired DC operating-point equivalence for explicitly probed nodes "
+                "and unchanged top-level resistor currents. The inserted source "
+                "current is recorded as a candidate-only observation; no reference "
+                "feedback-current mapping, AC return ratio, loop interaction, "
+                "phase margin, or stability conclusion is established."
+            ),
+        },
+    }, indent=2) + "\n", encoding="utf-8"
+)
 
 operating_points = {
     f"OUT_DIFF_{row}": float(value)
