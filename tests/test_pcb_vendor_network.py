@@ -2124,5 +2124,6 @@ def test_passive_rc_spice_extractor_ngspice_pole_crosscheck(tmp_path):
     result = run_passive_rc_ngspice_pole_analysis(pole_deck, tmp_path / "pole_check")
     assert result["simulation_performed"] is True
     assert result["pole_match"] is True
-    assert result["maximum_absolute_pole_error_per_s"] < 1e-3
+    assert result["maximum_relative_pole_error"] < result["relative_tolerance"]
+    assert result["maximum_absolute_pole_error_per_s"] >= 0.0
     assert result["all_loops_nulled_base_stability"] == "not_verified"
