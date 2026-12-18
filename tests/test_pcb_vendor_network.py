@@ -1147,6 +1147,41 @@ def test_vendor_tia_feedback_topology_audit_rejects_duplicate_device_reference(p
         audit_vendor_tia_feedback_topology(deck, report)
 
 
+def test_vendor_tia_feedback_topology_audit_ignores_metadata_directives(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "audit_directives_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    deck = ".title vendor TIA metadata\\n" + deck
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    assert audit["loop_breakpoint_status"] == "not_instrumented"
+    assert len(audit["loops"]) == 8
+
+
+def test_vendor_tia_feedback_topology_audit_rejects_topology_directive(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
+
+    design, routes, network = prototype
+    model = tmp_path / "audit_directive_reject_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    deck = ".param RFB=100\\n" + deck
+    with pytest.raises(ValueError, match="Unsupported SPICE directive"):
+        audit_vendor_tia_feedback_topology(deck, report)
+
+
 def test_vendor_tia_feedback_topology_audit_rejects_unsupported_continuation(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
 
@@ -1241,6 +1276,45 @@ def test_vendor_tia_feedback_audit_builds_ordered_multiport_experiment_manifest(
     assert audit["loop_breakpoint_status"] == "not_instrumented"
     assert audit["stability_conclusion"] == "not_provided"
 
+
+
+def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_feedback_cut_plan,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "cut_plan_directives_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    port = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]["candidate_break_port"]
+    refs = [branch["reference"] for branch in port["branches"]]
+    restoration = {
+        "reference": "R_DC_RESTORE",
+        "kind": "resistor",
+        "node_a": port["terminal_positive"],
+        "node_b": port["terminal_negative"],
+        "resistance_ohm": 1e9,
+    }
+    removed = {reference.casefold() for reference in refs}
+    cut_lines = [
+        line for line in deck.splitlines()
+        if not (line.split() and line.split()[0].casefold() in removed)
+    ]
+    cut_deck = ".title cut-plan metadata\\n" + "\\n".join(cut_lines) + "\\n"
+    cut_deck += (
+        f"{restoration['reference']} {restoration['node_a']} "
+        f"{restoration['node_b']} {restoration['resistance_ohm']}\\n"
+    )
+    result = validate_vendor_tia_feedback_cut_plan(port, refs, restoration, deck_text=cut_deck)
+    assert result["deck_topology_checked"] is True
+    assert result["deck_topology_evidence"]["restoration_element_present"] is True
 
 
 def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototype, tmp_path):
