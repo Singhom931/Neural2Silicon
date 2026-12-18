@@ -1105,13 +1105,6 @@ def _audit_sequential_tian_deck_pair(
             f"Loop {loop_name} neutralized source inventory contains unknown references: "
             f"{', '.join(sorted(unknown_neutralized))}."
         )
-    # Every declared prior source pair must be present in the two decks. A
-    # neutralized list that names only one half of a pair is not a valid
-    # sequential experiment contract.
-    if len(neutralized) % 2:
-        raise ValueError(
-            f"Loop {loop_name} neutralized source references must contain complete voltage/current pairs."
-        )
 
     def is_state(declaration: tuple[str, ...], dc: float, ac: float) -> bool:
         try:
@@ -1123,6 +1116,19 @@ def _audit_sequential_tian_deck_pair(
             )
         except (TypeError, ValueError):
             return False
+
+    # The explicit neutralized list may name either one source or both
+    # sources for a prior loop. Every reference it does name must be nulled
+    # in both paired experiments; untouched sources are checked below too.
+    for ref in neutralized:
+        if ref.startswith("V_INJ_"):
+            declarations = (voltage_sources[ref], current_sources[ref])
+        else:
+            declarations = (voltage_sources[ref], current_sources[ref])
+        if not all(is_state(item, 0.0, 0.0) for item in declarations):
+            raise ValueError(
+                f"Previously neutralized source {ref} must be DC 0 AC 0 in both decks."
+            )
 
     # All active loop sources other than the selected source are AC-nulled.
     for ref in all_voltage_refs:
