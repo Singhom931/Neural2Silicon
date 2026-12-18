@@ -1605,6 +1605,20 @@ def test_vendor_tia_feedback_audit_builds_ordered_multiport_experiment_manifest(
 
 
 
+def test_vendor_tia_operating_point_comparison_rejects_cross_type_probe_reference_collision():
+    from n2s.backend.pcb_vendor_network import run_vendor_tia_operating_point_comparison
+
+    with pytest.raises(ValueError, match="unique across probe types"):
+        run_vendor_tia_operating_point_comparison(
+            "R_SHARED a 0 1k\\n.end\\n",
+            "R_SHARED a 0 1k\\nV_SHARED a 0 DC 0\\n.end\\n",
+            ["a"],
+            "unused-output-directory",
+            resistor_current_references=["R_SHARED"],
+            voltage_source_current_references=["R_SHARED"],
+        )
+
+
 def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import (
         audit_vendor_tia_feedback_topology,
