@@ -1948,6 +1948,42 @@ def run_vendor_tia_operating_point_comparison(
     ):
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)) or value < 0:
             raise ValueError(f"{name} must be finite and non-negative.")
+    # Voltage-source probes may intentionally exist only in the candidate deck
+    # (for example, a zero-volt source inserted into a series-injection branch).
+    # The source current is then reported as a candidate measurement, not treated
+    # as a paired reference current.
+    reference_device_lines = {
+        line.strip().split()[0].casefold()
+        for line in reference_deck_text.splitlines()
+        if line.strip() and not line.strip().startswith(("*", "."))
+        and not line.strip().startswith("+")
+    }
+    candidate_device_lines = {
+        line.strip().split()[0].casefold()
+        for line in candidate_deck_text.splitlines()
+        if line.strip() and not line.strip().startswith(("*", "."))
+        and not line.strip().startswith("+")
+    }
+    missing_reference_sources = [
+        name for name in normalized_voltage_sources
+        if name.casefold() not in reference_device_lines
+    ]
+    missing_candidate_sources = [
+        name for name in normalized_voltage_sources
+        if name.casefold() not in candidate_device_lines
+    ]
+    if missing_candidate_sources:
+        raise ValueError(
+            f"candidate deck does not declare voltage source(s) {missing_candidate_sources}."
+        )
+    paired_voltage_sources = [
+        name for name in normalized_voltage_sources
+        if name.casefold() in reference_device_lines
+    ]
+    candidate_only_voltage_sources = [
+        name for name in normalized_voltage_sources
+        if name.casefold() not in reference_device_lines
+    ]
     if normalized_resistors:
         reference_terminals = _extract_top_level_resistor_terminals(
             reference_deck_text, "reference"
@@ -2005,8 +2041,14 @@ def run_vendor_tia_operating_point_comparison(
                     output.append(f"let n2s_current_{reference.casefold()} = @{reference.casefold()}[i]")
                     output.append(f"print n2s_current_{reference.casefold()}")
                 for reference in normalized_voltage_sources:
-                    output.append(f"let n2s_current_{reference.casefold()} = i({reference.casefold()})")
-                    output.append(f"print n2s_current_{reference.casefold()}")
+                    if reference.casefold() in {
+                        name.casefold() for name in (
+                            normalized_voltage_sources
+                            if label == "candidate" else paired_voltage_sources
+                        )
+                    }:
+                        output.append(f"let n2s_current_{reference.casefold()} = i({reference.casefold()})")
+                        output.append(f"print n2s_current_{reference.casefold()}")
                 output.extend(["quit", ".endc"])
                 continue
             if folded == ".endc":
@@ -2065,7 +2107,11 @@ def run_vendor_tia_operating_point_comparison(
                 raise ValueError(f"{label} ngspice returned non-finite v({node}).")
             values[node] = value
         currents: dict[str, float] = {}
-        for reference in [*normalized_resistors, *normalized_voltage_sources]:
+        source_probes = (
+            normalized_voltage_sources
+            if label == "candidate" else paired_voltage_sources
+        )
+        for reference in [*normalized_resistors, *source_probes]:
             vector_name = f"n2s_current_{reference.casefold()}"
             current_match = re.search(
                 rf"(?im)^\s*{re.escape(vector_name)}\s*=\s*"
@@ -2097,10 +2143,10 @@ def run_vendor_tia_operating_point_comparison(
             relative_tolerance=relative_current_tolerance,
         )
     voltage_source_current_comparison = None
-    if normalized_voltage_sources:
+    if paired_voltage_sources:
         voltage_source_current_comparison = compare_vendor_tia_operating_point_currents(
-            {name: reference_currents[name] for name in normalized_voltage_sources},
-            {name: candidate_currents[name] for name in normalized_voltage_sources},
+            {name: reference_currents[name] for name in paired_voltage_sources},
+            {name: candidate_currents[name] for name in paired_voltage_sources},
             absolute_tolerance_a=absolute_current_tolerance_a,
             relative_tolerance=relative_current_tolerance,
         )
@@ -2126,11 +2172,15 @@ def run_vendor_tia_operating_point_comparison(
         "current_comparison": current_comparison,
         "voltage_source_current_comparison": voltage_source_current_comparison,
         "reference_voltage_source_currents_a": {
-            name: reference_currents[name] for name in normalized_voltage_sources
+            name: reference_currents[name] for name in paired_voltage_sources
         },
         "candidate_voltage_source_currents_a": {
             name: candidate_currents[name] for name in normalized_voltage_sources
         },
+        "candidate_only_voltage_source_currents_a": {
+            name: candidate_currents[name] for name in candidate_only_voltage_sources
+        },
+        "candidate_only_voltage_source_probes": candidate_only_voltage_sources,
         "operating_point_match_verified": all_passed,
         "limitations": [
             "Only explicitly listed node voltages and (when requested) named top-level resistor and voltage-source currents are compared.",
