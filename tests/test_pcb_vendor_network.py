@@ -1935,6 +1935,75 @@ def test_vendor_tia_multiport_feedback_cut_plan_validates_all_ports(prototype, t
 
 
 
+@pytest.mark.parametrize(
+    ("mutation", "message"),
+    [
+        ("wrong_restoration_endpoint", "deck endpoints do not match"),
+        ("wrong_restoration_resistance", "deck resistance differs"),
+    ],
+)
+def test_vendor_tia_multiport_feedback_cut_plan_rejects_bad_deck_restoration(
+    prototype, tmp_path, mutation, message
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_multiport_feedback_cut_plan,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "multi_cut_bad_restore_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    manifest = audit["multiport_experiment_manifest"]
+    plans = []
+    removed = set()
+    restoration_lines = []
+    for loop_id, loop in zip(manifest["loop_order"], audit["loops"]):
+        port = loop["candidate_break_port"]
+        refs = [branch["reference"] for branch in port["branches"]]
+        removed.update(ref.casefold() for ref in refs)
+        restoration = {
+            "reference": f"R_DC_RESTORE_{loop_id}",
+            "kind": "resistor",
+            "node_a": port["terminal_positive"],
+            "node_b": port["terminal_negative"],
+            "resistance_ohm": 1e9,
+        }
+        plans.append({
+            "loop_id": loop_id,
+            "candidate_break_port": port,
+            "interrupted_element_references": refs,
+            "dc_restoration": restoration,
+        })
+        node_a = restoration["node_a"]
+        node_b = restoration["node_b"]
+        resistance = "1e9"
+        if loop_id == manifest["loop_order"][0]:
+            if mutation == "wrong_restoration_endpoint":
+                node_b = "WRONG_NODE"
+            else:
+                resistance = "2e9"
+        restoration_lines.append(
+            f"{restoration['reference']} {node_a} {node_b} {resistance}"
+        )
+    cut_lines = [
+        line for line in deck.splitlines()
+        if not (line.split()[:1] and line.split()[0].casefold() in removed)
+    ]
+    cut_deck = "\n".join(cut_lines + restoration_lines) + "\n"
+
+    with pytest.raises(ValueError, match=message):
+        validate_vendor_tia_multiport_feedback_cut_plan(
+            manifest, plans, deck_text=cut_deck
+        )
+
+
 def test_vendor_tia_multiport_feedback_cut_plan_rejects_reuse_and_bad_order(prototype, tmp_path):
     from copy import deepcopy
     from n2s.backend.pcb_vendor_network import (
