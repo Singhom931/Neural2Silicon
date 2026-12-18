@@ -821,15 +821,37 @@ def test_run_sequential_multi_loop_tian_analysis_normalizes_neutralized_source_r
             AssertionError("invalid source spellings must fail before simulation")
         ),
     )
-    common = "R1 in out 1k\\n"
-    deck_pairs = {
-        "a_v.cir": common + "V_INJ_A in 0 DC 0 AC 1\\nI_INJ_A out 0 DC 0 AC 0\\n",
-        "a_i.cir": common + "V_INJ_A in 0 DC 0 AC 0\\nI_INJ_A out 0 DC 0 AC 1\\n",
-        "b_v.cir": common + "V_INJ_A in 0 DC 0 AC 0\\nI_INJ_A out 0 DC 0 AC 0\\nV_INJ_B in 0 DC 0 AC 1\\nI_INJ_B out 0 DC 0 AC 0\\n",
-        "b_i.cir": common + "V_INJ_A in 0 DC 0 AC 0\\nI_INJ_A out 0 DC 0 AC 0\\nV_INJ_B in 0 DC 0 AC 0\\nI_INJ_B out 0 DC 0 AC 1\\n",
+    common = "R1 in out 1k\n"
+    first_voltage = (
+        common + "V_INJ_A in 0 DC 0 AC 1\n"
+        + "I_INJ_A out 0 DC 0 AC 0\n"
+        + "V_INJ_B in 0 DC 0 AC 0\n"
+        + "I_INJ_B out 0 DC 0 AC 0\n"
+    )
+    first_current = (
+        common + "V_INJ_A in 0 DC 0 AC 0\n"
+        + "I_INJ_A out 0 DC 0 AC 1\n"
+        + "V_INJ_B in 0 DC 0 AC 0\n"
+        + "I_INJ_B out 0 DC 0 AC 0\n"
+    )
+    second_voltage = (
+        common + "V_INJ_A in 0 DC 0 AC 0\n"
+        + "I_INJ_A out 0 DC 0 AC 0\n"
+        + "V_INJ_B in 0 DC 0 AC 1\n"
+        + "I_INJ_B out 0 DC 0 AC 0\n"
+    )
+    second_current = (
+        common + "V_INJ_A in 0 DC 0 AC 0\n"
+        + "I_INJ_A out 0 DC 0 AC 0\n"
+        + "V_INJ_B in 0 DC 0 AC 0\n"
+        + "I_INJ_B out 0 DC 0 AC 1\n"
+    )
+    decks = {
+        "a_v.cir": first_voltage, "a_i.cir": first_current,
+        "b_v.cir": second_voltage, "b_i.cir": second_current,
     }
-    for filename, deck in deck_pairs.items():
-        (tmp_path / filename).write_text(deck, encoding="utf-8")
+    for filename, content in decks.items():
+        (tmp_path / filename).write_text(content, encoding="utf-8")
     experiments = [
         {
             "loop_name": "first",
@@ -869,16 +891,35 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_befo
     monkeypatch.setattr(
         pcb_frontend, "run_tian_dual_injection_analysis", unexpected_simulation
     )
-    common = "R1 in out 1k\\n"
+    common = "R1 in out 1k\n"
     decks = {
-        "a_voltage.cir": common + "V_INJ_A in 0 DC 0 AC 1\\nI_INJ_A out 0 DC 0 AC 0\\n",
-        "a_current.cir": common + "V_INJ_A in 0 DC 0 AC 0\\nI_INJ_A out 0 DC 0 AC 1\\n",
-        "b_voltage.cir": common + "V_INJ_A in 0 DC 0 AC 0\\nI_INJ_A out 0 DC 0 AC 0\\nV_INJ_B in 0 DC 0 AC 1\\nI_INJ_B out 0 DC 0 AC 0\\n",
-        "b_current.cir": common + "V_INJ_A in 0 DC 0 AC 0\\nI_INJ_A out 0 DC 0 AC 0\\nV_INJ_B in 0 DC 0 AC 0\\nI_INJ_B out 0 DC 0 AC 1\\n",
+        "a_voltage.cir": (
+            common + "V_INJ_A in 0 DC 0 AC 1\n"
+            + "I_INJ_A out 0 DC 0 AC 0\n"
+            + "V_INJ_B in 0 DC 0 AC 0\n"
+            + "I_INJ_B out 0 DC 0 AC 0\n"
+        ),
+        "a_current.cir": (
+            common + "V_INJ_A in 0 DC 0 AC 0\n"
+            + "I_INJ_A out 0 DC 0 AC 1\n"
+            + "V_INJ_B in 0 DC 0 AC 0\n"
+            + "I_INJ_B out 0 DC 0 AC 0\n"
+        ),
+        "b_voltage.cir": (
+            common + "V_INJ_A in 0 DC 0 AC 0\n"
+            + "I_INJ_A out 0 DC 0 AC 0\n"
+            + "V_INJ_B in 0 DC 0 AC 1\n"
+            + "I_INJ_B out 0 DC 0 AC 0\n"
+        ),
+        "b_current.cir": (
+            common + "V_INJ_A in 0 DC 0 AC 0\n"
+            + "I_INJ_A out 0 DC 0 AC 0\n"
+            + "V_INJ_B in 0 DC 0 AC 0\n"
+            + "I_INJ_B out 0 DC 0 AC 1\n"
+        ),
     }
     for filename, content in decks.items():
         (tmp_path / filename).write_text(content, encoding="utf-8")
-
     experiments = [
         {
             "loop_name": "loop_a",
