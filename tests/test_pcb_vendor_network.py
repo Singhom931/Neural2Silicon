@@ -2960,6 +2960,44 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
 
 
 
+
+def test_vendor_tia_series_voltage_injection_validator_rejects_modified_other_device(
+    prototype, tmp_path
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_series_voltage_injection_deck,
+        validate_vendor_tia_series_voltage_injection_candidate,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "series_injection_tamper_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    loop_id = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]["loop_id"]
+    generated, _ = generate_vendor_tia_series_voltage_injection_deck(
+        deck, report, loop_id
+    )
+    load_line = next(
+        line for line in generated.splitlines()
+        if line.strip().casefold().startswith("r_load_p_0 ")
+    )
+    tokens = load_line.split()
+    tokens[-1] = str(float(tokens[-1]) * 1.01)
+    mutated = generated.replace(load_line, " ".join(tokens), 1)
+
+    with pytest.raises(ValueError, match="Non-selected device R_LOAD_P_0 changed"):
+        validate_vendor_tia_series_voltage_injection_candidate(
+            deck, report, mutated, loop_id
+        )
+
+
+
 @pytest.mark.parametrize(
     "mutation,error",
     [
