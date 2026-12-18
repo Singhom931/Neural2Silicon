@@ -2380,6 +2380,65 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
 
 
 
+@pytest.mark.parametrize(
+    "mutation,error",
+    [
+        (lambda deck: deck.replace("R_FB_P_0 ", "R_FB_P_0 extra_node ", 1),
+         "must be a two-terminal R/C element"),
+        (lambda deck: deck.replace(".control", "+ unsupported continuation\\n.control", 1),
+         "continuation syntax is unsupported"),
+        (lambda deck: deck.replace(".control", ".param HIDDEN=1\\n.control", 1),
+         "Unsupported SPICE directive"),
+    ],
+)
+def test_vendor_tia_series_voltage_injection_rejects_ambiguous_topology_edits(
+    prototype, tmp_path, mutation, error
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_series_voltage_injection_deck,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "series_injection_invalid_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    loop_id = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]["loop_id"]
+    with pytest.raises(ValueError, match=error):
+        generate_vendor_tia_series_voltage_injection_deck(
+            mutation(deck), report, loop_id
+        )
+
+
+def test_vendor_tia_series_voltage_injection_rejects_generated_node_collision(
+    prototype, tmp_path
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_series_voltage_injection_deck,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "series_injection_node_collision_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    loop_id = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]["loop_id"]
+    generated_node = f"N_TIA_SERIES_INJ_{loop_id}"
+    mutated = deck.replace(".control", f"R_COLLIDE {generated_node} 0 1k\\n.control", 1)
+    with pytest.raises(ValueError, match="node collides"):
+        generate_vendor_tia_series_voltage_injection_deck(mutated, report, loop_id)
+
+
 def test_vendor_tia_voltage_injection_cut_deck_removes_only_selected_parallel_feedback_port(
     prototype, tmp_path
 ):
