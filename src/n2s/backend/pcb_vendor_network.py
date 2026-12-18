@@ -1890,6 +1890,7 @@ def run_vendor_tia_operating_point_comparison(
     absolute_tolerance_v: float = 1e-9,
     relative_tolerance: float = 1e-6,
     resistor_current_references: list[str] | tuple[str, ...] = (),
+    voltage_source_current_references: list[str] | tuple[str, ...] = (),
     absolute_current_tolerance_a: float = 1e-12,
     relative_current_tolerance: float = 1e-6,
 ) -> dict[str, Any]:
@@ -1930,6 +1931,17 @@ def run_vendor_tia_operating_point_comparison(
             raise ValueError("Resistor current references must be unique ignoring case.")
         seen_resistors.add(reference.casefold())
         normalized_resistors.append(reference)
+    if not isinstance(voltage_source_current_references, (list, tuple)):
+        raise TypeError("voltage_source_current_references must be a list or tuple.")
+    normalized_voltage_sources: list[str] = []
+    seen_voltage_sources: set[str] = set()
+    for reference in voltage_source_current_references:
+        if not isinstance(reference, str) or not re.fullmatch(r"V[A-Za-z0-9_]*", reference, re.IGNORECASE):
+            raise ValueError("Current probes must identify simple voltage-source references.")
+        if reference.casefold() in seen_voltage_sources:
+            raise ValueError("Voltage-source current references must be unique ignoring case.")
+        seen_voltage_sources.add(reference.casefold())
+        normalized_voltage_sources.append(reference)
     for name, value in (
         ("absolute_current_tolerance_a", absolute_current_tolerance_a),
         ("relative_current_tolerance", relative_current_tolerance),
@@ -1992,6 +2004,9 @@ def run_vendor_tia_operating_point_comparison(
                 for reference in normalized_resistors:
                     output.append(f"let n2s_current_{reference.casefold()} = @{reference.casefold()}[i]")
                     output.append(f"print n2s_current_{reference.casefold()}")
+                for reference in normalized_voltage_sources:
+                    output.append(f"let n2s_current_{reference.casefold()} = i({reference.casefold()})")
+                    output.append(f"print n2s_current_{reference.casefold()}")
                 output.extend(["quit", ".endc"])
                 continue
             if folded == ".endc":
@@ -2050,7 +2065,7 @@ def run_vendor_tia_operating_point_comparison(
                 raise ValueError(f"{label} ngspice returned non-finite v({node}).")
             values[node] = value
         currents: dict[str, float] = {}
-        for reference in normalized_resistors:
+        for reference in [*normalized_resistors, *normalized_voltage_sources]:
             vector_name = f"n2s_current_{reference.casefold()}"
             current_match = re.search(
                 rf"(?im)^\s*{re.escape(vector_name)}\s*=\s*"
@@ -2094,9 +2109,15 @@ def run_vendor_tia_operating_point_comparison(
         "reference_resistor_currents_a": reference_currents,
         "candidate_resistor_currents_a": candidate_currents,
         "current_comparison": current_comparison,
+        "reference_voltage_source_currents_a": {
+            name: reference_currents[name] for name in normalized_voltage_sources
+        },
+        "candidate_voltage_source_currents_a": {
+            name: candidate_currents[name] for name in normalized_voltage_sources
+        },
         "operating_point_match_verified": all_passed,
         "limitations": [
-            "Only explicitly listed node voltages and (when requested) named top-level resistor currents are compared.",
+            "Only explicitly listed node voltages and (when requested) named top-level resistor and voltage-source currents are compared.",
             "Resistor current probes use ngspice @device[i], positive from the resistor's first listed node to its second.",
             "Resistor terminal order must remain identical in both decks; voltage-source currents and subcircuit-internal currents are not covered.",
             "The supplied model and deck parameters must be identical except for the intended injection transformation.",
