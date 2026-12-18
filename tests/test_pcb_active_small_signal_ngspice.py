@@ -248,3 +248,87 @@ def test_coupled_active_rc_state_poles_match_ngspice_transient_modes(tmp_path):
     np.testing.assert_allclose(
         observed[initial_index:], predicted, rtol=5e-3, atol=3e-5
     )
+
+
+def test_coupled_active_rc_state_unstable_poles_match_ngspice_transient_modes(tmp_path):
+    """Cross-check a coupled unstable VCCS network against ngspice growth."""
+    if shutil.which("ngspice") is None:
+        pytest.skip("ngspice is required for coupled unstable pole cross-check")
+
+    deck = (
+        "* coupled active R/C/VCCS unstable natural-response reference\\n"
+        "R1 n1 0 1k\\n"
+        "R2 n2 0 2k\\n"
+        "C1 n1 0 1n\\n"
+        "C2 n2 0 2n\\n"
+        "G12 n1 0 n2 0 -2.5m\\n"
+        ".ic v(n1)=0.02 v(n2)=0.01\\n"
+        ".control\\n"
+        "set noaskquit\\n"
+        "set wr_singlescale\\n"
+        "tran 2n 2u 0 2n uic\\n"
+        f"wrdata {tmp_path / 'coupled_unstable_active_transient.dat'} v(n1) v(n2)\\n"
+        "quit\\n"
+        ".endc\\n"
+        ".end\\n"
+    )
+    deck_path = tmp_path / "coupled_unstable_active_transient.cir"
+    data_path = tmp_path / "coupled_unstable_active_transient.dat"
+    deck_path.write_text(deck, encoding="utf-8")
+    completed = subprocess.run(
+        ["ngspice", "-b", str(deck_path)],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    output = completed.stdout + "\\n" + completed.stderr
+    assert completed.returncode == 0, (
+        f"ngspice coupled unstable transient failed (exit {completed.returncode}):\\n{output}"
+    )
+    assert data_path.exists(), (
+        f"ngspice did not create coupled unstable transient data:\\n{output}"
+    )
+
+    rows = np.loadtxt(data_path, ndmin=2)
+    assert rows.shape[1] == 3, (
+        "expected time plus two voltage columns from wrdata; "
+        f"got {rows.shape[1]} columns"
+    )
+    time_s = rows[:, 0]
+    observed = rows[:, 1:3]
+    assert np.all(np.diff(time_s) > 0.0)
+    assert time_s[-1] == pytest.approx(2e-6, rel=1e-6)
+    assert np.all(np.isfinite(observed))
+
+    model = derive_active_rc_state_model_from_spice(
+        "R1 n1 0 1k\\n"
+        "R2 n2 0 2k\\n"
+        "C1 n1 0 1n\\n"
+        "C2 n2 0 2n\\n"
+        "G12 n1 0 n2 0 -2.5m\\n"
+    )
+    state_matrix = np.asarray(model["state_matrix_per_s"], dtype=float)
+    expected_poles = np.asarray(
+        [complex(item["real"], item["imag"]) for item in model["poles_per_s"]],
+        dtype=np.complex128,
+    )
+    assert expected_poles.size == 2
+    assert np.any(expected_poles.real > 0.0)
+    assert model["classification"] == "unstable"
+
+    # Use the fourth emitted row as the measured initial state, avoiding
+    # assumptions about ngspice's omitted t=0 point.
+    initial_index = 3
+    initial = observed[initial_index].astype(np.complex128)
+    elapsed_s = time_s[initial_index:] - time_s[initial_index]
+    eigenvalues, eigenvectors = np.linalg.eig(state_matrix.astype(np.complex128))
+    inverse_eigenvectors = np.linalg.inv(eigenvectors)
+    modal_initial = inverse_eigenvectors @ initial
+    predicted = np.asarray([
+        (eigenvectors @ (np.exp(eigenvalues * float(t)) * modal_initial)).real
+        for t in elapsed_s
+    ], dtype=float)
+    np.testing.assert_allclose(
+        observed[initial_index:], predicted, rtol=5e-3, atol=3e-6
+    )
