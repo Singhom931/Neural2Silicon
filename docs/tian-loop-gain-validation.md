@@ -474,6 +474,44 @@ the stability of the all-loops-nulled distributed-copper TIA or any active
 amplifier.
 
 
+## Series voltage-injection topology-preserving candidate
+
+`generate_vendor_tia_series_voltage_injection_deck()` constructs a different
+candidate from the cut-deck approach above. It retains every audited parallel
+feedback R/C element and moves the branch terminal shared with the amplifier
+output to a generated internal node. A zero-DC AC voltage source is inserted
+between the original output terminal and that internal node. At DC, the ideal
+zero-volt source reconnects the original feedback branch; at AC, it applies a
+series perturbation across the inserted source.
+
+Before rewriting, the helper re-runs the topology audit and rejects ambiguous
+deck edits: duplicate device references, continuation syntax, unsupported
+directives, feedback elements that are not exactly two-terminal R/C devices,
+missing feedback branches, generated source-reference collisions, and
+generated-node collisions. The emitted report records the source polarity and
+the relocated branch inventory.
+
+The accompanying regressions check that all selected parallel feedback
+elements move together, all other audited feedback elements remain present,
+the generated source is in series with the branch, and malformed inputs are
+rejected. CI #946 passed this coverage as part of the full workflow.
+
+This candidate is **not** a loop-gain measurement. In particular, the zero-volt
+DC source establishes structural DC connectivity, but no simulation has yet
+compared operating points against the original deck. Its source-current sign
+and probe orientation have not been validated in a matched paired experiment.
+It does not neutralize other coupled feedback loops, establish a stable
+all-loops-nulled base, extract a return-ratio matrix, or support a phase-margin
+or Nyquist conclusion. Do not substitute its raw voltage/current phasors for a
+Tian return-ratio result.
+
+The next validation step is to execute original and series-injected decks at
+the same DC operating point, compare every relevant node voltage and branch
+current under stated tolerances, then validate paired voltage/current injection
+and sign conventions against independently known coupled stable and unstable
+reference circuits. Only after those gates pass should this approach be
+considered for the distributed-copper vendor-TIA topology.
+
 ## Topology-bound single-port voltage-injection candidate
 
 `generate_vendor_tia_voltage_injection_cut_deck()` now takes the generated
