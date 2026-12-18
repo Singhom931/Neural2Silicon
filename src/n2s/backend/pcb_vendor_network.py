@@ -2097,6 +2097,7 @@ def run_vendor_tia_operating_point_comparison(
         "operating_point_match_verified": all_passed,
         "limitations": [
             "Only explicitly listed node voltages and (when requested) named top-level resistor currents are compared.",
+            "Resistor current probes use ngspice @device[i], positive from the resistor's first listed node to its second.",
             "Resistor terminal order must remain identical in both decks; voltage-source currents and subcircuit-internal currents are not covered.",
             "The supplied model and deck parameters must be identical except for the intended injection transformation.",
             "A DC operating-point match does not validate AC loop gain, other-loop termination, or stability.",
