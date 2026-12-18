@@ -74,54 +74,55 @@ operating_points = {
 assert set(operating_points) == {f"OUT_DIFF_{row}" for row in range(4)}, log
 assert all(math.isfinite(value) for value in operating_points.values())
 
-# Validate the series-injection transformation in two independent ngspice
-# operating-point runs. Reuse of the generated deck is safe because the runner
-# strips existing .control commands and creates distinct output directories.
+# Audit the complete feedback-port inventory, then run each zero-DC
+# series-injection candidate independently. These are eight separate candidate
+# comparisons, not a sequential neutralization experiment.
 feedback_audit = audit_vendor_tia_feedback_topology(deck, report)
-selected_loop = feedback_audit["loops"][0]
-injected_deck, injection_report = generate_vendor_tia_series_voltage_injection_deck(
-    deck, report, selected_loop["loop_id"], ac_injection_voltage_v=0.1
-)
-selected_feedback_refs = {
-    branch["reference"].casefold()
-    for branch in selected_loop["candidate_break_port"]["branches"]
-}
-unchanged_resistor_refs = sorted({
-    tokens[0]
-    for line in deck.splitlines()
-    if (tokens := line.strip().split())
-    and len(tokens) == 4
-    and tokens[0].casefold().startswith("r")
-    and tokens[0].casefold() not in selected_feedback_refs
-}, key=str.casefold)
-probe_nodes = list(dict.fromkeys([
-    *report["output_nodes"],
-    selected_loop["candidate_break_port"]["terminal_positive"],
-    selected_loop["candidate_break_port"]["terminal_negative"],
-]))
-paired_operating_point = run_vendor_tia_operating_point_comparison(
-    deck,
-    injected_deck,
-    probe_nodes,
-    root / "series-injection-operating-point",
-    absolute_tolerance_v=1e-9,
-    relative_tolerance=1e-6,
-    resistor_current_references=unchanged_resistor_refs,
-    voltage_source_current_references=[injection_report["injection_source"]["reference"]],
-    absolute_current_tolerance_a=1e-12,
-    relative_current_tolerance=1e-6,
-)
-assert paired_operating_point["simulation_performed"] is True
-assert paired_operating_point["operating_point_match_verified"] is True, (
-    paired_operating_point["comparison"],
-    paired_operating_point["current_comparison"],
-)
-assert injection_report["dc_feedback_connectivity_preserved_by_zero_volt_series_source"] is True
-(root / "series_injection_operating_point_comparison.json").write_text(
-    json.dumps({
-        "schema": "n2s.distributed-copper-series-injection-op-validation/v1",
-        "selected_loop_id": selected_loop["loop_id"],
-        "injection_deck": injection_report,
+series_injection_results = []
+for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
+    injected_deck, injection_report = generate_vendor_tia_series_voltage_injection_deck(
+        deck, report, selected_loop["loop_id"], ac_injection_voltage_v=0.1
+    )
+    selected_feedback_refs = {
+        branch["reference"].casefold()
+        for branch in selected_loop["candidate_break_port"]["branches"]
+    }
+    unchanged_resistor_refs = sorted({
+        tokens[0]
+        for line in deck.splitlines()
+        if (tokens := line.strip().split())
+        and len(tokens) == 4
+        and tokens[0].casefold().startswith("r")
+        and tokens[0].casefold() not in selected_feedback_refs
+    }, key=str.casefold)
+    probe_nodes = list(dict.fromkeys([
+        *report["output_nodes"],
+        selected_loop["candidate_break_port"]["terminal_positive"],
+        selected_loop["candidate_break_port"]["terminal_negative"],
+    ]))
+    paired_operating_point = run_vendor_tia_operating_point_comparison(
+        deck,
+        injected_deck,
+        probe_nodes,
+        root / "series-injection-operating-point" / selected_loop["loop_id"],
+        absolute_tolerance_v=1e-9,
+        relative_tolerance=1e-6,
+        resistor_current_references=unchanged_resistor_refs,
+        voltage_source_current_references=[injection_report["injection_source"]["reference"]],
+        absolute_current_tolerance_a=1e-12,
+        relative_current_tolerance=1e-6,
+    )
+    assert paired_operating_point["simulation_performed"] is True
+    assert paired_operating_point["operating_point_match_verified"] is True, (
+        selected_loop["loop_id"],
+        paired_operating_point["comparison"],
+        paired_operating_point["current_comparison"],
+    )
+    assert injection_report["dc_feedback_connectivity_preserved_by_zero_volt_series_source"] is True
+    series_injection_results.append({
+        "sequence_index": loop_index,
+        "loop_id": selected_loop["loop_id"],
+        "candidate_deck": injection_report,
         "comparison": paired_operating_point,
         "validation": {
             "passed": True,
@@ -129,15 +130,39 @@ assert injection_report["dc_feedback_connectivity_preserved_by_zero_volt_series_
             "unchanged_resistor_current_count": len(unchanged_resistor_refs),
             "candidate_only_injection_current_observed": True,
             "scope": (
-                "Paired DC operating-point equivalence for explicitly probed nodes "
-                "and unchanged top-level resistor currents. The inserted source "
-                "current is a candidate-only observation. No AC return ratio or "
-                "stability measurement is performed."
+                "Independent paired DC operating-point equivalence for explicitly "
+                "probed nodes and unchanged top-level resistor currents. The inserted "
+                "source current is candidate-only. This does not test sequential "
+                "neutralization, AC return ratio or stability."
+            ),
+        },
+    })
+(root / "series_injection_operating_point_comparison.json").write_text(
+    json.dumps({
+        "schema": "n2s.distributed-copper-series-injection-op-validation/v2",
+        "loop_order": list(feedback_audit["multiport_experiment_manifest"]["loop_order"]),
+        "independent_candidates": series_injection_results,
+        "validation": {
+            "passed": all(item["validation"]["passed"] for item in series_injection_results),
+            "candidate_count": len(series_injection_results),
+            "candidate_count_matches_audit": (
+                len(series_injection_results) == feedback_audit["loop_count"]
+            ),
+            "sequential_neutralization_verified": False,
+            "return_ratio_matrix_measured": False,
+            "stability_conclusion": "not_provided",
+            "scope": (
+                "All independently generated series-injection candidates were checked "
+                "for DC operating-point equivalence at explicit node and unchanged "
+                "top-level resistor-current probes. This is not sequential loop "
+                "neutralization, an AC return-ratio measurement or a stability test."
             ),
         },
     }, indent=2) + "\n",
     encoding="utf-8",
 )
+assert len(series_injection_results) == feedback_audit["loop_count"]
+assert all(item["validation"]["passed"] for item in series_injection_results)
 
 ac_summaries = []
 transient_summaries = []
