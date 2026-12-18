@@ -1209,6 +1209,65 @@ def test_ngspice_coupled_two_loop_reference_recovers_full_complex_matrix(tmp_pat
     assert (tmp_path / "coupled_reference" / "coupled_two_loop_reference_report.json").is_file()
 
 
+def test_vendor_tia_multiport_voltage_injection_batch_covers_audited_loop_order(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        generate_vendor_tia_multiport_voltage_injection_cut_decks,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "multiport_batch_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    result = generate_vendor_tia_multiport_voltage_injection_cut_decks(
+        deck, report, dc_restoration_resistance_ohm=2e9, ac_injection_voltage_v=0.25
+    )
+
+    assert result["schema"] == "n2s.vendor-tia-multiport-voltage-injection-candidates/v1"
+    assert result["dimension"] == audit["loop_count"] == 8
+    assert result["loop_order"] == audit["multiport_experiment_manifest"]["loop_order"]
+    assert result["manifest_validation"]["valid"] is True
+    assert result["candidate_decks_generated"] is True
+    assert result["simulations_performed"] is False
+    assert result["paired_current_injection_decks_generated"] is False
+    assert result["sequential_neutralization_verified"] is False
+    assert result["return_ratio_matrix_measured"] is False
+    assert result["all_loops_nulled_base_stability"] == "not_verified"
+    assert len(result["candidates"]) == 8
+
+    for index, candidate in enumerate(result["candidates"]):
+        assert candidate["sequence_index"] == index
+        assert candidate["loop_id"] == result["loop_order"][index]
+        assert candidate["previously_neutralized_loops"] == []
+        assert candidate["remaining_loops_termination_status"] == "not_verified"
+        assert candidate["sequential_neutralization_verified"] is False
+        candidate_audit = audit_vendor_tia_feedback_topology(candidate["deck_text"], report)
+        assert len(candidate_audit["loops"]) == 8
+        assert candidate["report"]["interrupted_element_references"] == [
+            branch["reference"]
+            for branch in audit["loops"][index]["candidate_break_port"]["branches"]
+        ]
+
+
+def test_vendor_tia_multiport_voltage_injection_batch_rejects_invalid_audit_input(prototype, tmp_path):
+    from n2s.backend.pcb_vendor_network import generate_vendor_tia_multiport_voltage_injection_cut_decks
+
+    design, routes, network = prototype
+    model = tmp_path / "multiport_batch_bad_amp.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    with pytest.raises(ValueError, match="deck_report"):
+        generate_vendor_tia_multiport_voltage_injection_cut_decks(deck, {"schema": "wrong"})
+
+
 def test_vendor_tia_feedback_topology_audit_inventories_all_channels(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import audit_vendor_tia_feedback_topology
 
