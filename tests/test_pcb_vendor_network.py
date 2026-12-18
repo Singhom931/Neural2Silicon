@@ -2994,12 +2994,12 @@ def test_vendor_tia_voltage_injection_candidate_validator_rejects_changed_non_fe
     )
     loop = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]
     candidate, _ = generate_vendor_tia_voltage_injection_cut_deck(deck, report, loop["loop_id"])
-    load_line = next(
+    device_line = next(
         line for line in candidate.splitlines()
-        if line.strip().casefold().startswith("rload ")
+        if line.strip().casefold().startswith("r_load_")
     )
-    mutated = candidate.replace(load_line, load_line.replace("100k", "101k"), 1)
-    with pytest.raises(ValueError, match="Non-selected device RLOAD changed or is missing"):
+    mutated = candidate.replace(device_line, device_line.replace(device_line.split()[-1], "101k"), 1)
+    with pytest.raises(ValueError, match="Non-selected device .* changed or is missing"):
         validate_vendor_tia_voltage_injection_candidate(
             deck, report, mutated, loop["loop_id"]
         )
@@ -3024,7 +3024,7 @@ def test_vendor_tia_voltage_injection_candidate_validator_rejects_unexpected_add
     )
     loop = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]
     candidate, _ = generate_vendor_tia_voltage_injection_cut_deck(deck, report, loop["loop_id"])
-    mutated = candidate.replace(".control", "R_UNEXPECTED OUT 0 1k\\n.control", 1)
+    mutated = candidate.replace(".control", "R_UNEXPECTED OUT 0 1k\n.control", 1)
     with pytest.raises(ValueError, match="unexpected added devices"):
         validate_vendor_tia_voltage_injection_candidate(
             deck, report, mutated, loop["loop_id"]
