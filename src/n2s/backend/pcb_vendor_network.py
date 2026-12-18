@@ -2252,6 +2252,141 @@ def generate_vendor_tia_series_voltage_injection_deck(
     }
 
 
+def validate_vendor_tia_voltage_injection_candidate(
+    original_deck_text: str,
+    deck_report: dict[str, Any],
+    candidate_deck_text: str,
+    loop_id: str,
+) -> dict[str, Any]:
+    """Validate a generated single-port cut candidate against its original audited TIA.
+
+    Checks the selected feedback branch is completely removed, all non-selected
+    feedback branches remain byte-for-byte equivalent as device records, and
+    the declared DC-restoration resistor/source span the audited ordered port.
+    This is structural validation only; it does not verify remaining-loop
+    termination adequacy, bias equivalence, loop gain or stability.
+    """
+    if not isinstance(candidate_deck_text, str) or not candidate_deck_text.strip():
+        raise ValueError("candidate_deck_text must be a non-empty SPICE deck.")
+    audit = audit_vendor_tia_feedback_topology(original_deck_text, deck_report)
+    matches = [item for item in audit["loops"] if item["loop_id"].casefold() == str(loop_id).casefold()]
+    if len(matches) != 1:
+        raise ValueError(f"loop_id {loop_id!r} does not identify exactly one audited feedback port.")
+    selected = matches[0]
+    selected_refs = {branch["reference"].casefold() for branch in selected["candidate_break_port"]["branches"]}
+
+    def inventory(deck: str, label: str) -> dict[str, list[str]]:
+        result: dict[str, list[str]] = {}
+        in_control = False
+        for line_number, raw in enumerate(deck.splitlines(), start=1):
+            line = raw.strip()
+            if not line or line.startswith("*"):
+                continue
+            folded = line.casefold()
+            if folded == ".control":
+                if in_control:
+                    raise ValueError(f"{label} contains a nested .control block.")
+                in_control = True
+                continue
+            if folded == ".endc":
+                if not in_control:
+                    raise ValueError(f"{label} contains an unmatched .endc.")
+                in_control = False
+                continue
+            if in_control or line.startswith("."):
+                continue
+            if line.startswith("+"):
+                raise ValueError(f"{label} contains unsupported continuation syntax.")
+            tokens = line.split()
+            reference = tokens[0].casefold()
+            if reference in result:
+                raise ValueError(f"{label} contains duplicate device reference {tokens[0]}.")
+            result[reference] = tokens
+        if in_control:
+            raise ValueError(f"{label} has an unterminated .control block.")
+        return result
+
+    original = inventory(original_deck_text, "original deck")
+    candidate = inventory(candidate_deck_text, "candidate deck")
+    for reference in selected_refs:
+        if reference not in original:
+            raise ValueError(f"Original audited feedback element {reference} is missing.")
+        if reference in candidate:
+            raise ValueError(f"Selected feedback element {reference} remains in candidate deck.")
+    for loop in audit["loops"]:
+        if loop["loop_id"].casefold() == loop_id.casefold():
+            continue
+        for branch in loop["candidate_break_port"]["branches"]:
+            key = branch["reference"].casefold()
+            if candidate.get(key) != original.get(key):
+                raise ValueError(
+                    f"Non-selected feedback element {branch['reference']} changed or is missing."
+                )
+
+    positive = selected["candidate_break_port"]["terminal_positive"]
+    negative = selected["candidate_break_port"]["terminal_negative"]
+    source_ref = f"v_tia_inj_{loop_id}".casefold()
+    restore_ref = f"r_tia_dc_restore_{loop_id}".casefold()
+    source = candidate.get(source_ref)
+    restore = candidate.get(restore_ref)
+    if source is None or len(source) != 7 or source[0][0:1].casefold() != "v":
+        raise ValueError("Candidate injection source is missing or malformed.")
+    if (
+        source[1].casefold() != positive.casefold()
+        or source[2].casefold() != negative.casefold()
+        or source[3].casefold() != "dc"
+        or float(source[4]) != 0.0
+        or source[5].casefold() != "ac"
+        or not math.isfinite(float(source[6]))
+        or float(source[6]) <= 0.0
+    ):
+        raise ValueError("Candidate injection source polarity or DC/AC settings differ from audited contract.")
+    if restore is None or len(restore) != 4 or restore[0][0:1].casefold() != "r":
+        raise ValueError("Candidate DC-restoration resistor is missing or malformed.")
+    if restore[1].casefold() != positive.casefold() or restore[2].casefold() != negative.casefold():
+        raise ValueError("Candidate DC-restoration resistor endpoints differ from audited port.")
+    try:
+        resistance = float(restore[3])
+    except ValueError:
+        raise ValueError("Candidate DC-restoration resistance must be a numeric literal.") from None
+    if not math.isfinite(resistance) or resistance <= 0:
+        raise ValueError("Candidate DC-restoration resistance must be positive and finite.")
+
+    return {
+        "schema": "n2s.vendor-tia-voltage-injection-candidate-validation/v1",
+        "valid": True,
+        "loop_id": selected["loop_id"],
+        "selected_feedback_elements_removed": sorted(selected_refs),
+        "non_selected_feedback_elements_preserved": sum(
+            len(loop["candidate_break_port"]["branches"])
+            for loop in audit["loops"] if loop["loop_id"].casefold() != loop_id.casefold()
+        ),
+        "injection_source": {
+            "reference": source[0],
+            "positive_node": source[1],
+            "negative_node": source[2],
+            "dc_voltage_v": float(source[4]),
+            "ac_voltage_v": float(source[6]),
+            "orientation_matches_audit": True,
+        },
+        "dc_restoration": {
+            "reference": restore[0],
+            "positive_node": restore[1],
+            "negative_node": restore[2],
+            "resistance_ohm": resistance,
+        },
+        "structural_validation_only": True,
+        "operating_point_equivalence_verified": False,
+        "non_injected_loop_termination_adequacy_verified": False,
+        "return_ratio_measured": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "interpretation": (
+            "The candidate matches the audited single-port structural contract. "
+            "This does not establish electrical validity of the loop break or stability."
+        ),
+    }
+
+
 def generate_vendor_tia_voltage_injection_cut_deck(
     deck_text: str,
     deck_report: dict[str, Any],
