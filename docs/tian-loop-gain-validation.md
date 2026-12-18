@@ -638,3 +638,29 @@ validate AC injection polarity, reconstruct a return-ratio matrix, establish
 sequential loop neutralization or the all-loops-nulled base, or prove stability.
 The next gate is to validate paired AC extraction on the known coupled
 two-port reference before extending the method to the distributed-copper TIA.
+
+
+## Independent per-port series-injection DC equivalence
+
+The integrated characterization script now generates a separate zero-DC
+series-voltage-injection candidate for every feedback port in the freshly
+audited distributed-copper TIA. For each candidate, it runs the original and
+transformed decks in isolated ngspice directories and compares the four
+differential output nodes, the selected feedback-port terminals, and the
+currents through every unchanged top-level resistor. The inserted series
+source current is captured only as a candidate-side observation.
+
+The resulting `series_injection_operating_point_comparison.json` report records
+the audited loop order and each independent comparison. The experiment is
+deliberately not sequential: no earlier loop is neutralized when another loop
+is tested. The report keeps `sequential_neutralization_verified = false`,
+`return_ratio_matrix_measured = false`, and
+`stability_conclusion = not_provided`.
+
+This closes a useful DC-preservation gate for each of the eight structurally
+generated series-injection candidates under the supplied synthetic behavioral
+amplifier. It does not validate AC source/probe polarity, extract a Tian return
+ratio, establish remaining-loop termination adequacy, or qualify any real
+vendor op amp or fabricated PCB. The next gate remains paired AC method
+validation on a known reference, followed by a topology-verified sequential
+multi-loop experiment.
