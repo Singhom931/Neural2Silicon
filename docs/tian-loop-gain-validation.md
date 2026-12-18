@@ -613,3 +613,28 @@ The check is still a textual structural audit of the supported generated
 SPICE subset. It does not parse arbitrary SPICE semantics, compare simulated
 operating points, prove termination adequacy, or establish loop gain or
 stability. The candidate remains an experiment-deck construction aid only.
+
+
+## Distributed-copper DC series-injection paired operating-point check
+
+CI #1009 passed the integrated characterization workflow on commit
+`84c7012b08e7fc59e1c07d81ef17a01f3c8465cb`. This validates the existing
+standalone paired-operating-point unit fixture, but that CI version did not
+yet include an end-to-end paired comparison of the generated distributed-copper
+TIA deck and its topology-preserving series-injection candidate.
+
+A follow-up integration was added to
+`scripts/ci/characterize_vendor_distributed_network.py`. It now runs the
+original and transformed decks in separate ngspice working directories,
+compares selected output and feedback-port node voltages plus unchanged
+top-level resistor currents, and retains the inserted source current as a
+candidate-only observation. The AC/transient response files continue to come
+from the untouched original-deck simulation. A JSON comparison report is
+written alongside the other characterization artifacts.
+
+This check establishes only numerical DC operating-point agreement for the
+listed probes and the supplied synthetic behavioral amplifier. It does not
+validate AC injection polarity, reconstruct a return-ratio matrix, establish
+sequential loop neutralization or the all-loops-nulled base, or prove stability.
+The next gate is to validate paired AC extraction on the known coupled
+two-port reference before extending the method to the distributed-copper TIA.
