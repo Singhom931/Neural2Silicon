@@ -153,7 +153,7 @@ def validate_vendor_tia_feedback_cut_plan(
                 if not in_control:
                     raise ValueError(f"SPICE .endc without .control at line {line_number}.")
                 in_control = False
-                continue
+                break
             if directive == ".end":
                 if in_control:
                     raise ValueError(f"SPICE .end encountered inside .control at line {line_number}.")
