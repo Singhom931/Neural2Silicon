@@ -21,7 +21,7 @@ def _ngspice_ac_response(
         deck
         + "\nIAC 0 " + output_node + " DC 0 AC 1\n"
         + ".control\nset noaskquit\nset wr_singlescale\n"
-        + f"ac lin {len(frequencies_hz)} {frequencies_hz[0]:.17g} {frequencies_hz[-1]:.17g}\n"
+        + f"ac dec 6 {frequencies_hz[0]:.17g} {frequencies_hz[-1]:.17g}\n"
         + f"wrdata {data_path} v({output_node})\n"
         + "quit\n.endc\n.end\n",
         encoding="utf-8",
@@ -75,6 +75,7 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(
     assert model["classification"] == expected_classification
 
     frequencies_hz = np.geomspace(1e3, 1e8, 31)
+    # ngspice's DEC sweep with six points/decade yields 31 points over five decades.
     actual = _ngspice_ac_response(deck, tmp_path, frequencies_hz, "n1")
 
     conductance = np.asarray(model["conductance_matrix_siemens"], dtype=float)
