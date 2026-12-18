@@ -205,8 +205,8 @@ def test_coupled_active_rc_state_poles_match_ngspice_pz(tmp_path):
     import re
 
     pole_lines = re.findall(
-        r"pole\s*\(\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)"
-        r"\s*,\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)\s*\)",
+        r"pole\\s*\\(\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)"
+        r"\\s*,\\s*([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)\\s*\\)",
         output,
         flags=re.IGNORECASE,
     )
