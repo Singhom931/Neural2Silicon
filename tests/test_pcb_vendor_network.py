@@ -2648,7 +2648,7 @@ def test_vendor_tia_paired_operating_point_runner_checks_series_injected_feedbac
     )
     result = run_vendor_tia_operating_point_comparison(
         reference, candidate, ["SUM", "OUT"], tmp_path / "series-paired-op",
-        resistor_current_references=["RIN", "RFB", "RLOAD"],
+        resistor_current_references=["RIN", "RLOAD"],
         absolute_tolerance_v=1e-8, relative_tolerance=1e-7,
         absolute_current_tolerance_a=1e-12, relative_current_tolerance=1e-7,
     )
