@@ -1601,21 +1601,25 @@ def generate_vendor_tia_voltage_injection_cut_deck(
     restoration_ref = f"R_TIA_DC_RESTORE_{loop_id}"
     occupied = set()
     control_count = 0
+    endc_count = 0
     ac_command_count = 0
     in_control = False
     output_lines: list[str] = []
     removed: set[str] = set()
-    for line_number, raw_line in enumerate(deck_text.splitlines(), start=1):
+    for raw_line in deck_text.splitlines():
         stripped = raw_line.strip()
         folded = stripped.casefold()
         if folded == ".control":
             control_count += 1
-            if control_count != 1:
-                raise ValueError("Voltage-injection deck requires exactly one .control block.")
+            if control_count != 1 or in_control:
+                raise ValueError("Voltage-injection deck requires exactly one balanced .control block.")
             in_control = True
             output_lines.append(raw_line)
             continue
         if folded == ".endc":
+            endc_count += 1
+            if not in_control or endc_count != 1:
+                raise ValueError("Source deck contains an unmatched or duplicate .endc.")
             in_control = False
             output_lines.append(raw_line)
             continue
@@ -1641,8 +1645,10 @@ def generate_vendor_tia_voltage_injection_cut_deck(
             continue
         output_lines.append(raw_line)
 
-    if control_count != 1 or ac_command_count != 1:
-        raise ValueError("Source deck must contain one .control block and one supported AC analysis command.")
+    if control_count != 1 or endc_count != 1 or in_control:
+        raise ValueError("Source deck must contain exactly one balanced .control/.endc block.")
+    if ac_command_count != 1:
+        raise ValueError("Source deck must contain one supported AC analysis command.")
     if removed != interrupted:
         missing = sorted(interrupted - removed)
         raise ValueError(f"Could not locate every audited feedback element for removal: {missing}.")
