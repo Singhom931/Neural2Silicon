@@ -1958,6 +1958,11 @@ def run_passive_rc_ngspice_pole_analysis(
         )
     measured = sorted(measured, key=lambda pole: (pole.real, pole.imag))
     errors = [abs(actual - oracle) for actual, oracle in zip(measured, expected)]
+    relative_errors = [
+        error / abs(oracle) if abs(oracle) > 0.0
+        else (0.0 if error == 0.0 else math.inf)
+        for error, oracle in zip(errors, expected)
+    ]
     matched = all(
         math.isclose(
             actual.real, oracle.real,
@@ -1986,6 +1991,7 @@ def run_passive_rc_ngspice_pole_analysis(
             {"real": pole.real, "imag": pole.imag} for pole in measured
         ],
         "maximum_absolute_pole_error_per_s": max(errors, default=0.0),
+        "maximum_relative_pole_error": max(relative_errors, default=0.0),
         "relative_tolerance": float(relative_tolerance),
         "absolute_tolerance_per_s": float(absolute_tolerance_per_s),
         "pole_match": matched,
