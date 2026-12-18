@@ -809,6 +809,35 @@ def test_run_sequential_multi_loop_tian_analysis_orders_and_composes_runs(tmp_pa
 
 
 
+def _write_sequential_tian_deck_pair(tmp_path, prefix, loop_ids, target_loop):
+    """Write a structurally paired voltage/current deck from a loop inventory."""
+    common = "R1 in out 1k\n"
+    voltage_lines = [common]
+    current_lines = [common]
+    for loop_id in loop_ids:
+        voltage_ref = f"V_INJ_{loop_id}".upper()
+        current_ref = f"I_INJ_{loop_id}".upper()
+        voltage_ac = 1.0 if loop_id == target_loop else 0.0
+        current_ac = 1.0 if loop_id == target_loop else 0.0
+        voltage_lines.append(
+            f"{voltage_ref} in 0 DC 0 AC {voltage_ac:g}\n"
+        )
+        voltage_lines.append(
+            f"{current_ref} out 0 DC 0 AC 0\n"
+        )
+        current_lines.append(
+            f"{voltage_ref} in 0 DC 0 AC 0\n"
+        )
+        current_lines.append(
+            f"{current_ref} out 0 DC 0 AC {current_ac:g}\n"
+        )
+    voltage_path = tmp_path / f"{prefix}_voltage.cir"
+    current_path = tmp_path / f"{prefix}_current.cir"
+    voltage_path.write_text("".join(voltage_lines), encoding="utf-8")
+    current_path.write_text("".join(current_lines), encoding="utf-8")
+    return voltage_path, current_path
+
+
 def test_run_sequential_multi_loop_tian_analysis_normalizes_neutralized_source_refs(
     tmp_path, monkeypatch
 ):
@@ -821,39 +850,32 @@ def test_run_sequential_multi_loop_tian_analysis_normalizes_neutralized_source_r
             AssertionError("invalid source spellings must fail before simulation")
         ),
     )
-
-    def write_pair(prefix, refs, excited_voltage):
-        common = "R1 in out 1k\n"
-        voltage_lines = [common]
-        current_lines = [common]
-        for ref in refs:
-            is_voltage = ref.startswith("V_")
-            first_excitation = (ref == refs[0] and excited_voltage)
-            voltage_ac = 1 if first_excitation else 0
-            current_ac = 0 if first_excitation else (1 if ref == refs[1] and not excited_voltage else 0)
-            if is_voltage:
-                voltage_lines.append(f"{ref} in 0 DC 0 AC {voltage_ac}\n")
-                current_lines.append(f"{ref} in 0 DC 0 AC 0\n")
-            else:
-                voltage_lines.append(f"{ref} out 0 DC 0 AC 0\n")
-                current_lines.append(f"{ref} out 0 DC 0 AC {current_ac}\n")
-        voltage_path = tmp_path / f"{prefix}_v.cir"
-        current_path = tmp_path / f"{prefix}_i.cir"
-        voltage_path.write_text("".join(voltage_lines), encoding="utf-8")
-        current_path.write_text("".join(current_lines), encoding="utf-8")
-        return str(voltage_path), str(current_path)
-
-    a_voltage, a_current = write_pair(
-        "a", ["V_INJ_A", "I_INJ_A", "V_INJ_B", "I_INJ_B"], True
+    a_voltage, a_current = _write_sequential_tian_deck_pair(
+        tmp_path, "first", ["A", "B"], "A"
     )
-    b_voltage, b_current = write_pair(
-        "b", ["V_INJ_A", "I_INJ_A", "V_INJ_B", "I_INJ_B"], False
+    b_voltage, b_current = _write_sequential_tian_deck_pair(
+        tmp_path, "second", ["A", "B"], "B"
+    )
+    # Confirm the fixtures pass the paired source-declaration audit first.
+    pcb_frontend._audit_sequential_tian_deck_pair(
+        a_voltage, a_current,
+        loop_name="first",
+        voltage_source_ref="V_INJ_A",
+        current_source_ref="I_INJ_A",
+        neutralized_source_refs=[],
+    )
+    pcb_frontend._audit_sequential_tian_deck_pair(
+        b_voltage, b_current,
+        loop_name="second",
+        voltage_source_ref="V_INJ_B",
+        current_source_ref="I_INJ_B",
+        neutralized_source_refs=["V_INJ_A", "I_INJ_A"],
     )
     experiments = [
         {
             "loop_name": "first",
-            "voltage_injection_deck_path": a_voltage,
-            "current_injection_deck_path": a_current,
+            "voltage_injection_deck_path": str(a_voltage),
+            "current_injection_deck_path": str(a_current),
             "neutralized_loops": [],
             "voltage_source_ref": "V_INJ_A",
             "current_source_ref": "I_INJ_A",
@@ -862,8 +884,8 @@ def test_run_sequential_multi_loop_tian_analysis_normalizes_neutralized_source_r
         },
         {
             "loop_name": "second",
-            "voltage_injection_deck_path": b_voltage,
-            "current_injection_deck_path": b_current,
+            "voltage_injection_deck_path": str(b_voltage),
+            "current_injection_deck_path": str(b_current),
             "neutralized_loops": ["first"],
             "voltage_source_ref": "V_INJ_B",
             "current_source_ref": "I_INJ_B",
@@ -888,34 +910,17 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_befo
     monkeypatch.setattr(
         pcb_frontend, "run_tian_dual_injection_analysis", unexpected_simulation
     )
-
-    def write_pair(prefix, refs, active_voltage_ref, active_current_ref):
-        common = "R1 in out 1k\n"
-        voltage_lines = [common]
-        current_lines = [common]
-        for ref in refs:
-            if ref.startswith("V_"):
-                voltage_ac = int(ref == active_voltage_ref)
-                voltage_lines.append(f"{ref} in 0 DC 0 AC {voltage_ac}\n")
-                current_lines.append(f"{ref} in 0 DC 0 AC 0\n")
-            else:
-                current_ac = int(ref == active_current_ref)
-                voltage_lines.append(f"{ref} out 0 DC 0 AC 0\n")
-                current_lines.append(f"{ref} out 0 DC 0 AC {current_ac}\n")
-        voltage_path = tmp_path / f"{prefix}_voltage.cir"
-        current_path = tmp_path / f"{prefix}_current.cir"
-        voltage_path.write_text("".join(voltage_lines), encoding="utf-8")
-        current_path.write_text("".join(current_lines), encoding="utf-8")
-        return str(voltage_path), str(current_path)
-
-    inventory = ["V_INJ_A", "I_INJ_A", "V_INJ_B", "I_INJ_B"]
-    a_voltage, a_current = write_pair("a", inventory, "V_INJ_A", "I_INJ_A")
-    b_voltage, b_current = write_pair("b", inventory, "V_INJ_B", "I_INJ_B")
+    a_voltage, a_current = _write_sequential_tian_deck_pair(
+        tmp_path, "first", ["A", "B"], "A"
+    )
+    b_voltage, b_current = _write_sequential_tian_deck_pair(
+        tmp_path, "second", ["A", "B"], "B"
+    )
     experiments = [
         {
             "loop_name": "loop_a",
-            "voltage_injection_deck_path": a_voltage,
-            "current_injection_deck_path": a_current,
+            "voltage_injection_deck_path": str(a_voltage),
+            "current_injection_deck_path": str(a_current),
             "neutralized_loops": [],
             "voltage_source_ref": "V_INJ_A",
             "current_source_ref": "I_INJ_A",
@@ -924,8 +929,8 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_befo
         },
         {
             "loop_name": "loop_b",
-            "voltage_injection_deck_path": b_voltage,
-            "current_injection_deck_path": b_current,
+            "voltage_injection_deck_path": str(b_voltage),
+            "current_injection_deck_path": str(b_current),
             "neutralized_loops": ["loop_a"],
             "voltage_source_ref": "V_INJ_B",
             "current_source_ref": "I_INJ_B",
@@ -937,6 +942,7 @@ def test_run_sequential_multi_loop_tian_analysis_rejects_reused_source_refs_befo
         pcb_frontend.run_sequential_multi_loop_tian_analysis(
             experiments, tmp_path / "invalid_sequence"
         )
+
 
 
 @pytest.mark.parametrize(
