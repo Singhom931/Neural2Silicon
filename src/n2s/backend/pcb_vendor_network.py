@@ -1932,8 +1932,6 @@ def run_vendor_tia_operating_point_comparison(
             raise ValueError("Resistor current references must be unique ignoring case.")
         seen_resistors.add(reference.casefold())
         normalized_resistors.append(reference)
-    if set(seen_resistors).intersection(seen_voltage_sources if "seen_voltage_sources" in locals() else set()):
-        raise ValueError("Current probe device references must be unique across probe types.")
     if not isinstance(voltage_source_current_references, (list, tuple)):
         raise TypeError("voltage_source_current_references must be a list or tuple.")
     normalized_voltage_sources: list[str] = []
@@ -1945,6 +1943,12 @@ def run_vendor_tia_operating_point_comparison(
             raise ValueError("Voltage-source current references must be unique ignoring case.")
         seen_voltage_sources.add(reference.casefold())
         normalized_voltage_sources.append(reference)
+    if seen_resistors.intersection(seen_voltage_sources):
+        collisions = sorted(seen_resistors.intersection(seen_voltage_sources))
+        raise ValueError(
+            "Current probe device references must be unique across probe types: "
+            f"{collisions}."
+        )
     for name, value in (
         ("absolute_current_tolerance_a", absolute_current_tolerance_a),
         ("relative_current_tolerance", relative_current_tolerance),
