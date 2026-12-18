@@ -2765,9 +2765,12 @@ def run_series_injection_port_reference_analysis(
             drive if orientation == "forward" else -drive,
             dtype=np.complex128,
         )
-        # ngspice i(VINJ) is positive into the source's positive terminal.
-        # The passive load current enters the source's negative terminal.
-        expected_current = -expected_voltage * admittance
+        # ngspice reports i(VINJ) from the source's first listed node to
+        # its second listed node. For the forward deck that direction is
+        # opposite the passive load current. In the reversed deck the
+        # source pins are swapped, so the reported branch current has the
+        # opposite sign while the physical port voltage also reverses.
+        expected_current = -drive * admittance
         voltage_error = float(np.max(np.abs(voltage - expected_voltage)))
         current_error = float(np.max(np.abs(current - expected_current)))
         if not np.allclose(
