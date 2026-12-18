@@ -1247,8 +1247,18 @@ def test_vendor_tia_multiport_voltage_injection_batch_covers_audited_loop_order(
         assert candidate["previously_neutralized_loops"] == []
         assert candidate["remaining_loops_termination_status"] == "not_verified"
         assert candidate["sequential_neutralization_verified"] is False
-        candidate_audit = audit_vendor_tia_feedback_topology(candidate["deck_text"], report)
-        assert len(candidate_audit["loops"]) == 8
+        # The strict topology auditor is intentionally applied to the intact
+        # source deck. A cut candidate has one deliberately missing feedback
+        # branch, so validate it against the dedicated cut-plan contract instead.
+        from n2s.backend.pcb_vendor_network import validate_vendor_tia_voltage_injection_candidate
+        candidate_validation = validate_vendor_tia_voltage_injection_candidate(
+            deck, candidate["deck_text"], report, candidate["loop_id"]
+        )
+        assert candidate_validation["valid"] is True
+        assert candidate_validation["selected_feedback_elements_removed"] == sorted(
+            branch["reference"].casefold()
+            for branch in audit["loops"][index]["candidate_break_port"]["branches"]
+        )
         assert candidate["report"]["interrupted_element_references"] == [
             branch["reference"]
             for branch in audit["loops"][index]["candidate_break_port"]["branches"]
