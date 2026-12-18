@@ -312,6 +312,49 @@ def validate_vendor_tia_multiport_feedback_cut_plan(
             raise ValueError(f"Cut plan order mismatch at index {index}: expected {loop_id!r}.")
         if port.get("port_id") != f"FB_{loop_id}":
             raise ValueError(f"Cut plan port does not identify loop {loop_id!r}.")
+        # Bind the proposed cut to the topology audit's immutable manifest
+        # inventory. Checking a port only against itself would allow a caller
+        # to replace its branches while retaining the same FB_* identifier.
+        manifest_ports = manifest.get("ports")
+        if not isinstance(manifest_ports, list) or len(manifest_ports) != len(loop_order):
+            raise ValueError("Manifest physical feedback-port inventory is incomplete.")
+        manifest_port = manifest_ports[index]
+        branches = port.get("branches")
+        physical_elements = (
+            manifest_port.get("physical_branch_elements")
+            if isinstance(manifest_port, dict) else None
+        )
+        if (
+            not isinstance(manifest_port, dict)
+            or manifest_port.get("loop_id") != loop_id
+            or not isinstance(branches, list)
+            or not isinstance(physical_elements, list)
+            or manifest_port.get("port_index") != index
+            or not isinstance(manifest_port.get("positive_terminal"), str)
+            or not isinstance(manifest_port.get("negative_terminal"), str)
+            or port.get("terminal_positive", "").casefold()
+            != manifest_port["positive_terminal"].casefold()
+            or port.get("terminal_negative", "").casefold()
+            != manifest_port["negative_terminal"].casefold()
+            or len(branches) != len(physical_elements)
+        ):
+            raise ValueError(
+                f"Candidate break port differs from manifest physical branch inventory for loop {loop_id!r}."
+            )
+        for branch, physical in zip(branches, physical_elements):
+            if (
+                not isinstance(branch, dict)
+                or not isinstance(physical, dict)
+                or any(
+                    not isinstance(branch.get(field), str)
+                    or not isinstance(physical.get(field), str)
+                    or branch[field].casefold() != physical[field].casefold()
+                    for field in ("reference", "kind", "node_a", "node_b")
+                )
+            ):
+                raise ValueError(
+                    f"Candidate break port differs from manifest physical branch inventory for loop {loop_id!r}."
+                )
         interrupted = plan.get("interrupted_element_references")
         restoration = plan.get("dc_restoration")
         if not isinstance(interrupted, list):
