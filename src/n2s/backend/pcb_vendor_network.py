@@ -1018,13 +1018,16 @@ def audit_vendor_tia_feedback_topology(
         tokens = line.split()
         reference = tokens[0].casefold()
         if reference.startswith("."):
-            # Keep the audit scoped to the generated flat deck subset. Harmless
-            # metadata directives are ignored; directives that could change
-            # expansion, values, control flow or node semantics fail closed.
+            # Preserve approved directive token rows so the required model
+            # include can be validated after the deck scan.
             if reference not in {".include", ".option", ".temp", ".title", ".end", ".save", ".probe"}:
                 raise ValueError(
                     f"Unsupported SPICE directive {tokens[0]!r} at line {line_number}."
                 )
+            if reference == ".include":
+                if reference in devices:
+                    raise ValueError("SPICE deck contains duplicate .include model directives.")
+                devices[reference] = tokens
             continue
         if reference in devices:
             raise ValueError(f"Duplicate SPICE device reference {tokens[0]!r} at line {line_number}.")
