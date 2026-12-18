@@ -1557,6 +1557,57 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
     assert result["deck_topology_evidence"]["restoration_element_present"] is True
 
 
+
+@pytest.mark.parametrize(
+    "device_line",
+    [
+        "XU1 INP INN VP VN OUT TESTAMP",
+        "V_INJ OUT 0 AC 1",
+        "R_BAD OUT 0 {RFB}",
+        "C_BAD OUT 0",
+        "R_BAD OUT 0 1k extra",
+    ],
+)
+def test_vendor_tia_feedback_cut_plan_rejects_unsupported_or_malformed_device_records(
+    prototype, tmp_path, device_line
+):
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_feedback_cut_plan,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "cut_plan_bad_record_amp.lib"
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    port = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]["candidate_break_port"]
+    refs = [branch["reference"] for branch in port["branches"]]
+    restoration = {
+        "reference": "R_DC_RESTORE",
+        "kind": "resistor",
+        "node_a": port["terminal_positive"],
+        "node_b": port["terminal_negative"],
+        "resistance_ohm": 1e9,
+    }
+    removed = {reference.casefold() for reference in refs}
+    cut_lines = [
+        line for line in deck.splitlines()
+        if not (line.split() and line.split()[0].casefold() in removed)
+        and not line.strip().casefold().startswith(".include ")
+    ]
+    cut_lines.append(
+        f"R_DC_RESTORE {restoration['node_a']} "
+        f"{restoration['node_b']} {restoration['resistance_ohm']}"
+    )
+    cut_lines.append(device_line)
+    with pytest.raises(ValueError, match="Unsupported or malformed SPICE device record"):
+        validate_vendor_tia_feedback_cut_plan(
+            port, refs, restoration, deck_text="\\n".join(cut_lines) + "\\n"
+        )
+
+
 def test_vendor_tia_feedback_cut_plan_rejects_unexpanded_include(prototype, tmp_path):
     from n2s.backend.pcb_vendor_network import (
         audit_vendor_tia_feedback_topology,
