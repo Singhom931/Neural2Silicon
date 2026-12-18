@@ -2463,7 +2463,7 @@ def test_vendor_tia_voltage_injection_cut_deck_rejects_generated_reference_colli
     design, routes, network = prototype
     model = tmp_path / "voltage_cut_collision_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
@@ -2472,13 +2472,13 @@ def test_vendor_tia_voltage_injection_cut_deck_rejects_generated_reference_colli
     selected = audit_vendor_tia_feedback_topology(deck, report)["loops"][0]
     loop_id = selected["loop_id"]
     collisions = [
-        (f"v_tia_inj_{loop_id}", "V"),
-        (f"r_tia_dc_restore_{loop_id}", "R"),
+        (f"V_TIA_INJ_{loop_id}", "V"),
+        (f"R_TIA_DC_RESTORE_{loop_id}", "R"),
     ]
     for reference, prefix in collisions:
         mutated = deck.replace(
             ".control",
-            f"{prefix}{reference[len(prefix):]} extra_a extra_b 1k\\n.control",
+            f"{reference} extra_a extra_b 1k\\n.control",
             1,
         )
         with pytest.raises(ValueError, match="collides with an existing device"):
