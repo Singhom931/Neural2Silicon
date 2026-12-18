@@ -1643,7 +1643,7 @@ def derive_passive_rc_state_matrices_from_spice(
 
     def parse_value(token: str, ref: str) -> float:
         match = re.fullmatch(
-            r"([+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:e[+-]?\\d+)?)([a-z]+)?",
+            r"([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([a-z]+)?",
             token,
             re.IGNORECASE,
         )
