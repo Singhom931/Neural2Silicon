@@ -96,12 +96,3 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(tmp_path):
     for pole in expected_poles:
         assert np.min(np.abs(model_poles - pole)) <= max(1e-6, abs(pole) * 1e-10)
 
-    state_matrix = np.asarray(model["state_matrix_per_s"], dtype=float)
-    expected_poles = np.linalg.eigvals(state_matrix.astype(np.complex128))
-    model_poles = np.asarray(
-        [complex(item["real"], item["imag"]) for item in model["poles_per_s"]],
-        dtype=np.complex128,
-    )
-    assert model_poles.size == expected_poles.size
-    for pole in expected_poles:
-        assert np.min(np.abs(model_poles - pole)) <= max(1e-6, abs(pole) * 1e-10)
