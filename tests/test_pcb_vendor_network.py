@@ -3036,7 +3036,7 @@ def test_vendor_tia_voltage_injection_candidate_validator_rejects_unexpected_add
     [
         lambda deck: deck.replace(".option numdgt=12", ".option numdgt=11", 1),
         lambda deck: deck.replace(
-            "set noaskquit", "set noaskquit\\nprint v(OUT_DIFF_0)", 1
+            "set noaskquit", "set noaskquit\nprint v(OUT_DIFF_0)", 1
         ),
     ],
 )
