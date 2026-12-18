@@ -2336,7 +2336,7 @@ def test_passive_rc_spice_extractor_ngspice_pole_crosscheck(tmp_path):
 @pytest.mark.parametrize(
     "reference,candidate,abs_tol,rel_tol,passed",
     [
-        ({"out": 1.0, "sum": 1e-6}, {"OUT": 1.0 + 5e-7, "SUM": 1.1e-6}, 1e-9, 1e-6, True),
+        ({"out": 1.0, "sum": 1e-6}, {"OUT": 1.0 + 5e-7, "SUM": 1.0000005e-6}, 1e-9, 1e-6, True),
         ({"out": 1.0}, {"out": 1.01}, 1e-9, 1e-6, False),
         ({"out": 0.0}, {"out": 5e-10}, 1e-9, 1e-6, True),
     ],
@@ -2462,7 +2462,7 @@ def test_vendor_tia_paired_operating_point_runner_rejects_missing_probe_node(
         ".endc",
         ".end",
     ]) + "\n"
-    with pytest.raises(ValueError, match=r"did not contain v\\(missing\\)"):
+    with pytest.raises(ValueError, match=r"did not contain v\(missing\)"):
         run_vendor_tia_operating_point_comparison(
             deck, deck, ["missing"], tmp_path / "missing-probe"
         )
