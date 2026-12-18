@@ -135,7 +135,7 @@ assert injection_report["dc_feedback_connectivity_preserved_by_zero_volt_series_
                 "stability measurement is performed."
             ),
         },
-    }, indent=2) + "\\n",
+    }, indent=2) + "\n",
     encoding="utf-8",
 )
 
