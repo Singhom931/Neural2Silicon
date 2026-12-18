@@ -2622,12 +2622,12 @@ def test_vendor_tia_paired_operating_point_runner_checks_series_injected_feedbac
     if shutil.which("ngspice") is None:
         pytest.skip("ngspice is required for paired operating-point comparison.")
     model = tmp_path / "series_feedback_amp.lib"
-    model.write_text("\\n".join([
+    model.write_text("\n".join([
         ".subckt TESTAMP inp inn vplus vminus out",
         "E1 out 0 inp inn 1e5",
         ".ends TESTAMP",
-    ]) + "\\n", encoding="utf-8")
-    reference = "\\n".join([
+    ]) + "\n", encoding="utf-8")
+    reference = "\n".join([
         f'.include "{model.as_posix()}"',
         "VCC VCC 0 2.5",
         "VEE VEE 0 -2.5",
@@ -2641,10 +2641,10 @@ def test_vendor_tia_paired_operating_point_runner_checks_series_injected_feedbac
         "quit",
         ".endc",
         ".end",
-    ]) + "\\n"
+    ]) + "\n"
     candidate = reference.replace(
         "RFB OUT SUM 10k",
-        "RFB NFB SUM 10k\\nVZERO OUT NFB DC 0",
+        "RFB NFB SUM 10k\nVZERO OUT NFB DC 0",
     )
     result = run_vendor_tia_operating_point_comparison(
         reference, candidate, ["SUM", "OUT"], tmp_path / "series-paired-op",
