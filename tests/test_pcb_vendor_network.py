@@ -1606,11 +1606,10 @@ def test_vendor_tia_feedback_cut_plan_rejects_unsupported_or_malformed_device_re
     )
     cut_lines = [
         line for line in cut_lines
-        if line.strip().casefold() != ".end"
-        and not line.strip().casefold().startswith(".control")
-        and not line.strip().casefold().startswith(".endc")
+        if line.strip().casefold() not in {".end", ".control", ".endc"}
     ]
     cut_lines.append(device_line)
+    cut_lines.append(".end")
     with pytest.raises(ValueError, match="Unsupported or malformed SPICE device record"):
         validate_vendor_tia_feedback_cut_plan(
             port, refs, restoration, deck_text="\n".join(cut_lines) + "\n"
