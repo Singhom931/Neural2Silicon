@@ -852,7 +852,7 @@ def test_run_sequential_multi_loop_tian_analysis_normalizes_neutralized_source_r
             "neutralized_source_refs": ["v_inj_a", "i_inj_a"],
         },
     ]
-    with pytest.raises(ValueError, match="different injection source inventories"):
+    with pytest.raises(ValueError, match="neutralized_source_refs do not match"):
         pcb_frontend.run_sequential_multi_loop_tian_analysis(
             experiments, tmp_path / "mixed_case_sequence"
         )
