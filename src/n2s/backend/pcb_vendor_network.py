@@ -165,7 +165,7 @@ def validate_vendor_tia_feedback_cut_plan(
                 # structural directives are rejected because this validator
                 # does not expand subcircuits, parameters, conditionals, etc.
                 directive_name = reference
-                if directive_name not in {".title", ".end", ".save", ".probe"}:
+                if directive_name not in {".include", ".title", ".end", ".save", ".probe"}:
                     raise ValueError(
                         f"Unsupported SPICE directive {tokens[0]!r} in cut-plan deck validation."
                     )
@@ -1021,7 +1021,7 @@ def audit_vendor_tia_feedback_topology(
             # Keep the audit scoped to the generated flat deck subset. Harmless
             # metadata directives are ignored; directives that could change
             # expansion, values, control flow or node semantics fail closed.
-            if reference not in {".title", ".end", ".save", ".probe"}:
+            if reference not in {".include", ".title", ".end", ".save", ".probe"}:
                 raise ValueError(
                     f"Unsupported SPICE directive {tokens[0]!r} at line {line_number}."
                 )
@@ -1064,6 +1064,13 @@ def audit_vendor_tia_feedback_topology(
         )
         if match:
             declarations.append((match.group(1), match.group(2)))
+    includes = [tokens for tokens in devices.values() if tokens[0].casefold() == ".include"]
+    if len(includes) != 1 or len(includes[0]) != 2:
+        raise ValueError("SPICE deck must contain exactly one simple .include model directive.")
+    included_path = includes[0][1].strip('"')
+    if Path(included_path).as_posix() != Path(model_file).as_posix():
+        raise ValueError("SPICE model include does not match deck_report model_file.")
+
     matching = [
         pin_text for name, pin_text in declarations
         if name.casefold() == subcircuit_name.casefold()
