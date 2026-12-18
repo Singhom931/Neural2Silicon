@@ -1218,7 +1218,7 @@ def test_vendor_tia_multiport_voltage_injection_batch_covers_audited_loop_order(
     design, routes, network = prototype
     model = tmp_path / "multiport_batch_amp.lib"
     model.write_text(
-        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        ".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n",
         encoding="utf-8",
     )
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
@@ -1260,7 +1260,7 @@ def test_vendor_tia_multiport_voltage_injection_batch_rejects_invalid_audit_inpu
 
     design, routes, network = prototype
     model = tmp_path / "multiport_batch_bad_amp.lib"
-    model.write_text(".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n", encoding="utf-8")
+    model.write_text(".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n", encoding="utf-8")
     deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
         design, network, routes, np.ones(4), str(model), "TESTAMP"
     )
