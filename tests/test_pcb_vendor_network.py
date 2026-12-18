@@ -2650,6 +2650,14 @@ def test_vendor_tia_paired_operating_point_runner_compares_resistor_currents(tmp
     assert result["current_comparison"]["branch_count"] == 2
     assert result["reference_resistor_currents_a"]["R1"] == pytest.approx(0.5e-3)
     assert result["reference_resistor_currents_a"]["RLOAD"] == pytest.approx(0.5e-3)
+    assert result["candidate_resistor_currents_a"] == pytest.approx(
+        result["reference_resistor_currents_a"]
+    )
+    assert any(
+        "positive from the resistor's first listed node to its second"
+        in limitation
+        for limitation in result["limitations"]
+    )
     assert result["operating_point_match_verified"] is True
 
 
