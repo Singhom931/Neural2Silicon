@@ -335,6 +335,25 @@ def _write_admittance_export(path, payload):
     Path(f"{path}.provenance.json").write_text(json.dumps(sidecar), encoding="utf-8")
 
 
+
+def test_siwave_admittance_cli_has_working_help():
+    import subprocess
+    import sys
+
+    script = (
+        Path(__file__).resolve().parents[1]
+        / "scripts" / "ci" / "compare_siwave_admittance.py"
+    )
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--siwave-json" in result.stdout
+    assert "--absolute-tolerance-siemens" in result.stdout
+
 def test_compare_siwave_admittance_accepts_matching_12_port_matrix(tmp_path):
     generated = tmp_path / "generated"
     _write_fixture(generated)
