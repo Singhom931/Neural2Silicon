@@ -1784,6 +1784,76 @@ def test_vendor_tia_multiport_feedback_cut_plan_validates_all_ports(prototype, t
     assert result["return_ratio_matrix_measured"] is False
 
 
+
+def test_vendor_tia_multiport_feedback_cut_plan_rejects_restoration_reference_collision(
+    prototype, tmp_path
+):
+    from copy import deepcopy
+    from n2s.backend.pcb_vendor_network import (
+        audit_vendor_tia_feedback_topology,
+        validate_vendor_tia_multiport_feedback_cut_plan,
+    )
+
+    design, routes, network = prototype
+    model = tmp_path / "multi_cut_collision_amp.lib"
+    model.write_text(
+        ".subckt TESTAMP inp inn vplus vminus out\\n.ends TESTAMP\\n",
+        encoding="utf-8",
+    )
+    deck, report = generate_vendor_opamp_distributed_copper_tia_deck(
+        design, network, routes, np.ones(4), str(model), "TESTAMP"
+    )
+    audit = audit_vendor_tia_feedback_topology(deck, report)
+    manifest = audit["multiport_experiment_manifest"]
+    plans = []
+    removed = set()
+    restore_lines = []
+    for loop_id, loop in zip(manifest["loop_order"], audit["loops"]):
+        port = loop["candidate_break_port"]
+        refs = [branch["reference"] for branch in port["branches"]]
+        removed.update(ref.casefold() for ref in refs)
+        restoration = {
+            "reference": f"R_DC_RESTORE_{loop_id}",
+            "kind": "resistor",
+            "node_a": port["terminal_positive"],
+            "node_b": port["terminal_negative"],
+            "resistance_ohm": 1e9,
+        }
+        restore_lines.append(
+            f"{restoration['reference']} {restoration['node_a']} "
+            f"{restoration['node_b']} 1e9"
+        )
+        plans.append({
+            "loop_id": loop_id,
+            "candidate_break_port": port,
+            "interrupted_element_references": refs,
+            "dc_restoration": restoration,
+        })
+
+    # Deliberately collide a restoration device with an unrelated existing
+    # circuit device. The cut plan must not silently treat it as valid.
+    first_restoration = plans[0]["dc_restoration"]["reference"]
+    unrelated = next(
+        line for line in deck.splitlines()
+        if line.split() and line.split()[0].casefold() not in removed
+        and line.split()[0][0].casefold() in {"r", "c", "v", "i", "e", "g"}
+    )
+    unrelated_ref = unrelated.split()[0]
+    plans[0]["dc_restoration"]["reference"] = unrelated_ref
+    restore_lines[0] = (
+        f"{unrelated_ref} {plans[0]['dc_restoration']['node_a']} "
+        f"{plans[0]['dc_restoration']['node_b']} 1e9"
+    )
+    cut_lines = [
+        line for line in deck.splitlines()
+        if not (line.split()[:1] and line.split()[0].casefold() in removed)
+    ]
+    cut_deck = "\\n".join(cut_lines + restore_lines) + "\\n"
+    with pytest.raises(ValueError, match="Duplicate SPICE device reference"):
+        validate_vendor_tia_multiport_feedback_cut_plan(
+            manifest, plans, deck_text=cut_deck
+        )
+
 def test_vendor_tia_multiport_feedback_cut_plan_rejects_reuse_and_bad_order(prototype, tmp_path):
     from copy import deepcopy
     from n2s.backend.pcb_vendor_network import (
