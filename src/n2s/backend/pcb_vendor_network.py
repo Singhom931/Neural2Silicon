@@ -165,7 +165,7 @@ def validate_vendor_tia_feedback_cut_plan(
                 # structural directives are rejected because this validator
                 # does not expand subcircuits, parameters, conditionals, etc.
                 directive_name = reference
-                if directive_name not in {".include", ".option", ".title", ".end", ".save", ".probe"}:
+                if directive_name not in {".include", ".option", ".temp", ".title", ".end", ".save", ".probe"}:
                     raise ValueError(
                         f"Unsupported SPICE directive {tokens[0]!r} in cut-plan deck validation."
                     )
@@ -1021,7 +1021,7 @@ def audit_vendor_tia_feedback_topology(
             # Keep the audit scoped to the generated flat deck subset. Harmless
             # metadata directives are ignored; directives that could change
             # expansion, values, control flow or node semantics fail closed.
-            if reference not in {".include", ".option", ".title", ".end", ".save", ".probe"}:
+            if reference not in {".include", ".option", ".temp", ".title", ".end", ".save", ".probe"}:
                 raise ValueError(
                     f"Unsupported SPICE directive {tokens[0]!r} at line {line_number}."
                 )
