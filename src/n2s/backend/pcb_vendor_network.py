@@ -2359,8 +2359,9 @@ def generate_vendor_tia_series_voltage_injection_deck(
             continue
         if in_control and re.fullmatch(r"ac\s+dec\s+100\s+1\s+100meg", folded):
             ac_count += 1
-            output.append(raw_line)
             output.extend([
+                "set wr_singlescale",
+                raw_line,
                 f"let tia_series_injection_voltage = v({positive}) - v({internal_node})",
                 f"let tia_series_injection_current = i({source_ref})",
                 f'wrdata vendor_tia_series_injection_{loop_id}_ac.dat tia_series_injection_voltage tia_series_injection_current',
@@ -2520,6 +2521,7 @@ def validate_vendor_tia_series_voltage_injection_candidate(
     expected_commands = [
         f"let tia_series_injection_voltage = v({positive}) - v({internal_node})".casefold(),
         f"let tia_series_injection_current = i(v_tia_series_inj_{selected['loop_id']})".casefold(),
+        "set wr_singlescale",
         (
             f"wrdata vendor_tia_series_injection_{selected['loop_id']}_ac.dat "
             "tia_series_injection_voltage tia_series_injection_current"
