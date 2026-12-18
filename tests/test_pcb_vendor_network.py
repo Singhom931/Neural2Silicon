@@ -1615,7 +1615,7 @@ def test_vendor_tia_operating_point_comparison_rejects_cross_type_probe_referenc
             ["a"],
             "unused-output-directory",
             resistor_current_references=["R_SHARED"],
-            voltage_source_current_references=["R_SHARED"],
+            voltage_source_current_references=["V_SHARED"],
         )
 
 
