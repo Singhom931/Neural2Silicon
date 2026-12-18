@@ -1947,8 +1947,8 @@ def run_vendor_tia_operating_point_comparison(
         for reference in normalized_resistors:
             vector_name = f"n2s_current_{reference.casefold()}"
             current_match = re.search(
-                rf"(?im)^\\s*{re.escape(vector_name)}\\s*=\\s*"
-                rf"([-+]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][-+]?\\d+)?)",
+                rf"(?im)^\s*{re.escape(vector_name)}\s*=\s*"
+                rf"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)",
                 console,
             )
             if not current_match:
