@@ -10,7 +10,8 @@ from n2s.backend.pcb_active_small_signal import derive_active_rc_state_model_fro
 
 
 def _ngspice_ac_response(
-    deck: str, tmp_path: Path, frequencies_hz: np.ndarray, output_node: str
+    deck: str, tmp_path: Path, frequencies_hz: np.ndarray,
+    source_node: str, output_node: str
 ) -> np.ndarray:
     if shutil.which("ngspice") is None:
         pytest.skip("ngspice is required for active small-signal AC cross-check")
@@ -19,7 +20,7 @@ def _ngspice_ac_response(
     ac_deck = tmp_path / "active_reference_ac.cir"
     ac_deck.write_text(
         deck
-        + "\nIAC 0 " + output_node + " DC 0 AC 1\n"
+        + "\nIAC 0 " + source_node + " DC 0 AC 1\n"
         + ".control\nset noaskquit\nset wr_singlescale\n"
         + f"ac dec 6 {frequencies_hz[0]:.17g} {frequencies_hz[-1]:.17g}\n"
         + f"wrdata {data_path} v({output_node})\n"
@@ -65,7 +66,9 @@ def test_active_rc_state_matrix_matches_ngspice_ac_response(tmp_path):
     assert model["classification"] == "asymptotically_stable"
 
     frequencies_hz = np.geomspace(1e3, 1e8, 31)
-    actual = _ngspice_ac_response(deck, tmp_path, frequencies_hz, "n2")
+    actual = _ngspice_ac_response(
+        deck, tmp_path, frequencies_hz, source_node="n2", output_node="n1"
+    )
 
     conductance = np.asarray(model["conductance_matrix_siemens"], dtype=float)
     capacitance = np.asarray(model["capacitance_matrix_farad"], dtype=float)
