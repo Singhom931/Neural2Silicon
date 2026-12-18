@@ -2384,9 +2384,9 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
     "mutation,error",
     [
         (lambda deck: deck.replace("R_FB_P_0 ", "R_FB_P_0 extra_node ", 1),
-         "must be a two-terminal R/C element"),
+         "Feedback resistor endpoints do not match loop"),
         (lambda deck: deck.replace(".control", "+ unsupported continuation\n.control", 1),
-         "continuation syntax is unsupported"),
+         "Unsupported SPICE continuation"),
         (lambda deck: deck.replace(".control", ".param HIDDEN=1\n.control", 1),
          "Unsupported SPICE directive"),
     ],
