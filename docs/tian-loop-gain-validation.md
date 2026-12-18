@@ -514,12 +514,16 @@ multiplicity.
 
 The helper rejects invalid pole counts, contours that touch/pass through the
 origin, non-closed contours, and winding/pole combinations inconsistent with
-the declared orientation. It will only label a result stable or unstable when
-the caller explicitly attests that the supplied contour is complete; otherwise
-it returns `not_classified_incomplete_contour`.
+the declared orientation. It reports the argument-principle zero count, but
+always returns `not_classified_unvalidated_evidence` and
+`stability_conclusion_provided = false`. The completeness boolean is retained
+only as caller-attested metadata; it cannot establish contour or pole-count
+validity.
 
 This is argument-principle bookkeeping, not automatic Nyquist construction.
 The caller remains responsible for validated return-ratio/determinant data,
 negative-frequency symmetry, low/high-frequency coverage, interpolation and
-large-arc closure, and the open-loop RHP pole count. It does not validate a
-vendor TIA loop break, the all-loops-nulled base, or any physical amplifier.
+large-arc closure, and the open-loop RHP pole count. A stability conclusion
+requires independently validated circuit-derived loop data, pole count and
+complete contour. This helper does not validate a vendor TIA loop break,
+the all-loops-nulled base, or any physical amplifier.
