@@ -187,6 +187,16 @@ def validate_vendor_tia_feedback_cut_plan(
                 raise ValueError(
                     f"Unsupported or malformed SPICE device record at line {line_number}."
                 )
+            try:
+                numeric_value = float(tokens[3])
+            except ValueError:
+                raise ValueError(
+                    f"Unsupported or malformed SPICE device value at line {line_number}."
+                ) from None
+            if not math.isfinite(numeric_value) or numeric_value <= 0.0:
+                raise ValueError(
+                    f"Unsupported or malformed SPICE device value at line {line_number}."
+                )
             if reference in deck_devices:
                 raise ValueError(f"Duplicate SPICE device reference {tokens[0]!r} in cut-plan deck.")
             deck_devices[reference] = tokens
