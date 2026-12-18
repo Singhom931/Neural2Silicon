@@ -136,3 +136,35 @@ remained at 106,207 cells (technology-independent, not mapped area). Earlier
 run #802 validated the passive-network passivity checks before the SIwave
 AC-comparison adapter was added.
 
+### Current SIwave handoff readiness (run #821)
+
+The handoff now includes an explicit 12-port terminal-binding and import
+acceptance protocol in addition to the electrical reference contract:
+the 12 port names map through `terminal_coordinates.csv`, not through the
+geometry carrier's single logical KiCad net. Before extraction, the operator
+must confirm finite copper sheet resistance, all four physical copper layers,
+64 distinct terminal pads/vias, per-node pad grouping, route/bus/via continuity,
+and preservation of the physical geometry by the importer.
+
+The mesh protocol requests at least two successively refined solves and
+retention of each raw 12-port matrix. The generated manifest contains a
+**proposed 2% maximum elementwise relative-change starting threshold**, with
+an explicit `proposed_not_yet_approved` status. It is not a project-approved
+acceptance limit; near-zero matrix entries also require an absolute-error
+criterion. The operator must record the exact metric, thresholds, mesh settings,
+solver logs and raw results before declaring `mesh_converged=true`.
+
+The AC comparator independently re-hashes every source file listed in
+`reference_file_sha256`, reconstructs the reference-bundle digest, and
+rejects changed or missing source geometry before it accepts the solver
+export/sidecar. This prevents an old SIwave export from being compared against
+a modified PCB under a stale manifest.
+
+Workflow run [#821](https://github.com/Singhom931/Neural2Silicon/actions/runs/50191804172)
+on commit `8446df3747783147682f3fdbf6e1bd549102d33a` passed the complete
+workflow, including the 12-port ngspice reference, SIwave handoff generation,
+the handoff-contract tests, sensitivity sweep, both KiCad DRC checks,
+Gerber/Excellon exports, Yosys synthesis and artifact upload. This is a
+software/CI result only. Ansys SIwave has not been run, no field-solver
+matrix or mesh-convergence data has been supplied, and no physical PCB
+measurement has been performed.
