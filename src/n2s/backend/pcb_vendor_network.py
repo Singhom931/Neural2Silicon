@@ -1661,6 +1661,95 @@ def compare_vendor_tia_operating_points(
 
 
 
+def compare_vendor_tia_operating_point_currents(
+    reference_branch_currents_a: dict[str, float],
+    candidate_branch_currents_a: dict[str, float],
+    *,
+    absolute_tolerance_a: float = 1e-12,
+    relative_tolerance: float = 1e-6,
+) -> dict[str, Any]:
+    """Compare matched DC branch currents supplied by two ngspice runs.
+
+    The mappings must use the same explicit device/branch identifiers and
+    current orientation. This helper does not parse simulator output or infer
+    polarity from topology; callers must establish those conventions.
+    """
+    for name, value in (
+        ("absolute_tolerance_a", absolute_tolerance_a),
+        ("relative_tolerance", relative_tolerance),
+    ):
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(float(value))
+            or value < 0
+        ):
+            raise ValueError(f"{name} must be finite and non-negative.")
+    if not isinstance(reference_branch_currents_a, dict) or not isinstance(candidate_branch_currents_a, dict):
+        raise TypeError("Branch-current inputs must be mappings of branch names to currents.")
+    if not reference_branch_currents_a:
+        raise ValueError("Branch-current comparison requires at least one branch.")
+
+    def normalize(values: dict[str, float], label: str) -> dict[str, float]:
+        result: dict[str, float] = {}
+        for name, current in values.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError(f"{label} contains an invalid branch name.")
+            key = name.strip().casefold()
+            if key in result:
+                raise ValueError(f"{label} contains duplicate branch names ignoring case.")
+            if isinstance(current, bool) or not isinstance(current, (int, float)) or not math.isfinite(float(current)):
+                raise ValueError(f"{label} current for branch {name!r} must be finite.")
+            result[key] = float(current)
+        return result
+
+    reference = normalize(reference_branch_currents_a, "reference_branch_currents_a")
+    candidate = normalize(candidate_branch_currents_a, "candidate_branch_currents_a")
+    missing = sorted(set(reference) - set(candidate))
+    unexpected = sorted(set(candidate) - set(reference))
+    if missing or unexpected:
+        raise ValueError(
+            f"Branch-current inventories differ (missing={missing}, unexpected={unexpected})."
+        )
+
+    rows = []
+    for branch in sorted(reference):
+        ref = reference[branch]
+        got = candidate[branch]
+        error = abs(got - ref)
+        allowed = max(float(absolute_tolerance_a), float(relative_tolerance) * abs(ref))
+        rows.append({
+            "branch": branch,
+            "reference_current_a": ref,
+            "candidate_current_a": got,
+            "absolute_error_a": error,
+            "allowed_error_a": allowed,
+            "relative_error": error / abs(ref) if ref != 0 else (0.0 if error == 0 else None),
+            "passed": error <= allowed,
+        })
+    failed = [row["branch"] for row in rows if not row["passed"]]
+    return {
+        "schema": "n2s.vendor-tia-operating-point-current-comparison/v1",
+        "branch_count": len(rows),
+        "absolute_tolerance_a": float(absolute_tolerance_a),
+        "relative_tolerance": float(relative_tolerance),
+        "branches": rows,
+        "maximum_absolute_error_a": max(row["absolute_error_a"] for row in rows),
+        "passed": not failed,
+        "failed_branches": failed,
+        "interpretation": (
+            "Parsed reference/candidate DC branch currents satisfy the declared numerical tolerances."
+            if not failed else
+            "One or more parsed DC branch currents exceed the declared tolerances."
+        ),
+        "limitations": [
+            "The caller must use identical branch-current orientation and device reference naming in both runs.",
+            "This helper compares supplied data only; it does not execute ngspice or extract branch currents.",
+            "A passing branch-current comparison does not establish loop stability or macromodel validity.",
+        ],
+    }
+
+
 def run_vendor_tia_operating_point_comparison(
     reference_deck_text: str,
     candidate_deck_text: str,
