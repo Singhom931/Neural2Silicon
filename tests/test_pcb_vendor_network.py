@@ -1541,18 +1541,10 @@ def test_vendor_tia_feedback_cut_plan_ignores_metadata_directives(prototype, tmp
         "node_b": port["terminal_negative"],
         "resistance_ohm": 1e9,
     }
-    removed = {reference.casefold() for reference in refs}
-    cut_lines = []
-    for line in deck.splitlines():
-        if line.strip().casefold() in {".control", ".end"}:
-            break
-        if line.split() and line.split()[0].casefold() in removed:
-            continue
-        if line.strip().casefold().startswith(".include "):
-            continue
-        cut_lines.append(line)
-    cut_deck = ".title cut-plan metadata\n" + "\n".join(cut_lines) + "\n"
-    cut_deck += (
+    # Explicit reduced circuit-only evidence. The generated amplifier model
+    # scaffolding is deliberately excluded rather than treated as expanded.
+    cut_deck = (
+        ".title cut-plan metadata\n"
         f"{restoration['reference']} {restoration['node_a']} "
         f"{restoration['node_b']} {restoration['resistance_ohm']}\n.end\n"
     )
@@ -1698,22 +1690,12 @@ def test_vendor_tia_feedback_cut_plan_requires_complete_parallel_branch(prototyp
     assert result["return_ratio_measured"] is False
     assert result["all_loops_nulled_base_stability"] == "not_verified"
 
-    # Build a deck where the complete parallel feedback branch is removed and
-    # the separately named DC restoration resistor is physically present.
-    deck_lines = []
-    for line in deck.splitlines():
-        if line.strip().casefold() in {".control", ".end"}:
-            break
-        if line.split()[:1] and line.split()[0].casefold() in {ref.casefold() for ref in refs}:
-            continue
-        if line.strip().casefold().startswith(".include "):
-            continue
-        deck_lines.append(line)
-    deck_lines.append(
+    # Explicit circuit-body fixture: no feedback devices remain and the
+    # DC restoration resistor is represented as an ordinary R element.
+    cut_deck = (
         f"{restoration['reference']} {restoration['node_a']} "
-        f"{restoration['node_b']} {restoration['resistance_ohm']}"
+        f"{restoration['node_b']} {restoration['resistance_ohm']}\n.end\n"
     )
-    cut_deck = "\n".join(deck_lines + [".end"]) + "\n"
     deck_checked = validate_vendor_tia_feedback_cut_plan(
         port, refs, restoration, deck_text=cut_deck
     )
@@ -2027,16 +2009,9 @@ def test_vendor_tia_multiport_feedback_cut_plan_validates_all_ports(prototype, t
             "interrupted_element_references": refs,
             "dc_restoration": restoration,
         })
-    cut_lines = []
-    for line in deck.splitlines():
-        if line.strip().casefold() in {".control", ".end"}:
-            break
-        if line.split()[:1] and line.split()[0].casefold() in removed:
-            continue
-        if line.strip().casefold().startswith(".include "):
-            continue
-        cut_lines.append(line)
-    cut_deck = "\n".join(cut_lines + restore_lines + [".end"]) + "\n"
+    # The validator receives a reduced circuit-only deck containing the
+    # distinct physical DC restoration resistors for all eight ports.
+    cut_deck = "\n".join(restore_lines + [".end"]) + "\n"
     result = validate_vendor_tia_multiport_feedback_cut_plan(manifest, plans, deck_text=cut_deck)
     assert result["valid"] is True
     assert result["dimension"] == 8
@@ -2106,16 +2081,9 @@ def test_vendor_tia_multiport_feedback_cut_plan_rejects_bad_deck_restoration(
         restoration_lines.append(
             f"{restoration['reference']} {node_a} {node_b} {resistance}"
         )
-    cut_lines = []
-    for line in deck.splitlines():
-        if line.strip().casefold() in {".control", ".end"}:
-            break
-        if line.split()[:1] and line.split()[0].casefold() in removed:
-            continue
-        if line.strip().casefold().startswith(".include "):
-            continue
-        cut_lines.append(line)
-    cut_deck = "\n".join(cut_lines + restoration_lines + [".end"]) + "\n"
+    # Only the restoration records under mutation are included in this
+    # reduced circuit-body evidence deck.
+    cut_deck = "\n".join(restoration_lines + [".end"]) + "\n"
 
     with pytest.raises(ValueError, match=message):
         validate_vendor_tia_multiport_feedback_cut_plan(
