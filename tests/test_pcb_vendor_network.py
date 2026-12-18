@@ -2392,6 +2392,7 @@ def test_vendor_tia_operating_point_comparison_rejects_invalid_tolerances():
 
 
 def test_parse_ngspice_operating_point_branch_currents_from_real_simulator(tmp_path):
+    import re
     import shutil
     import subprocess
     from n2s.backend.pcb_vendor_network import parse_ngspice_operating_point_branch_currents
