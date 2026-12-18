@@ -2349,10 +2349,10 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
                 f"V(state_{row}_1)+V(state_{row}_2)"
             )
             if (
-                len(returned) != 6 or returned[1].casefold() != f"ret_{row}"
+                len(returned) < 6 or returned[1].casefold() != f"ret_{row}"
                 or returned[2] != "0" or returned[3].casefold() != "v"
                 or returned[4] != "="
-                or re.sub(r"\s+", "", returned[5]).casefold() != expected_expression.casefold()
+                or re.sub(r"\s+", "", " ".join(returned[5:])).casefold() != expected_expression.casefold()
             ):
                 raise ValueError(
                     f"Feedback excitation {port_index} B_RETURN_{row} "
