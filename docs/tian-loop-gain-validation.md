@@ -446,3 +446,26 @@ These are deterministic mathematical tests of the supplied continuous-time
 state matrix. They do **not** derive a state matrix from a SPICE deck, model an
 active vendor amplifier, identify the all-loops-nulled physical circuit, or
 satisfy the vendor-TIA stability gate.
+
+
+## Passive R/C SPICE topology extraction
+
+`derive_passive_rc_state_matrices_from_spice()` converts a deliberately narrow
+independent two-terminal resistor/capacitor netlist into grounded nodal
+conductance and capacitance matrices. It accepts positive finite values with
+standard scale suffixes, rejects duplicate references, unsupported devices,
+directives and continuation syntax, and requires each state node to have a DC
+resistive path to node 0. The resulting G/C model is passed through the existing
+positive-definite passive state-model checks.
+
+The regression suite checks the matrix entries against a two-node hand-derived
+network, node-order permutation, suffix parsing, malformed and unsupported
+elements, floating DC nodes, and a capacitance-floating state. A guarded
+ngspice test regenerates the equivalent passive network and compares its
+natural poles against the G/C eigenvalues.
+
+This extractor does not support controlled sources, dependent sources,
+subcircuits, semiconductor devices, op-amp macromodels, or vendor TIA decks.
+Its poles describe only the supplied passive R/C netlist; they do not establish
+the stability of the all-loops-nulled distributed-copper TIA or any active
+amplifier.
