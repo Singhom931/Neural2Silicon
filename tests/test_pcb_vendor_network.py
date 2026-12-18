@@ -2391,6 +2391,48 @@ def test_vendor_tia_operating_point_comparison_rejects_invalid_tolerances():
 
 
 
+def test_vendor_tia_operating_point_current_comparison_reports_tolerances():
+    from n2s.backend.pcb_vendor_network import compare_vendor_tia_operating_point_currents
+
+    result = compare_vendor_tia_operating_point_currents(
+        {"RFB": 1e-3, "RIN": -2e-3},
+        {"rfb": 1.0000005e-3, "rin": -2.0000005e-3},
+        absolute_tolerance_a=1e-12,
+        relative_tolerance=1e-6,
+    )
+    assert result["passed"] is True
+    assert result["branch_count"] == 2
+    assert result["failed_branches"] == []
+    assert result["branches"][0]["branch"] == "rfb"
+
+
+@pytest.mark.parametrize(
+    "reference,candidate,error",
+    [
+        ({"R1": 1e-3}, {"R2": 1e-3}, "inventories differ"),
+        ({"R1": float("nan")}, {"R1": 1e-3}, "must be finite"),
+        ({"R1": 1e-3, "r1": 1e-3}, {"R1": 1e-3, "r1": 1e-3}, "duplicate branch names"),
+        ({}, {}, "at least one branch"),
+    ],
+)
+def test_vendor_tia_operating_point_current_comparison_rejects_invalid_data(
+    reference, candidate, error
+):
+    from n2s.backend.pcb_vendor_network import compare_vendor_tia_operating_point_currents
+
+    with pytest.raises(ValueError, match=error):
+        compare_vendor_tia_operating_point_currents(reference, candidate)
+
+
+def test_vendor_tia_operating_point_current_comparison_rejects_invalid_tolerance():
+    from n2s.backend.pcb_vendor_network import compare_vendor_tia_operating_point_currents
+
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        compare_vendor_tia_operating_point_currents(
+            {"R1": 0.0}, {"R1": 0.0}, absolute_tolerance_a=-1.0
+        )
+
+
 def test_vendor_tia_paired_operating_point_runner_matches_zero_volt_series_source(
     tmp_path
 ):
