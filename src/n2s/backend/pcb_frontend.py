@@ -2216,8 +2216,20 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
                 raise ValueError("Feedback reference deck continuations are not supported.")
             tokens = line.split()
             key = tokens[0].casefold()
+            if key.startswith("."):
+                if key not in {".option", ".temp", ".title"}:
+                    raise ValueError(
+                        f"Unsupported topology-bearing directive {tokens[0]!r} "
+                        f"in feedback excitation {port_index}."
+                    )
+                continue
             if key in devices:
                 raise ValueError(f"Duplicate device {tokens[0]!r} in feedback excitation {port_index}.")
+            if key[0] not in {"v", "r", "e", "c", "b"}:
+                raise ValueError(
+                    f"Unsupported topology-bearing device {tokens[0]!r} "
+                    f"in feedback excitation {port_index}."
+                )
             devices[key] = tokens
         if in_control:
             raise ValueError(f"Unterminated .control block in feedback excitation {port_index}.")
@@ -2271,8 +2283,81 @@ def run_dc_restored_coupled_feedback_port_reference_analysis(
             )
         if "ac" in [token.casefold() for token in vref[5:]]:
             raise ValueError("VREF is DC-only in this reference and must therefore be AC-grounded.")
-        if any(ref not in devices for ref in ("e_map_1_1", "e_map_1_2", "e_map_2_1", "e_map_2_2")):
-            raise ValueError(f"Feedback excitation {port_index} is missing a controlled map branch.")
+        expected_references = {
+            "vref", "v_inj_1", "v_inj_2", "r_restore_1", "r_restore_2",
+            "e_map_1_1", "e_map_1_2", "e_map_2_1", "e_map_2_2",
+            "r_pole_1_1", "r_pole_1_2", "r_pole_2_1", "r_pole_2_2",
+            "c_pole_1_1", "c_pole_1_2", "c_pole_2_1", "c_pole_2_2",
+            "b_return_1", "b_return_2",
+        }
+        if set(devices) != expected_references:
+            missing = sorted(expected_references - set(devices))
+            unexpected = sorted(set(devices) - expected_references)
+            raise ValueError(
+                f"Feedback excitation {port_index} device inventory mismatch "
+                f"(missing={missing}, unexpected={unexpected})."
+            )
+        for row in (1, 2):
+            for column in (1, 2):
+                suffix = f"{row}_{column}"
+                gain = devices[f"e_map_{suffix}"]
+                resistor = devices[f"r_pole_{suffix}"]
+                capacitor = devices[f"c_pole_{suffix}"]
+                expected_gain = float(reference["matrix_gains"][row - 1][column - 1])
+                expected_capacitance = 1.0 / (
+                    2.0 * math.pi * declared_resistance
+                    * float(reference["pole_frequencies_hz"][row - 1][column - 1])
+                )
+                try:
+                    gain_value = float(gain[5])
+                    resistor_value = float(resistor[3])
+                    capacitor_value = float(capacitor[3])
+                except (IndexError, ValueError):
+                    raise ValueError(
+                        f"Feedback excitation {port_index} has malformed map branch {suffix}."
+                    ) from None
+                if (
+                    len(gain) != 6 or gain[1].casefold() != f"pre_{suffix}"
+                    or gain[2] != "0" or gain[3].casefold() != f"port_src_{column}"
+                    or gain[4] != "0" or not math.isclose(gain_value, expected_gain, rel_tol=1e-12, abs_tol=0.0)
+                ):
+                    raise ValueError(
+                        f"Feedback excitation {port_index} map branch E_MAP_{suffix} "
+                        "does not match the declared gain and port mapping."
+                    )
+                if (
+                    len(resistor) != 4 or resistor[1].casefold() != f"pre_{suffix}"
+                    or resistor[2].casefold() != f"state_{suffix}"
+                    or not math.isclose(resistor_value, declared_resistance, rel_tol=1e-12, abs_tol=0.0)
+                ):
+                    raise ValueError(
+                        f"Feedback excitation {port_index} resistor R_POLE_{suffix} "
+                        "does not match the declared state branch."
+                    )
+                if (
+                    len(capacitor) != 4 or capacitor[1].casefold() != f"state_{suffix}"
+                    or capacitor[2] != "0"
+                    or not math.isclose(capacitor_value, expected_capacitance, rel_tol=1e-12, abs_tol=0.0)
+                ):
+                    raise ValueError(
+                        f"Feedback excitation {port_index} capacitor C_POLE_{suffix} "
+                        "does not match the declared pole."
+                    )
+        for row in (1, 2):
+            returned = devices[f"b_return_{row}"]
+            expected_expression = (
+                f"V(state_{row}_1)+V(state_{row}_2)"
+            )
+            if (
+                len(returned) != 6 or returned[1].casefold() != f"ret_{row}"
+                or returned[2] != "0" or returned[3].casefold() != "v"
+                or returned[4] != "="
+                or returned[5].replace(" ", "").casefold() != expected_expression.casefold()
+            ):
+                raise ValueError(
+                    f"Feedback excitation {port_index} B_RETURN_{row} "
+                    "does not sum the declared row states."
+                )
         controls = [line.strip().casefold() for line in deck_text.splitlines() if line.strip().casefold() == ".control"]
         if len(controls) != 1:
             raise ValueError(f"Feedback excitation {port_index} must contain exactly one .control block.")
