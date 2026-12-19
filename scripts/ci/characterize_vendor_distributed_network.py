@@ -372,10 +372,6 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
         "loop_order": list(feedback_audit["multiport_experiment_manifest"]["loop_order"]),
         "independent_candidates": parallel_cut_results,
         "validation": {
-            "diagnostic_runs_completed": all(
-                item["validation"]["diagnostic_simulation_completed"]
-                for item in parallel_cut_results
-            ),
             "dc_equivalence_candidate_count": sum(
                 item["validation"]["operating_point_match_verified"]
                 for item in parallel_cut_results
@@ -418,6 +414,24 @@ assert all(
     item["validation"]["diagnostic_simulation_completed"]
     for item in parallel_cut_results
 )
+assert all(
+    item["validation"]["passed"]
+    == item["validation"]["operating_point_match_verified"]
+    for item in parallel_cut_results
+)
+parallel_dc_equivalent_count = sum(
+    item["validation"]["operating_point_match_verified"]
+    for item in parallel_cut_results
+)
+parallel_dc_mismatch_count = len(parallel_cut_results) - parallel_dc_equivalent_count
+assert parallel_dc_equivalent_count + parallel_dc_mismatch_count == feedback_audit["loop_count"]
+if parallel_dc_mismatch_count:
+    assert all(
+        item["candidate_deck"]["qualification_status"]
+        == "dc_mismatch_observed_unqualified"
+        for item in parallel_cut_results
+        if not item["validation"]["operating_point_match_verified"]
+    )
 
 (root / "series_injection_operating_point_comparison.json").write_text(
     json.dumps({
