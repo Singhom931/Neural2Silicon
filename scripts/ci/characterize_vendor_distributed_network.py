@@ -157,6 +157,36 @@ assert passive_coupling_graph["all_feedback_summing_nodes_passively_coupled"] is
 (root / "feedback_topology_audit.json").write_text(
     json.dumps(feedback_audit, indent=2) + "\n", encoding="utf-8"
 )
+(root / "feedback_coupling_inventory.json").write_text(
+    json.dumps({
+        "schema": "n2s.vendor-tia-passive-coupling-inventory/v1",
+        "loop_order": passive_coupling_graph["feedback_loop_ids"],
+        "summing_nodes": passive_coupling_graph["feedback_summing_nodes"],
+        "edge_count": passive_coupling_graph["edge_count"],
+        "coupling_resistor_count": passive_coupling_graph["coupling_resistor_count"],
+        "pairwise_path_count": passive_coupling_graph["pairwise_path_count"],
+        "all_pairwise_paths_present": (
+            len(passive_coupling_graph["pairwise_shortest_paths"]) == expected_pair_count
+            and all(passive_coupling_graph["pairwise_shortest_paths"].values())
+        ),
+        "unreachable_pairs": passive_coupling_graph["unreachable_feedback_loop_pairs"],
+        "pairwise_shortest_paths": passive_coupling_graph["pairwise_shortest_paths"],
+        "analysis_basis": passive_coupling_graph["analysis_basis"],
+        "measurement_kind": "reduced_passive_connectivity_graph",
+        "transfer_matrix_measured": False,
+        "coupling_magnitude_measured": False,
+        "loop_independence_proven": False,
+        "sequential_neutralization_verified": False,
+        "return_ratio_matrix_measured": False,
+        "all_loops_nulled_base_stability": "not_verified",
+        "scope": (
+            "Connectivity-only reduction of copper, bus, via and input-driver "
+            "resistors with declared AC source shorts; excludes feedback branches, "
+            "loads and op-amp internal models. Paths do not quantify electrical "
+            "coupling magnitude, phase, loop independence or stability."
+        ),
+    }, indent=2) + "\n", encoding="utf-8"
+)
 series_injection_results = []
 series_injection_ac_results = []
 parallel_cut_results = []
