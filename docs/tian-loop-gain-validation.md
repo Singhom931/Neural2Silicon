@@ -664,3 +664,25 @@ ratio, establish remaining-loop termination adequacy, or qualify any real
 vendor op amp or fabricated PCB. The next gate remains paired AC method
 validation on a known reference, followed by a topology-verified sequential
 multi-loop experiment.
+
+
+## Distributed TIA series-injection current KCL check
+
+The integrated synthetic distributed-copper characterization now exports a
+third complex AC vector for each independently injected feedback port: the
+oriented sum of the currents through every relocated parallel feedback
+resistor/capacitor. The signs are derived from each audited branch's original
+terminal order. At the inserted node, this sum must match the measured
+ngspice current through the series injection source.
+
+The CI gate checks this complex equality at every frequency point, not merely
+that the source current is finite or non-zero. It records the maximum absolute
+and relative KCL residual and the exact signed branch-current expression for
+each of the eight ports. This provides a circuit-level check of source-current
+orientation and feedback-branch accounting in the generated synthetic TIA.
+
+This is still **not** a Tian return-ratio measurement: it does not create the
+paired current-injection experiment, neutralize other coupled loops, prove the
+all-loops-nulled base stable, or derive a return-ratio matrix. It validates
+current continuity at the injected port only. The amplifier remains the
+synthetic behavioral fixture, not a selected vendor model.
