@@ -2478,6 +2478,20 @@ def validate_vendor_tia_series_voltage_injection_candidate(
         branch["reference"].casefold()
         for branch in port["branches"]
     }
+    feedback_current_terms: list[str] = []
+    for branch in port["branches"]:
+        reference = branch["reference"]
+        if branch["node_a"].casefold() == positive.casefold():
+            feedback_current_terms.append(f"@{reference}[i]")
+        elif branch["node_b"].casefold() == positive.casefold():
+            feedback_current_terms.append(f"-@{reference}[i]")
+        else:
+            raise ValueError(
+                f"Feedback branch {reference!r} does not identify the positive port terminal."
+            )
+    feedback_current_expression = " + ".join(feedback_current_terms).replace("+ -", "- ")
+    if not feedback_current_expression:
+        raise ValueError("Audited feedback port has no current terms for KCL validation.")
 
     def inventory(deck: str, label: str) -> dict[str, list[str]]:
         devices: dict[str, list[str]] = {}
@@ -2547,7 +2561,7 @@ def validate_vendor_tia_series_voltage_injection_candidate(
         "set wr_singlescale",
         (
             f"let tia_series_feedback_current = "
-            f"{selected['feedback_current_kcl_expression']}"
+            f"{feedback_current_expression}"
         ).casefold(),
         (
             f"wrdata vendor_tia_series_injection_{selected['loop_id']}_ac.dat "
