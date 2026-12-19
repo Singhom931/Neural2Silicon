@@ -162,6 +162,49 @@ def _product_shape_inventory(
     return sorted(inventory, key=lambda row: (row["product_name"], row["product_entity_id"]))
 
 
+def _solid_bounding_box(
+    shell_entity_id: int | None,
+    entities: dict[int, tuple[str, str]],
+    points: dict[int, tuple[float, float, float]],
+) -> dict[str, Any] | None:
+    """Collect vertex/placement points reachable from a solid shell and bound them."""
+    if shell_entity_id is None:
+        return None
+    pending = [shell_entity_id]
+    visited: set[int] = set()
+    coordinate_points: list[tuple[float, float, float]] = []
+    while pending:
+        entity_id = pending.pop()
+        if entity_id in visited:
+            continue
+        visited.add(entity_id)
+        if entity_id in points:
+            coordinate_points.append(points[entity_id])
+            continue
+        target = entities.get(entity_id)
+        if not target:
+            continue
+        pending.extend(
+            int(value) for value in re.findall(r"#(\d+)", target[1])
+            if int(value) not in visited
+        )
+    if not coordinate_points:
+        return None
+    return {
+        "x_min_mm": min(point[0] for point in coordinate_points),
+        "x_max_mm": max(point[0] for point in coordinate_points),
+        "y_min_mm": min(point[1] for point in coordinate_points),
+        "y_max_mm": max(point[1] for point in coordinate_points),
+        "z_min_mm": min(point[2] for point in coordinate_points),
+        "z_max_mm": max(point[2] for point in coordinate_points),
+        "reachable_point_count": len(coordinate_points),
+        "bounding_box_scope": (
+            "Bounds of reachable STEP Cartesian points, including surface placements; "
+            "not a tessellated extrema proof or a board-coordinate transform check."
+        ),
+    }
+
+
 def _attach_product_z_signatures(
     product_inventory: list[dict[str, Any]],
     solid_records: list[dict[str, Any]],
@@ -263,6 +306,7 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
             "face_reference_count": len(face_ids),
             "surface_reference_counts": dict(referenced_surface_types),
             "referenced_z_coordinates_mm": sorted(set(round(z, 9) for z in z_values)),
+            "bounding_box_mm": _solid_bounding_box(shell_id, entities, points),
         })
 
     _attach_product_z_signatures(product_shape_inventory, solid_records)
