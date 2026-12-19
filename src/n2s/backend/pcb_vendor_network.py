@@ -2342,6 +2342,7 @@ def generate_vendor_tia_series_voltage_injection_deck(
             f"{current_sign}i({sense_ref})" if current_sign == "+" else f"-i({sense_ref})"
         )
     feedback_current_expression = " + ".join(feedback_current_terms)
+    feedback_current_expression = feedback_current_expression.replace("+ +", "+ ")
     if not feedback_current_expression:
         raise ValueError("Audited feedback port has no current terms for KCL validation.")
 
