@@ -1,0 +1,80 @@
+# Q3D Extractor Student validation plan
+
+## Purpose and scope
+
+This is the physical-field-solver path for the fixed-weight copper PCB prototype when Ansys Electronics Desktop Student is available. Use **Q3D Extractor** for quasi-static conductor resistance and parasitic R/L/C/G extraction. This is a separate workflow from the existing Ansys SIwave handoff.
+
+The Student product list used for this project includes Q3D Extractor but does not list SIwave. Do not describe a Q3D result as an SIwave result. Q3D is a useful first physical cross-check for the copper geometry; it is not a substitute for a complete PCB SI/PI workflow or board-house signoff.
+
+No solver result is implied by this document. The current CI only generates the geometry/reference package and runs lumped ngspice simulations.
+
+## 1. Generate the reference package
+
+From the repository root, install the project and generate the normal prototype:
+
+```cmd
+python -m pip install -e .
+python examples/pcb_copper_prototype/run_demo.py
+```
+
+Then prepare the external-solver reference package:
+
+```cmd
+python scripts/ci/prepare_siwave_validation.py --generated output/pcb-copper-demo/generated
+```
+
+The package is currently named `siwave_validation` because it is shared with the SIwave comparison adapters. It contains the geometry-only KiCad board reference, resistor-route and terminal CSV files, expected resistance values, a manifest and SHA-256 provenance. Its status is `prepared_not_solved`; it is not an Ansys result.
+
+Keep the complete `generated` directory unchanged while preparing the physical model. If the source geometry or model changes, regenerate the package and do not compare an old solver export against the new reference.
+
+## 2. Build/import a 3D copper model
+
+Q3D needs actual 3D conductor geometry. A 2D route drawing or a logical KiCad netlist is not enough to establish finite copper resistance.
+
+1. Start an Electronics Desktop project and create a Q3D Extractor design.
+2. Import a STEP model if the CAD export contains the copper traces, pads, plated barrels and the four distinct copper layers as separate physical solids.
+3. Inspect the imported model before assigning materials. Confirm that traces have finite width and thickness, that the four layers are at distinct Z elevations, and that the via barrels physically connect only the intended layers.
+4. If the STEP export omits copper, do not proceed with a board-outline-only STEP file. Reconstruct the copper solids from the generated route/topology data in a CAD tool that can export STEP, or use another supported geometry-generation path.
+5. Do not use the logical-net/net-tie board as proof of finite resistance. KiCad net ties are connectivity constructs; the electrical resistance model is represented separately.
+
+The current provisional geometry assumptions are four copper layers, 35 µm copper thickness per layer, and a 1.6 mm FR-4 board with generic dielectric layers. These are placeholders. Replace them with the fabricator's confirmed stackup, copper weight/plating and dielectric data before treating extracted values as design evidence.
+
+## 3. Assign materials and terminals
+
+- Assign copper conductivity using the intended material and temperature. Record the exact conductivity and temperature in the solver project/report.
+- Define the dielectric layers and their properties from the confirmed stackup if extracting capacitance or conductance. Do not silently rely on default substrate material.
+- Preserve all 12 logical boundary-node groups from `terminal_coordinates.csv` and all 64 endpoint pads/vias. The 12 labels are four input nodes (`VIN_*`) and eight differential summing nodes (`SUM_P_*` / `SUM_N_*`).
+- Create source/sink or terminal assignments at the physical pad surfaces that correspond to those named nodes. Keep the port ordering and reference convention identical to the generated manifest.
+- Verify that the imported copper is not collapsed into one ideal logical net. The model must retain finite conductor geometry and the intended bus/via connectivity.
+
+For the first check, extract DC resistance for one isolated copper trace between its named endpoint pads. Compare only like-for-like measurements: an isolated trace resistance must not be compared with an assembled-network equivalent resistance.
+
+After the isolated-trace check, build the complete connected copper network and extract its multi-terminal resistance/admittance behaviour. Preserve the raw solver project, mesh settings, terminal definitions and unedited result exports.
+
+## 4. Mesh convergence and result provenance
+
+Run at least two successively refined meshes. Record the mesh settings and raw result at each refinement. Do not claim convergence from a single solve or from the solver's default status alone.
+
+For each result, record:
+
+- Electronics Desktop and Q3D version/build;
+- imported STEP file name and SHA-256;
+- copper and dielectric material properties, temperature and stackup source;
+- terminal names, locations, grouping and reference node;
+- mesh settings, element counts and solver messages;
+- extracted resistance/admittance values for every refinement;
+- the relative and absolute changes between successive refinements;
+- any excluded geometry, simplification or solver warning.
+
+The existing SIwave comparison scripts validate SIwave-specific export contracts. Do not feed Q3D exports into those adapters or label a Q3D extraction as SIwave. A Q3D-specific export adapter should be added only after the actual Q3D export schema and port definitions are available to test.
+
+## 5. Acceptance sequence
+
+1. **Import integrity:** verify all copper solids, layers, pads and via barrels visually and by object inventory.
+2. **Single-trace check:** compare one isolated trace's Q3D DC resistance with the geometry-derived analytical/SPICE reference using the same length, width, thickness, conductivity and temperature.
+3. **Layer/via check:** verify one representative inter-layer path and its via contribution.
+4. **Network check:** compare the complete multi-terminal result only after the 12 boundary-node mapping and bus/via continuity are verified.
+5. **Convergence:** retain at least two refined meshes and report both relative and absolute changes. Any acceptance thresholds must be explicitly approved; the proposed 2% value in the SIwave handoff is not an approved Q3D threshold.
+6. **Correlation:** preserve solver project, raw exports and provenance alongside the generated reference package.
+
+A successful Q3D solve would provide a physical-field-solver cross-check of the modeled copper geometry. It would not by itself qualify the TIA, establish loop stability, prove thermal/current-density safety, approve the stackup, or make the PCB fabrication-ready. Those still require a real amplifier and its model, circuit-specific stability/noise analysis, fabricator DFM and eventually physical measurements.
