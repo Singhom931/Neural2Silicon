@@ -201,6 +201,191 @@ def _solid_reachable_point_envelope(
     }
 
 
+
+def _solid_topology_vertex_envelope(
+    shell_entity_id: int | None,
+    entities: dict[int, tuple[str, str]],
+    points: dict[int, tuple[float, float, float]],
+) -> dict[str, Any] | None:
+    """Bound only topological VERTEX_POINT coordinates reachable from a shell."""
+    if shell_entity_id is None:
+        return None
+    traversable = {
+        "CLOSED_SHELL", "ADVANCED_FACE", "FACE_BOUND", "FACE_OUTER_BOUND",
+        "EDGE_LOOP", "ORIENTED_EDGE", "EDGE_CURVE",
+    }
+    pending = [shell_entity_id]
+    visited: set[int] = set()
+    vertices: list[tuple[float, float, float]] = []
+    while pending:
+        entity_id = pending.pop()
+        if entity_id in visited:
+            continue
+        visited.add(entity_id)
+        target = entities.get(entity_id)
+        if not target:
+            continue
+        kind, payload = target
+        if kind == "VERTEX_POINT":
+            refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+            if refs and refs[-1] in points:
+                vertices.append(points[refs[-1]])
+        elif kind in traversable:
+            pending.extend(
+                int(v) for v in re.findall(r"#(\\d+)", payload)
+                if int(v) not in visited
+            )
+    if not vertices:
+        return None
+    return {
+        "x_min_mm": min(point[0] for point in vertices),
+        "x_max_mm": max(point[0] for point in vertices),
+        "y_min_mm": min(point[1] for point in vertices),
+        "y_max_mm": max(point[1] for point in vertices),
+        "z_min_mm": min(point[2] for point in vertices),
+        "z_max_mm": max(point[2] for point in vertices),
+        "vertex_point_count": len(vertices),
+        "envelope_scope": (
+            "Bounds of reachable BREP VERTEX_POINT coordinates only; "
+            "curved-edge extrema are not analytically expanded."
+        ),
+    }
+
+
+def _match_front_copper_solids_to_routes(
+    product_inventory: list[dict[str, Any]],
+    solid_records: list[dict[str, Any]],
+    route_manifest: dict[str, Any],
+    route_manifest_sha256: str,
+    *,
+    maximum_bbox_l1_error_mm: float = 0.02,
+    minimum_runner_up_margin_mm: float = 1.0,
+) -> dict[str, Any]:
+    """Match F.Cu resistor-route envelopes to named STEP copper solids."""
+    if route_manifest.get("schema") != "n2s.pcb-copper-centerline-routes/v2":
+        raise ValueError("Unsupported resistor route manifest schema.")
+    routes = route_manifest.get("routes")
+    if not isinstance(routes, list) or not routes:
+        raise ValueError("Resistor route manifest has no routes.")
+
+    copper_product_ids = {
+        solid_id
+        for product in product_inventory
+        if product.get("product_name") == "crossbar_copper"
+        for solid_id in product.get("solid_entity_ids", [])
+    }
+    candidates = [
+        record for record in solid_records
+        if record.get("entity_id") in copper_product_ids
+        and record.get("referenced_z_coordinates_mm") == [1.53, 1.565]
+        and record.get("topology_vertex_envelope_mm") is not None
+    ]
+    if not candidates:
+        raise ValueError("No front-copper STEP solids with topological vertex bounds.")
+
+    candidate_ids = [record["entity_id"] for record in candidates]
+    if len(candidate_ids) != len(set(candidate_ids)):
+        raise ValueError("Duplicate candidate STEP solid identifiers.")
+
+    matches: list[dict[str, Any]] = []
+    assigned_solid_ids: set[int] = set()
+    seen_route_ids: set[str] = set()
+    for route in routes:
+        route_id = route.get("route_id")
+        points = route.get("points_mm")
+        width = route.get("trace_width_mm")
+        if not isinstance(route_id, str) or not route_id or route_id in seen_route_ids:
+            raise ValueError("Route manifest contains a missing or duplicate route_id.")
+        seen_route_ids.add(route_id)
+        if route.get("layer") != "F.Cu":
+            raise ValueError(f"Route {route_id} is not on F.Cu; cannot use front-copper matching.")
+        if not isinstance(points, list) or len(points) < 2:
+            raise ValueError(f"Route {route_id} has invalid centerline points.")
+        if not isinstance(width, (int, float)) or not float(width) > 0:
+            raise ValueError(f"Route {route_id} has invalid trace width.")
+        try:
+            xs = [float(point[0]) for point in points]
+            ys = [float(point[1]) for point in points]
+        except (TypeError, ValueError, IndexError) as exc:
+            raise ValueError(f"Route {route_id} has malformed centerline points.") from exc
+        half_width = float(width) / 2.0
+        # KiCad STEP export uses the same X axis and reversed Y axis.
+        expected = {
+            "x_min_mm": min(xs) - half_width,
+            "x_max_mm": max(xs) + half_width,
+            "y_min_mm": -max(ys) - half_width,
+            "y_max_mm": -min(ys) + half_width,
+        }
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for candidate in candidates:
+            envelope = candidate["topology_vertex_envelope_mm"]
+            score = sum(
+                abs(float(envelope[key]) - expected[key])
+                for key in ("x_min_mm", "x_max_mm", "y_min_mm", "y_max_mm")
+            )
+            scored.append((score, candidate))
+        scored.sort(key=lambda item: (item[0], item[1]["entity_id"]))
+        best_score, best = scored[0]
+        runner_up_score = scored[1][0] if len(scored) > 1 else float("inf")
+        margin = runner_up_score - best_score
+        if best_score > maximum_bbox_l1_error_mm:
+            raise ValueError(
+                f"Route {route_id} has no STEP solid within the geometry tolerance "
+                f"({best_score:.6f} mm > {maximum_bbox_l1_error_mm:.6f} mm)."
+            )
+        if margin < minimum_runner_up_margin_mm:
+            raise ValueError(
+                f"Route {route_id} STEP match is ambiguous: runner-up margin "
+                f"{margin:.6f} mm < {minimum_runner_up_margin_mm:.6f} mm."
+            )
+        solid_id = best["entity_id"]
+        if solid_id in assigned_solid_ids:
+            raise ValueError(f"Multiple routes matched STEP solid #{solid_id}.")
+        assigned_solid_ids.add(solid_id)
+        matches.append({
+            "route_id": route_id,
+            "solid_entity_id": solid_id,
+            "layer": route["layer"],
+            "trace_width_mm": float(width),
+            "centerline_length_mm": route.get("measured_centerline_length_mm"),
+            "bbox_l1_error_mm": best_score,
+            "runner_up_margin_mm": margin,
+            "expected_step_bbox_mm": expected,
+            "actual_step_bbox_mm": {
+                key: best["topology_vertex_envelope_mm"][key]
+                for key in ("x_min_mm", "x_max_mm", "y_min_mm", "y_max_mm")
+            },
+        })
+    return {
+        "schema": "n2s.q3d-resistor-route-step-solid-mapping/v1",
+        "status": "unique_geometric_matches",
+        "route_manifest_sha256": route_manifest_sha256,
+        "coordinate_transform": {
+            "step_x_mm": "board_x_mm",
+            "step_y_mm": "-board_y_mm",
+            "description": "KiCad STEP product-local coordinates to board-plan coordinates.",
+        },
+        "matching_method": (
+            "L1 difference of X/Y BREP VERTEX_POINT bounding coordinates; "
+            "expected bounds are route centerlines expanded by half trace width."
+        ),
+        "maximum_bbox_l1_error_mm": maximum_bbox_l1_error_mm,
+        "minimum_runner_up_margin_mm": minimum_runner_up_margin_mm,
+        "route_count": len(routes),
+        "matched_route_count": len(matches),
+        "candidate_front_copper_solid_count": len(candidates),
+        "unique_solid_count": len(assigned_solid_ids),
+        "maximum_observed_bbox_l1_error_mm": max(item["bbox_l1_error_mm"] for item in matches),
+        "minimum_observed_runner_up_margin_mm": min(item["runner_up_margin_mm"] for item in matches),
+        "matches": sorted(matches, key=lambda item: item["route_id"]),
+        "scope": (
+            "Unique geometric envelope correspondence only. Does not prove complete "
+            "trace topology, copper continuity, terminal connectivity, electrical "
+            "resistance, layer-stack correctness or Q3D solver validity."
+        ),
+    }
+
+
 def _attach_product_z_signatures(
     product_inventory: list[dict[str, Any]],
     solid_records: list[dict[str, Any]],
@@ -235,7 +420,10 @@ def _product_solid_coverage(
     return len(mapped_solid_ids), sorted(all_solid_ids - mapped_solid_ids)
 
 
-def inspect_step_solids(path: str | Path) -> dict[str, Any]:
+def inspect_step_solids(
+    path: str | Path,
+    resistor_routes_path: str | Path | None = None,
+) -> dict[str, Any]:
     step_path = Path(path)
     if not step_path.is_file():
         raise FileNotFoundError(step_path)
@@ -303,9 +491,22 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
             "surface_reference_counts": dict(referenced_surface_types),
             "referenced_z_coordinates_mm": sorted(set(round(z, 9) for z in z_values)),
             "reachable_cartesian_point_envelope_mm": _solid_reachable_point_envelope(shell_id, entities, points),
+            "topology_vertex_envelope_mm": _solid_topology_vertex_envelope(shell_id, entities, points),
         })
 
     _attach_product_z_signatures(product_shape_inventory, solid_records)
+    route_mapping = None
+    route_manifest_sha256 = None
+    if resistor_routes_path is not None:
+        route_path = Path(resistor_routes_path)
+        route_raw = route_path.read_bytes()
+        route_manifest_sha256 = hashlib.sha256(route_raw).hexdigest()
+        route_mapping = _match_front_copper_solids_to_routes(
+            product_shape_inventory,
+            solid_records,
+            json.loads(route_raw.decode("utf-8")),
+            route_manifest_sha256,
+        )
     all_solid_ids = {record["entity_id"] for record in solid_records}
     product_representation_solid_count, unmapped_solid_ids = (
         _product_solid_coverage(product_shape_inventory, all_solid_ids)
@@ -329,6 +530,7 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
         "product_shape_inventory": product_shape_inventory,
         "product_representation_solid_count": product_representation_solid_count,
         "unmapped_solid_entity_ids": unmapped_solid_ids,
+        "resistor_route_geometry_mapping": route_mapping,
         "entity_type_counts": dict(Counter(kind for kind, _ in entities.values())),
         "referenced_surface_type_counts": dict(surface_counts),
         "referenced_z_coordinate_values_mm": z_coordinates,
@@ -348,8 +550,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--step", required=True, help="STEP model to inspect")
     parser.add_argument("--output", help="Optional JSON report destination")
+    parser.add_argument(
+        "--resistor-routes",
+        help="Optional resistor_routes.json manifest for unique geometric mapping.",
+    )
     args = parser.parse_args()
-    report = inspect_step_solids(args.step)
+    report = inspect_step_solids(args.step, args.resistor_routes)
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.output:
         Path(args.output).write_text(rendered + "\n", encoding="utf-8")
