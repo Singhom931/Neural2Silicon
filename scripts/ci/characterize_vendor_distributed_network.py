@@ -175,6 +175,7 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
         vector_names=(
             "tia_series_injection_voltage",
             "tia_series_injection_current",
+            "tia_series_feedback_current",
         ),
     )
     ac_frequency = np.asarray(ac_data["frequency_hz"], dtype=np.float64)
@@ -184,6 +185,10 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
     )
     injected_current = np.asarray(
         ac_data["phasors"]["tia_series_injection_current"],
+        dtype=np.complex128,
+    )
+    feedback_current = np.asarray(
+        ac_data["phasors"]["tia_series_feedback_current"],
         dtype=np.complex128,
     )
     expected_injection_voltage = np.full(
@@ -197,7 +202,23 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
     ), (selected_loop["loop_id"], maximum_injection_voltage_error)
     assert np.all(np.isfinite(injected_current.real))
     assert np.all(np.isfinite(injected_current.imag))
+    assert np.all(np.isfinite(feedback_current.real))
+    assert np.all(np.isfinite(feedback_current.imag))
     assert float(np.max(np.abs(injected_current))) > 0.0
+    current_kcl_error = np.abs(injected_current - feedback_current)
+    maximum_current_kcl_error = float(np.max(current_kcl_error))
+    current_kcl_scale = max(
+        float(np.max(np.abs(injected_current))),
+        float(np.max(np.abs(feedback_current))),
+        1e-15,
+    )
+    assert np.allclose(
+        injected_current, feedback_current, rtol=1e-6, atol=1e-12
+    ), (
+        selected_loop["loop_id"],
+        maximum_current_kcl_error,
+        current_kcl_scale,
+    )
     series_injection_ac_results.append({
         "loop_id": selected_loop["loop_id"],
         "simulation_performed": True,
@@ -215,6 +236,15 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
         "source_current_magnitude_max_a": float(
             np.max(np.abs(injected_current))
         ),
+        "feedback_branch_current_magnitude_max_a": float(
+            np.max(np.abs(feedback_current))
+        ),
+        "source_to_feedback_kcl_maximum_absolute_error_a": maximum_current_kcl_error,
+        "source_to_feedback_kcl_relative_error": (
+            maximum_current_kcl_error / current_kcl_scale
+        ),
+        "source_to_feedback_kcl_verified": True,
+        "feedback_current_expression": injection_report["feedback_current_kcl_expression"],
         "source_current_sign_convention": (
             "ngspice i(Vsource), positive into the source positive terminal; "
             "reported but not independently calibrated as a Tian sign convention"
@@ -223,6 +253,7 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
             "passed": True,
             "source_voltage_polarity_and_amplitude_verified": True,
             "complex_source_current_export_verified": True,
+            "source_current_matches_oriented_feedback_branch_kcl": True,
             "return_ratio_extracted": False,
             "stability_conclusion": "not_provided",
         },
