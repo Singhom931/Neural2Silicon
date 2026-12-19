@@ -2546,8 +2546,13 @@ def validate_vendor_tia_series_voltage_injection_candidate(
         f"let tia_series_injection_current = i(v_tia_series_inj_{selected['loop_id']})".casefold(),
         "set wr_singlescale",
         (
+            f"let tia_series_feedback_current = "
+            f"{selected['feedback_current_kcl_expression']}"
+        ).casefold(),
+        (
             f"wrdata vendor_tia_series_injection_{selected['loop_id']}_ac.dat "
-            "tia_series_injection_voltage tia_series_injection_current"
+            "tia_series_injection_voltage tia_series_injection_current "
+            "tia_series_feedback_current"
         ).casefold(),
     ]
     structure = non_device_structure(candidate_deck_text, "candidate deck")
