@@ -1577,9 +1577,9 @@ def test_vendor_tia_feedback_manifest_validator_matches_fresh_audit(prototype, t
     )
     assert result["valid"] is True
     assert result["structural_validation_passed"] is True
-    assert result["status"] == "structural_feedback_cut_plan_validated"
+    assert result["status"] == "structural_feedback_manifest_validated"
     assert result["electrical_qualification_status"] == "not_performed"
-    assert result["qualification_scope"] == "structural_topology_only"
+    assert result["qualification_scope"] == "structural_topology_inventory_only"
     assert result["operating_point_equivalence_status"] == "not_measured"
     assert result["dimension"] == 8
     assert result["physical_port_count"] == 8
