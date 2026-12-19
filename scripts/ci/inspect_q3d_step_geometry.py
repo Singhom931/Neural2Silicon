@@ -61,6 +61,107 @@ def _parse_step_entities(step_text: str) -> dict[int, tuple[str, str]]:
     return entities
 
 
+def _step_string_arguments(payload: str) -> list[str]:
+    """Return STEP single-quoted string arguments, preserving doubled quotes."""
+    values: list[str] = []
+    cursor = 0
+    while cursor < len(payload):
+        if payload[cursor] != "'":
+            cursor += 1
+            continue
+        cursor += 1
+        value: list[str] = []
+        while cursor < len(payload):
+            char = payload[cursor]
+            if char == "'":
+                if cursor + 1 < len(payload) and payload[cursor + 1] == "'":
+                    value.append("'")
+                    cursor += 2
+                    continue
+                cursor += 1
+                values.append("".join(value))
+                break
+            value.append(char)
+            cursor += 1
+        else:
+            raise ValueError("Unterminated STEP string literal.")
+    return values
+
+
+def _product_shape_inventory(
+    entities: dict[int, tuple[str, str]],
+) -> list[dict[str, Any]]:
+    """Map STEP PRODUCT names through definitions to direct solid shape items."""
+    products: dict[int, str] = {}
+    for entity_id, (kind, payload) in entities.items():
+        if kind == "PRODUCT":
+            strings = _step_string_arguments(payload)
+            products[entity_id] = strings[0] if strings else ""
+
+    formations: dict[int, int] = {}
+    for entity_id, (kind, payload) in entities.items():
+        if kind == "PRODUCT_DEFINITION_FORMATION":
+            refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+            if refs:
+                formations[entity_id] = refs[-1]
+
+    definitions: dict[int, int] = {}
+    for entity_id, (kind, payload) in entities.items():
+        if kind == "PRODUCT_DEFINITION":
+            refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+            if refs:
+                definitions[entity_id] = refs[-1]
+
+    definition_to_product = {
+        definition_id: formations[formation_id]
+        for definition_id, formation_id in definitions.items()
+        if formation_id in formations
+    }
+    pds_to_product: dict[int, int] = {}
+    for entity_id, (kind, payload) in entities.items():
+        if kind == "PRODUCT_DEFINITION_SHAPE":
+            refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+            if refs and refs[-1] in definition_to_product:
+                pds_to_product[entity_id] = definition_to_product[refs[-1]]
+
+    inventory: list[dict[str, Any]] = []
+    for _entity_id, (kind, payload) in entities.items():
+        if kind != "SHAPE_DEFINITION_REPRESENTATION":
+            continue
+        refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+        if len(refs) < 2 or refs[0] not in pds_to_product:
+            continue
+        product_id = pds_to_product[refs[0]]
+        representation_id = refs[1]
+        representation = entities.get(representation_id)
+        if not representation:
+            continue
+        representation_type, representation_payload = representation
+        if representation_type not in {
+            "SHAPE_REPRESENTATION",
+            "ADVANCED_BREP_SHAPE_REPRESENTATION",
+        }:
+            continue
+        item_refs = [int(v) for v in re.findall(r"#(\\d+)", representation_payload)]
+        solid_ids = sorted({
+            ref_id for ref_id in item_refs
+            if entities.get(ref_id, (None, ""))[0] == "MANIFOLD_SOLID_BREP"
+        })
+        inventory.append({
+            "product_entity_id": product_id,
+            "product_name": products.get(product_id, ""),
+            "representation_entity_id": representation_id,
+            "representation_type": representation_type,
+            "solid_count": len(solid_ids),
+            "solid_entity_ids": solid_ids,
+            "inventory_scope": (
+                "Direct solid items listed by this STEP product representation; "
+                "not a semantic classification of copper, pads, substrate or vias."
+            ),
+        })
+    return sorted(inventory, key=lambda row: (row["product_name"], row["product_entity_id"]))
+
+
 def inspect_step_solids(path: str | Path) -> dict[str, Any]:
     step_path = Path(path)
     if not step_path.is_file():
@@ -143,6 +244,7 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
         "size_bytes": len(raw),
         "sha256": hashlib.sha256(raw).hexdigest(),
         "solid_count": len(solid_records),
+        "product_shape_inventory": product_shape_inventory,
         "entity_type_counts": dict(Counter(kind for kind, _ in entities.values())),
         "referenced_surface_type_counts": dict(surface_counts),
         "referenced_z_coordinate_values_mm": z_coordinates,
