@@ -165,6 +165,17 @@ def test_product_inventory_reports_z_signature_counts():
     ]
 
 
+def test_product_solid_coverage_reports_unmapped_brep_ids():
+    coverage = _load()._product_solid_coverage
+    products = [
+        {"solid_entity_ids": [1, 2]},
+        {"solid_entity_ids": [3]},
+    ]
+    mapped_count, unmapped = coverage(products, {1, 2, 3, 4})
+    assert mapped_count == 3
+    assert unmapped == [4]
+
+
 def test_step_string_argument_parser_handles_escaped_quotes():
     parser = _load()._step_string_arguments
     assert parser("'crossbar_copper','designer''s copper','',(#1)") == [
