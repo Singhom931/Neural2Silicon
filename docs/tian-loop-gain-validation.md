@@ -746,3 +746,32 @@ ngspice runs and whose sequential neutralization is verified against actual
 deck topology. Until then, the parallel-cut candidate remains diagnostic only;
 no vendor device, physical amplifier, stability, or fabrication qualification
 is claimed.
+
+
+## Feedback-node coupling inventory export (19 Dec 2026)
+
+CI now writes the complete topology audit to
+`feedback_topology_audit.json` beside the vendor-network characterization
+artifacts. The exported report includes the eight audited feedback ports and
+the reduced passive coupling graph: resistor/source-short edges, the nulled
+input-source inventory, and shortest passive paths between every pair of
+feedback summing nodes. The characterization job checks that all
+\(8(8-1)/2=28\) unordered node pairs have an audited path before accepting the
+artifact.
+
+This is a topology inventory for experiment design, not an electrical
+transfer matrix. The graph omits the feedback branches, output loads and
+op-amp internal models, and its paths do not provide coupling magnitude,
+phase, loop independence, or termination validity. The next engineering step
+is to use this exported inventory to derive candidate sequential injection and
+neutralization source placements, then validate those placements against the
+full SPICE deck with paired DC operating-point and remaining-loop termination
+checks. No return-ratio or stability qualification is claimed by this export.
+
+CI run [#1153](https://github.com/Singhom931/Neural2Silicon/actions/runs/50445266019)
+passed on `f5d006fc7a2cf4be3d4f20f3d0cb8c8d34ed4e53`, including eight independent
+series-injection DC comparisons and AC source/feedback-current KCL checks.
+The parallel high-resistance cuts remain unqualified: 0/8 matched the baseline
+DC operating point. The injected-port source-current sign reference passed in
+both source orientations on a controlled parallel-RC fixture. All vendor
+amplifier outputs remain synthetic-model evidence only.
