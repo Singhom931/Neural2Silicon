@@ -157,6 +157,107 @@ def test_solid_point_envelope_follows_reachable_vertex_graph():
     assert box["reachable_point_count"] == 3
 
 
+def test_solid_topology_vertex_envelope_ignores_surface_placement_points():
+    inspector = _load()
+    entities = {
+        1: ("CLOSED_SHELL", "'',(#2)"),
+        2: ("ADVANCED_FACE", "'',(#3),#4,.T."),
+        3: ("FACE_BOUND", "'',#5,.T."),
+        4: ("PLANE", "'',#6"),
+        5: ("EDGE_LOOP", "'',(#7)"),
+        6: ("AXIS2_PLACEMENT_3D", "'',#8,#9,#10"),
+        7: ("ORIENTED_EDGE", "'',*,*,#11,.T."),
+        8: ("CARTESIAN_POINT", "'',(100.0,100.0,0.0)"),
+        9: ("DIRECTION", "'',(0.0,0.0,1.0)"),
+        10: ("DIRECTION", "'',(1.0,0.0,0.0)"),
+        11: ("EDGE_CURVE", "'',#12,#13,#4,.T."),
+        12: ("VERTEX_POINT", "'',#14"),
+        13: ("VERTEX_POINT", "'',#15"),
+    }
+    points = {14: (1.0, 2.0, 0.0), 15: (3.0, 4.0, 0.035), 8: (100.0, 100.0, 0.0)}
+    envelope = inspector._solid_topology_vertex_envelope(1, entities, points)
+    assert envelope["x_min_mm"] == 1.0
+    assert envelope["x_max_mm"] == 3.0
+    assert envelope["y_min_mm"] == 2.0
+    assert envelope["y_max_mm"] == 4.0
+    assert envelope["vertex_point_count"] == 2
+
+
+def test_front_copper_solids_map_uniquely_to_resistor_routes():
+    inspector = _load()
+    products = [{"product_name": "crossbar_copper", "solid_entity_ids": [101, 102]}]
+    records = [
+        {
+            "entity_id": 101,
+            "referenced_z_coordinates_mm": [1.53, 1.565],
+            "topology_vertex_envelope_mm": {
+                "x_min_mm": 0.0, "x_max_mm": 10.0,
+                "y_min_mm": -10.0, "y_max_mm": 0.0,
+            },
+        },
+        {
+            "entity_id": 102,
+            "referenced_z_coordinates_mm": [1.53, 1.565],
+            "topology_vertex_envelope_mm": {
+                "x_min_mm": 20.0, "x_max_mm": 30.0,
+                "y_min_mm": -10.0, "y_max_mm": 0.0,
+            },
+        },
+    ]
+    manifest = {
+        "schema": "n2s.pcb-copper-centerline-routes/v2",
+        "routes": [
+            {
+                "route_id": "R0_C0_P", "layer": "F.Cu", "trace_width_mm": 2.0,
+                "points_mm": [[1.0, 1.0], [9.0, 9.0]],
+                "measured_centerline_length_mm": 11.3,
+            },
+            {
+                "route_id": "R0_C1_P", "layer": "F.Cu", "trace_width_mm": 2.0,
+                "points_mm": [[21.0, 1.0], [29.0, 9.0]],
+                "measured_centerline_length_mm": 11.3,
+            },
+        ],
+    }
+    report = inspector._match_front_copper_solids_to_routes(
+        products, records, manifest, "a" * 64
+    )
+    assert report["status"] == "unique_geometric_matches"
+    assert report["matched_route_count"] == 2
+    assert report["unique_solid_count"] == 2
+    assert {item["route_id"]: item["solid_entity_id"] for item in report["matches"]} == {
+        "R0_C0_P": 101, "R0_C1_P": 102,
+    }
+
+
+def test_front_copper_route_mapping_rejects_ambiguous_or_out_of_tolerance_match():
+    inspector = _load()
+    products = [{"product_name": "crossbar_copper", "solid_entity_ids": [101, 102]}]
+    records = [
+        {
+            "entity_id": solid_id,
+            "referenced_z_coordinates_mm": [1.53, 1.565],
+            "topology_vertex_envelope_mm": {
+                "x_min_mm": 0.0, "x_max_mm": 10.0,
+                "y_min_mm": -10.0, "y_max_mm": 0.0,
+            },
+        }
+        for solid_id in (101, 102)
+    ]
+    manifest = {
+        "schema": "n2s.pcb-copper-centerline-routes/v2",
+        "routes": [{
+            "route_id": "R0_C0_P", "layer": "F.Cu", "trace_width_mm": 2.0,
+            "points_mm": [[1.0, 1.0], [9.0, 9.0]],
+        }],
+    }
+    with pytest.raises(ValueError, match="ambiguous"):
+        inspector._match_front_copper_solids_to_routes(
+            products, records, manifest, "b" * 64,
+            minimum_runner_up_margin_mm=0.01,
+        )
+
+
 def test_product_inventory_reports_z_signature_counts():
     attach = _load()._attach_product_z_signatures
     products = [{"solid_entity_ids": [101, 102, 103]}]
