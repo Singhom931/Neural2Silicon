@@ -129,27 +129,6 @@ def test_product_inventory_maps_step_products_to_direct_solids():
     assert report[0]["solid_entity_ids"] == [27, 28]
 
 
-def test_product_inventory_maps_step_products_to_direct_solids():
-    inventory = _load()._product_shape_inventory
-    entities = {
-        10: ("PRODUCT", "'crossbar_copper','crossbar_copper','',(#11)"),
-        20: ("PRODUCT_DEFINITION_FORMATION", "'','',#10"),
-        21: ("PRODUCT_DEFINITION", "'design','',#20,#22"),
-        23: ("PRODUCT_DEFINITION_SHAPE", "'','',#21"),
-        24: ("SHAPE_DEFINITION_REPRESENTATION", "#23,#25"),
-        25: ("SHAPE_REPRESENTATION", "'',(#26,#27,#28),#29"),
-        26: ("AXIS2_PLACEMENT_3D", "'',#30,#31,#32"),
-        27: ("MANIFOLD_SOLID_BREP", "'',#40"),
-        28: ("MANIFOLD_SOLID_BREP", "'',#41"),
-    }
-    report = inventory(entities)
-    assert len(report) == 1
-    assert report[0]["product_name"] == "crossbar_copper"
-    assert report[0]["representation_type"] == "SHAPE_REPRESENTATION"
-    assert report[0]["solid_count"] == 2
-    assert report[0]["solid_entity_ids"] == [27, 28]
-
-
 def test_product_inventory_reports_z_signature_counts():
     attach = _load()._attach_product_z_signatures
     products = [{"solid_entity_ids": [101, 102, 103]}]
