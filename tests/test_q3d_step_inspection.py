@@ -300,7 +300,7 @@ def test_bus_net_groups_map_to_unique_step_copper_solids():
     report = inspector._match_bus_net_groups_to_step_solids(
         products,
         records,
-        {"schema": "n2s.pcb-copper-bus-routes/v2", "segments": segments},
+        {"schema": "n2s.pcb-copper-bus-routes/v1", "segments": segments},
         "c" * 64,
     )
     assert report["status"] == "unique_net_group_geometric_matches"
@@ -325,7 +325,7 @@ def test_bus_net_group_mapping_rejects_ambiguous_solid_candidates():
         for solid_id in (101, 102)
     ]
     manifest = {
-        "schema": "n2s.pcb-copper-bus-routes/v2",
+        "schema": "n2s.pcb-copper-bus-routes/v1",
         "segments": [{
             "segment_id": "VIN_0_BRANCH",
             "net": "VIN_0",
