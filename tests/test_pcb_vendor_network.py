@@ -2941,10 +2941,10 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
     expected_current_terms = []
     for branch in selected["candidate_break_port"]["branches"]:
         if branch["node_a"].casefold() == result["positive_terminal"].casefold():
-            expected_current_terms.append(f'@{branch["reference"]}[i]')
+            expected_current_terms.append(f'-@{branch["reference"]}[i]')
         else:
             assert branch["node_b"].casefold() == result["positive_terminal"].casefold()
-            expected_current_terms.append(f'-@{branch["reference"]}[i]')
+            expected_current_terms.append(f'@{branch["reference"]}[i]')
     expected_current_expression = " + ".join(expected_current_terms).replace("+ -", "- ")
     assert result["feedback_current_kcl_expression"] == expected_current_expression
     assert f"let tia_series_feedback_current = {expected_current_expression}" in generated
