@@ -146,6 +146,17 @@ assert all(math.isfinite(value) for value in operating_points.values())
 # series-injection candidate independently. These are eight separate candidate
 # comparisons, not a sequential neutralization experiment.
 feedback_audit = audit_vendor_tia_feedback_topology(deck, report)
+# Persist the topology-derived coupling inventory alongside the experiment
+# data. This makes the physical loop-node paths inspectable from CI artifacts;
+# the reduced passive graph is not interpreted as a transfer matrix.
+passive_coupling_graph = feedback_audit["passive_coupling_graph"]
+expected_pair_count = feedback_audit["loop_count"] * (feedback_audit["loop_count"] - 1) // 2
+assert passive_coupling_graph["pairwise_path_count"] == expected_pair_count
+assert len(passive_coupling_graph["pairwise_shortest_paths"]) == expected_pair_count
+assert passive_coupling_graph["all_feedback_summing_nodes_passively_coupled"] is True
+(root / "feedback_topology_audit.json").write_text(
+    json.dumps(feedback_audit, indent=2) + "\\n", encoding="utf-8"
+)
 series_injection_results = []
 series_injection_ac_results = []
 parallel_cut_results = []
