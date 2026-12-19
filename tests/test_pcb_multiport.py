@@ -613,6 +613,36 @@ def test_sequential_tian_deck_auditor_requires_paired_source_orientation_to_be_d
 
 
 
+@pytest.mark.parametrize(
+    "voltage_line,current_line",
+    [
+        ("V_INJ_1 port_a port_b DC 0 AC 1", "V_INJ_1 port_x port_b DC 0 AC 0"),
+        ("I_INJ_1 port_b port_a DC 0 AC 0", "I_INJ_1 port_a port_b DC 0 AC 1"),
+    ],
+)
+def test_sequential_tian_deck_auditor_rejects_changed_source_terminals(tmp_path, voltage_line, current_line):
+    from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
+
+    voltage = tmp_path / "voltage.cir"
+    current = tmp_path / "current.cir"
+    if voltage_line.startswith("V_INJ_"):
+        voltage_text = voltage_line + "\nI_INJ_1 port_b port_a DC 0 AC 0\n"
+    else:
+        voltage_text = "V_INJ_1 port_a port_b DC 0 AC 1\n" + voltage_line + "\n"
+    if current_line.startswith("V_INJ_"):
+        current_text = current_line + "\nI_INJ_1 port_b port_a DC 0 AC 1\n"
+    else:
+        current_text = "V_INJ_1 port_a port_b DC 0 AC 0\n" + current_line + "\n"
+    voltage.write_text(voltage_text, encoding="utf-8")
+    current.write_text(current_text, encoding="utf-8")
+    with pytest.raises(ValueError, match="different terminal nodes or polarity"):
+        _audit_sequential_tian_deck_pair(
+            voltage, current, loop_name="loop_1",
+            voltage_source_ref="V_INJ_1", current_source_ref="I_INJ_1",
+            neutralized_source_refs=[],
+        )
+
+
 def test_sequential_tian_deck_auditor_requires_target_current_source_to_be_excited(tmp_path):
     from n2s.backend.pcb_frontend import _audit_sequential_tian_deck_pair
 
