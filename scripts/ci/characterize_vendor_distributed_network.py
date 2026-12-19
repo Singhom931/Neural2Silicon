@@ -379,7 +379,17 @@ for row in range(4):
 
     time_s = transient[:, 0]
     voltage_v = transient[:, -1]
-    transient_summary = summarize_vendor_tia_pulse_response(\n        time_s, voltage_v,\n        pulse_start_s=float(report['parameters']['transient_delay_s']),\n        pulse_end_s=(\n            float(report['parameters']['transient_delay_s'])\n            + float(report['parameters']['transient_rise_time_s'])\n            + float(report['parameters']['transient_width_s'])\n            + float(report['parameters']['transient_fall_time_s'])\n        ),\n    )
+    transient_summary = summarize_vendor_tia_pulse_response(
+        time_s,
+        voltage_v,
+        pulse_start_s=float(report["parameters"]["transient_delay_s"]),
+        pulse_end_s=(
+            float(report["parameters"]["transient_delay_s"])
+            + float(report["parameters"]["transient_rise_time_s"])
+            + float(report["parameters"]["transient_width_s"])
+            + float(report["parameters"]["transient_fall_time_s"])
+        ),
+    )
     transient_summary["output"] = f"OUT_DIFF_{row}"
     transient_summaries.append(transient_summary)
 
