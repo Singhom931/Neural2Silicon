@@ -3086,9 +3086,13 @@ def run_coupled_multi_loop_reference_analysis(
                 for line in deck_text.splitlines()
             ):
                 raise ValueError(f"Excitation deck {column+1} is missing returned port {row+1}.")
-        # Validate each matrix branch against the declared gain and pole data.
+        # Validate every controlled-source gain, passive pole branch and
+        # returned-port equation against the declared matrix metadata.
         expected_device_lines: set[str] = set()
-        capacitances = 1.0 / (2.0 * np.pi * float(reference_decks["branch_resistance_ohm"]) * poles)
+        branch_resistance = float(reference_decks.get("branch_resistance_ohm", 0.0))
+        if not math.isfinite(branch_resistance) or branch_resistance <= 0.0:
+            raise ValueError("Reference decks must declare a positive finite branch resistance.")
+        capacitances = 1.0 / (2.0 * np.pi * branch_resistance * poles)
         for row in range(dimension):
             for source_column in range(dimension):
                 expected_device_lines.add(
@@ -3097,34 +3101,36 @@ def run_coupled_multi_loop_reference_analysis(
                 )
                 expected_device_lines.add(
                     f"rpole_{row+1}_{source_column+1} pre_{row+1}_{source_column+1} "
-                    f"branch_{row+1}_{source_column+1} "
-                    f"{float(reference_decks['branch_resistance_ohm']):.16g}".casefold()
+                    f"branch_{row+1}_{source_column+1} {branch_resistance:.16g}".casefold()
                 )
                 expected_device_lines.add(
                     f"cpole_{row+1}_{source_column+1} branch_{row+1}_{source_column+1} 0 "
                     f"{float(capacitances[row, source_column]):.16g}".casefold()
                 )
-            returned_expression = "+".join(
+            expression = "+".join(
                 f"v(branch_{row+1}_{source_column+1})"
                 for source_column in range(dimension)
             )
             expected_device_lines.add(
-                f"b_return_{row+1} ret_{row+1} 0 v = {{{returned_expression}}}".casefold()
+                f"b_return_{row+1} ret_{row+1} 0 v = {{{expression}}}".casefold()
             )
-        actual_device_lines = {
-            " ".join(line.strip().split()).casefold()
-            for line in deck_text.splitlines()
-            if line.strip() and not line.lstrip().startswith(("*", "."))
-            and not line.strip().casefold().startswith("vtest_")
-        }
-        expected_matrix_devices = {
-            " ".join(line.split()).casefold()
-            for line in expected_device_lines
-        }
-        if expected_matrix_devices != actual_device_lines:
+        actual_device_lines: set[str] = set()
+        for raw_line in deck_text.splitlines():
+            line = " ".join(raw_line.strip().split())
+            if not line or line.startswith("*") or line.startswith("."):
+                continue
+            tokens = line.split()
+            if tokens[0].casefold().startswith("vtest_"):
+                continue
+            actual_device_lines.add(line.casefold())
+        if expected_device_lines != actual_device_lines:
+            missing = sorted(expected_device_lines - actual_device_lines)
+            unexpected = sorted(actual_device_lines - expected_device_lines)
             raise ValueError(
-                f"Excitation deck {column+1} matrix branch/output topology differs from its declared matrix."
+                f"Excitation deck {column+1} matrix branch/output topology differs "
+                f"from its declared matrix (missing={missing[:3]}, unexpected={unexpected[:3]})."
             )
+
     names = tuple(f"loop_{index+1}" for index in range(dimension))
     order = names if elimination_order is None else elimination_order
     if (
