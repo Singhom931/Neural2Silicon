@@ -129,8 +129,8 @@ def test_product_inventory_maps_step_products_to_direct_solids():
     assert report[0]["solid_entity_ids"] == [27, 28]
 
 
-def test_solid_bounding_box_follows_reachable_vertex_graph():
-    bounding_box = _load()._solid_bounding_box
+def test_solid_point_envelope_follows_reachable_vertex_graph():
+    bounding_box = _load()._solid_reachable_point_envelope
     entities = {
         1: ("CLOSED_SHELL", "'',(#2)"),
         2: ("ADVANCED_FACE", "'',(#3),#4,.T."),
