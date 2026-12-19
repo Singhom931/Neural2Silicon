@@ -686,3 +686,36 @@ paired current-injection experiment, neutralize other coupled loops, prove the
 all-loops-nulled base stable, or derive a return-ratio matrix. It validates
 current continuity at the injected port only. The amplifier remains the
 synthetic behavioral fixture, not a selected vendor model.
+
+## Generic N-port ngspice basis-excitation reference
+
+The reusable pair of two-port reference helpers has been generalized as
+`generate_coupled_multi_loop_reference_decks()` and
+`run_coupled_multi_loop_reference_analysis()`. The generator accepts a
+finite square gain matrix and a same-sized positive pole-frequency matrix. It
+creates one ngspice deck per injection port, excites one basis port at a time,
+AC-nulls the other ports, and exports all returned-port phasors. The runner
+assembles the complex N×N transfer matrix, compares every sample against the
+declared first-order analytic transfer functions, and applies the general
+Schur-complement decomposition in the caller-selected elimination order.
+
+The integrated CI fixture currently uses a fully coupled 3×3 matrix with
+non-zero off-diagonal terms. Three independent ngspice runs recover all nine
+complex transfer entries over the same frequency grid. The measured matrix is
+checked against the analytic matrix, and the product of sequential factors is
+checked against `det(I + L)`. This exercises the N-port parser, basis-run
+orchestration, matrix assembly and N-loop determinant bookkeeping in one
+simulator-backed fixture.
+
+The fixture is explicitly tagged
+`measurement_kind = controlled_transfer_matrix`. Its returned matrix is
+known by construction and comes from an abstract behavioral transfer network.
+It is **not** extracted from the physical distributed-copper TIA, does not
+prove the TIA's actual injection sources isolate independent loops, does not
+verify sequential neutralization or a stable all-loops-nulled base, and does
+not constitute Nyquist stability or hardware qualification. The next actual
+TIA milestone remains to derive a circuit-specific N-port source/probe
+placement, verify every paired experiment preserves the DC operating point and
+remaining-loop terminations, and compare the measured matrix against an
+independent circuit reference before interpreting its NDF.
+
