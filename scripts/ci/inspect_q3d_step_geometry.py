@@ -147,8 +147,11 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
         "referenced_surface_type_counts": dict(surface_counts),
         "referenced_z_coordinate_values_mm": z_coordinates,
         "solid_records": solid_records,
+        "solid_z_coordinate_values_mm": sorted({
+            round(point[2], 9) for point in points.values()
+        }),
         "inspection_scope": (
-            "STEP entity-reference and surface-placement inspection only; "
+            "STEP entity-reference and Cartesian-point inventory only; "
             "not a verified copper-layer, conductor-continuity, terminal, "
             "material-assignment or Q3D solve result"
         ),
