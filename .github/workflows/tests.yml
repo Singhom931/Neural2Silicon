@@ -132,6 +132,11 @@ jobs:
           print("Electrical-board Gerber files:", [p.name for p in electrical_gerbers])
           print("Electrical-board Excellon drill files:", [p.name for p in electrical_drills], "hits:", electrical_hits)
           PY
+      - name: Export physical copper STEP geometry for Ansys Q3D
+        run: |
+          python scripts/ci/export_q3d_geometry.py \
+            --board artifacts/pcb-copper/generated/crossbar.kicad_pcb \
+            --output artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.step
       - name: Generate and synthesize demo hardware
         run: python scripts/ci/synthesize_demo_hardware.py
       - uses: actions/upload-artifact@v4
