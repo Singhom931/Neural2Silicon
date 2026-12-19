@@ -850,3 +850,30 @@ def test_coupled_multi_loop_runner_rejects_tampered_matrix_branch_before_simulat
         pcb_frontend.run_coupled_multi_loop_reference_analysis(
             altered, tmp_path / "should-not-run"
         )
+
+
+def test_coupled_multi_loop_runner_rejects_tampered_return_equation_before_simulation(
+    tmp_path, monkeypatch
+):
+    from n2s.backend import pcb_frontend
+
+    reference = pcb_frontend.generate_coupled_multi_loop_reference_decks(
+        matrix_gains=((1.2, 0.2), (-0.1, 0.9)),
+        pole_frequencies_hz=((1e3, 2e3), (3e3, 4e3)),
+    )
+    altered = dict(reference)
+    altered["decks"] = list(reference["decks"])
+    altered["decks"][0] = altered["decks"][0].replace(
+        "B_RETURN_1 ret_1 0 V = {V(branch_1_1)+V(branch_1_2)}",
+        "B_RETURN_1 ret_1 0 V = {V(branch_1_1)-V(branch_1_2)}",
+        1,
+    )
+
+    def unexpected_simulation(*args, **kwargs):
+        raise AssertionError("ngspice must not run for a changed return equation")
+
+    monkeypatch.setattr(pcb_frontend, "run_ngspice", unexpected_simulation, raising=False)
+    with pytest.raises(ValueError, match="matrix branch/output topology"):
+        pcb_frontend.run_coupled_multi_loop_reference_analysis(
+            altered, tmp_path / "should-not-run"
+        )
