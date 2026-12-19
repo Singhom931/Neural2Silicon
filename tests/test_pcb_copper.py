@@ -719,6 +719,30 @@ def test_ngspice_coupled_multi_loop_reference_recovers_three_port_matrix(tmp_pat
         "loop_3", "loop_1", "loop_2"
     ]
     assert result["schur_decomposition"]["maximum_determinant_identity_error"] < 1e-9
+    # The order-specific sequential ratios must still produce the same
+    # determinant for a different valid elimination order.
+    from n2s.backend.pcb_frontend import decompose_multi_loop_return_ratio_matrix
+    frequency = np.asarray(result["frequency_hz"], dtype=np.float64)
+    measured = (
+        np.asarray(result["measured_matrix_real"], dtype=np.float64)
+        + 1j * np.asarray(result["measured_matrix_imag"], dtype=np.float64)
+    )
+    alternate = decompose_multi_loop_return_ratio_matrix(
+        frequency,
+        measured,
+        loop_names=("loop_1", "loop_2", "loop_3"),
+        elimination_order=("loop_1", "loop_2", "loop_3"),
+    )
+    original_ndf = (
+        np.asarray(result["schur_decomposition"]["normalized_determinant_real"])
+        + 1j * np.asarray(result["schur_decomposition"]["normalized_determinant_imag"])
+    )
+    alternate_ndf = (
+        np.asarray(alternate["normalized_determinant_real"])
+        + 1j * np.asarray(alternate["normalized_determinant_imag"])
+    )
+    assert np.allclose(original_ndf, alternate_ndf, rtol=1e-10, atol=1e-10)
+    assert alternate["maximum_determinant_identity_error"] < 1e-9
     assert result["maximum_absolute_matrix_error"] < 2e-7
     persisted = json.loads(
         (tmp_path / "coupled-three-port" / "coupled_multi_loop_reference_report.json").read_text()
