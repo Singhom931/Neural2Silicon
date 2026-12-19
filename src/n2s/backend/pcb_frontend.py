@@ -2896,6 +2896,256 @@ def run_series_injection_port_reference_analysis(
     return report
 
 
+def generate_coupled_multi_loop_reference_decks(
+    *,
+    matrix_gains: tuple[tuple[float, ...], ...],
+    pole_frequencies_hz: tuple[tuple[float, ...], ...],
+    start_frequency_hz: float = 10.0,
+    stop_frequency_hz: float = 1e6,
+    points_per_decade: int = 50,
+    branch_resistance_ohm: float = 1e3,
+) -> dict[str, Any]:
+    """Generate N independent ngspice basis-excitation decks for a coupled return map.
+
+    Each deck excites exactly one port with 1 V AC, with all other injection
+    ports AC-nulled. A first-order branch is generated for every matrix entry:
+    L_ij(s) = gain_ij / (1 + s/(2*pi*fp_ij)). The returned matrix is a
+    controlled transfer fixture, not a physical loop-break implementation.
+    """
+    gains = np.asarray(matrix_gains, dtype=np.float64)
+    poles = np.asarray(pole_frequencies_hz, dtype=np.float64)
+    if (
+        gains.ndim != 2 or gains.shape[0] != gains.shape[1] or gains.shape[0] < 2
+        or not np.all(np.isfinite(gains))
+    ):
+        raise ValueError("matrix_gains must be a finite square matrix with dimension >= 2.")
+    dimension = int(gains.shape[0])
+    if poles.shape != gains.shape or not np.all(np.isfinite(poles)) or np.any(poles <= 0):
+        raise ValueError("pole_frequencies_hz must be a positive finite matrix matching matrix_gains.")
+    for name, value in {
+        "start_frequency_hz": start_frequency_hz,
+        "stop_frequency_hz": stop_frequency_hz,
+        "branch_resistance_ohm": branch_resistance_ohm,
+    }.items():
+        if isinstance(value, bool) or not math.isfinite(float(value)):
+            raise ValueError(f"{name} must be finite.")
+    if start_frequency_hz <= 0 or stop_frequency_hz <= start_frequency_hz:
+        raise ValueError("AC frequency limits must be positive and increasing.")
+    if branch_resistance_ohm <= 0:
+        raise ValueError("branch_resistance_ohm must be positive.")
+    if type(points_per_decade) is not int or points_per_decade < 10:
+        raise ValueError("points_per_decade must be an integer of at least 10.")
+
+    capacitances = 1.0 / (2.0 * np.pi * branch_resistance_ohm * poles)
+    decks: list[str] = []
+    excitation_columns: list[dict[str, Any]] = []
+    for excitation_column in range(dimension):
+        lines = [
+            "* N2S coupled N-loop linear multiport reference.",
+            "* Abstract transfer-matrix fixture; not a physical amplifier model.",
+            ".option numdgt=15",
+        ]
+        for column in range(dimension):
+            lines.append(
+                f"VTEST_{column+1} inj_{column+1} 0 DC 0 AC "
+                f"{1 if column == excitation_column else 0}"
+            )
+        for row in range(dimension):
+            for column in range(dimension):
+                gain = float(gains[row, column])
+                capacitance = float(capacitances[row, column])
+                lines.extend([
+                    f"EGAIN_{row+1}_{column+1} pre_{row+1}_{column+1} 0 inj_{column+1} 0 {gain:.16g}",
+                    f"RPOLE_{row+1}_{column+1} pre_{row+1}_{column+1} branch_{row+1}_{column+1} {branch_resistance_ohm:.16g}",
+                    f"CPOLE_{row+1}_{column+1} branch_{row+1}_{column+1} 0 {capacitance:.16g}",
+                ])
+            expression = "+".join(
+                f"V(branch_{row+1}_{column+1})"
+                for column in range(dimension)
+            )
+            lines.append(
+                f"B_RETURN_{row+1} ret_{row+1} 0 V = {{{expression}}}"
+            )
+        lines.extend([
+            ".control",
+            "set noaskquit",
+            "set wr_singlescale",
+            "op",
+            "ac dec {} {} {}".format(
+                points_per_decade, start_frequency_hz, stop_frequency_hz
+            ),
+            "wrdata coupled_return_matrix_ac.dat "
+            + " ".join(f"v(ret_{row+1})" for row in range(dimension)),
+            "quit",
+            ".endc",
+            ".end",
+            "",
+        ])
+        decks.append("\n".join(lines))
+        excitation_columns.append({
+            "column": excitation_column,
+            "sources": {
+                f"VTEST_{column+1}": (
+                    "1 V AC" if column == excitation_column else "0 V AC"
+                )
+                for column in range(dimension)
+            },
+        })
+    return {
+        "schema": "n2s.coupled-multi-loop-reference-decks/v1",
+        "dimension": dimension,
+        "matrix_gains": gains.tolist(),
+        "pole_frequencies_hz": poles.tolist(),
+        "branch_resistance_ohm": float(branch_resistance_ohm),
+        "frequency_range_hz": [float(start_frequency_hz), float(stop_frequency_hz)],
+        "points_per_decade": points_per_decade,
+        "expected_matrix": "L_ij(s) = gain_ij / (1 + s/(2*pi*fp_ij))",
+        "excitation_columns": excitation_columns,
+        "decks": decks,
+        "measurement_kind": "controlled_transfer_matrix",
+        "measurement_scope": (
+            "abstract N-port transfer-matrix reference only; does not validate "
+            "physical loop-break placement, sequential neutralization, a stable "
+            "all-loops-nulled base, Nyquist stability or hardware qualification"
+        ),
+        "simulation_performed": False,
+    }
+
+
+def run_coupled_multi_loop_reference_analysis(
+    reference_decks: dict[str, Any],
+    output_dir: str | Path,
+    *,
+    relative_tolerance: float = 2e-4,
+    absolute_tolerance: float = 2e-7,
+    elimination_order: tuple[str, ...] | None = None,
+) -> dict[str, Any]:
+    """Execute N basis excitations and recover the known complex matrix in ngspice."""
+    import json
+    from .spice import run_ngspice
+
+    if not isinstance(reference_decks, dict) or reference_decks.get("schema") != (
+        "n2s.coupled-multi-loop-reference-decks/v1"
+    ):
+        raise ValueError("reference_decks must come from generate_coupled_multi_loop_reference_decks().")
+    dimension = reference_decks.get("dimension")
+    decks = reference_decks.get("decks")
+    gains = np.asarray(reference_decks.get("matrix_gains"), dtype=np.float64)
+    poles = np.asarray(reference_decks.get("pole_frequencies_hz"), dtype=np.float64)
+    if (
+        type(dimension) is not int or dimension < 2
+        or not isinstance(decks, list) or len(decks) != dimension
+        or any(not isinstance(deck, str) or not deck.strip() for deck in decks)
+        or gains.shape != (dimension, dimension)
+        or poles.shape != (dimension, dimension)
+        or not np.all(np.isfinite(gains))
+        or not np.all(np.isfinite(poles)) or np.any(poles <= 0)
+    ):
+        raise ValueError("Reference decks contain an inconsistent or invalid N-port matrix definition.")
+    for name, value in {
+        "relative_tolerance": relative_tolerance,
+        "absolute_tolerance": absolute_tolerance,
+    }.items():
+        if isinstance(value, bool) or not math.isfinite(float(value)) or value < 0:
+            raise ValueError(f"{name} must be finite and non-negative.")
+    names = tuple(f"loop_{index+1}" for index in range(dimension))
+    order = names if elimination_order is None else elimination_order
+    if (
+        not isinstance(order, tuple) or len(order) != dimension
+        or any(not isinstance(item, str) for item in order)
+        or len(set(order)) != dimension or set(order) != set(names)
+    ):
+        raise ValueError("elimination_order must be a permutation of the generated loop names.")
+
+    destination = Path(output_dir).expanduser().resolve()
+    destination.mkdir(parents=True, exist_ok=True)
+    measured_columns: list[np.ndarray] = []
+    run_records: list[dict[str, Any]] = []
+    frequency: np.ndarray | None = None
+    for column, deck_text in enumerate(decks):
+        run_dir = destination / f"excitation_{column+1}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        deck_path = run_dir / "coupled_multi_loop_reference.cir"
+        deck_path.write_text(deck_text, encoding="utf-8")
+        simulation = run_ngspice(deck_path, run_dir)
+        if simulation.get("exit_code") != 0:
+            raise RuntimeError(f"ngspice coupled N-port reference excitation {column+1} failed.")
+        vector_names = tuple(f"return_{row+1}" for row in range(dimension))
+        parsed = parse_ngspice_complex_ac_wrdata(
+            run_dir / "coupled_return_matrix_ac.dat",
+            vector_names=vector_names,
+        )
+        current_frequency = np.asarray(parsed["frequency_hz"], dtype=np.float64)
+        if frequency is None:
+            frequency = current_frequency
+        elif frequency.shape != current_frequency.shape or not np.allclose(
+            frequency, current_frequency, rtol=1e-10, atol=0.0
+        ):
+            raise ValueError("Coupled N-port excitation frequency grids must match.")
+        measured_columns.append(np.column_stack([
+            np.asarray(parsed["phasors"][name], dtype=np.complex128)
+            for name in vector_names
+        ]))
+        run_records.append({
+            "excitation_column": column,
+            "excited_source": f"VTEST_{column+1}",
+            "simulation": simulation,
+            "data_file": str(run_dir / "coupled_return_matrix_ac.dat"),
+        })
+
+    assert frequency is not None
+    measured = np.stack(measured_columns, axis=2)
+    expected = gains[None, :, :] / (
+        1.0 + 1j * 2.0 * np.pi * frequency[:, None, None] / (
+            2.0 * np.pi * poles[None, :, :]
+        )
+    )
+    if measured.shape != expected.shape:
+        raise ValueError("Measured coupled N-port matrix has an unexpected shape.")
+    errors = np.abs(measured - expected)
+    maximum_absolute_error = float(np.max(errors))
+    if not np.allclose(
+        measured, expected, rtol=relative_tolerance, atol=absolute_tolerance
+    ):
+        raise RuntimeError(
+            "ngspice coupled N-port matrix differs from analytical reference "
+            f"(maximum absolute error {maximum_absolute_error:.6g})."
+        )
+    decomposition = decompose_multi_loop_return_ratio_matrix(
+        frequency, measured, loop_names=names, elimination_order=order
+    )
+    report = {
+        "schema": "n2s.coupled-multi-loop-reference-analysis/v1",
+        "dimension": dimension,
+        "frequency_hz": frequency.tolist(),
+        "measured_matrix_real": measured.real.tolist(),
+        "measured_matrix_imag": measured.imag.tolist(),
+        "expected_matrix_real": expected.real.tolist(),
+        "expected_matrix_imag": expected.imag.tolist(),
+        "maximum_absolute_matrix_error": maximum_absolute_error,
+        "relative_tolerance": float(relative_tolerance),
+        "absolute_tolerance": float(absolute_tolerance),
+        "matrix_shape": list(measured.shape),
+        "excitation_runs": run_records,
+        "schur_decomposition": decomposition,
+        "measurement_kind": "controlled_transfer_matrix",
+        "measurement_scope": (
+            "ngspice-extracted N-port transfer matrix for an abstract controlled "
+            "linear reference only; not a physical TIA return-ratio matrix, stable-"
+            "base proof, sequential loop-break validation, Nyquist conclusion or "
+            "hardware qualification"
+        ),
+        "simulation_performed": True,
+        "reference_match": True,
+        "tia_loop_gain_extracted": False,
+        "all_loops_nulled_base_stability": "not_verified",
+    }
+    (destination / "coupled_multi_loop_reference_report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return report
+
+
 def generate_coupled_two_loop_reference_decks(
     *,
     matrix_gains: tuple[tuple[float, float], tuple[float, float]] = (
