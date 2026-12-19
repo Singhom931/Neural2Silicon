@@ -146,10 +146,11 @@ jobs:
           import json
           from pathlib import Path
           report = json.loads(Path("artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.inspection.json").read_text())
-          assert report["endpoint_pad_cluster_mapping"]["endpoint_count"] == 64
-          assert report["endpoint_pad_cluster_mapping"]["matched_endpoint_count"] == 64
-          assert report["endpoint_pad_cluster_mapping"]["unassociated_pad_solid_entity_ids"] == []
-          print("STEP endpoint pad clusters:", report["endpoint_pad_cluster_mapping"]["matched_endpoint_count"], "matched")
+          assert report["endpoint_pad_inventory_validation"]["endpoint_count"] == 64
+          assert report["endpoint_pad_inventory_validation"]["matched_endpoint_count"] == 64
+          assert report["endpoint_pad_inventory_validation"]["unique_pad_id_count"] == 64
+          assert report["endpoint_pad_inventory_validation"]["step_pad_product_solid_count"] == 320
+          print("STEP endpoint manifest and pad product inventory:", report["endpoint_pad_inventory_validation"]["matched_endpoint_count"], "endpoints /", report["endpoint_pad_inventory_validation"]["step_pad_product_solid_count"], "pad solids")
           PY
       - name: Generate and synthesize demo hardware
         run: python scripts/ci/synthesize_demo_hardware.py
