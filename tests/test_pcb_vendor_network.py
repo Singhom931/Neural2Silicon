@@ -2948,17 +2948,20 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
     expected_current_expression = " + ".join(expected_current_terms).replace("+ -", "- ")
     assert result["feedback_current_kcl_expression"] == expected_current_expression
     assert f"let tia_series_feedback_current = {expected_current_expression}" in generated
+    assert len(result["feedback_sense_sources"]) == len(
+        selected["candidate_break_port"]["branches"]
+    )
+    for sense in result["feedback_sense_sources"]:
+        sense_line = next(
+            line for line in generated.splitlines()
+            if line.strip().casefold().startswith(sense["reference"].casefold() + " ")
+        )
+        assert sense_line.split()[1:4] == [
+            sense["node_a"], sense["node_b"], "DC"
+        ]
     assert (
-        f"wrdata vendor_tia_series_injection_{selected['loop_id']}_voltage_ac.dat "
-        "tia_series_injection_voltage"
-    ) in generated
-    assert (
-        f"wrdata vendor_tia_series_injection_{selected['loop_id']}_source_current_ac.dat "
-        "tia_series_injection_current"
-    ) in generated
-    assert (
-        f"wrdata vendor_tia_series_injection_{selected['loop_id']}_feedback_current_ac.dat "
-        "tia_series_feedback_current"
+        f"wrdata vendor_tia_series_injection_{selected['loop_id']}_ac.dat "
+        "tia_series_injection_voltage tia_series_injection_current tia_series_feedback_current"
     ) in generated
     assert result["all_parallel_feedback_elements_preserved"] is True
     assert result["dc_feedback_connectivity_preserved_by_zero_volt_series_source"] is True
