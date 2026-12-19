@@ -227,12 +227,12 @@ def _solid_topology_vertex_envelope(
             continue
         kind, payload = target
         if kind == "VERTEX_POINT":
-            refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+            refs = [int(v) for v in re.findall(r"#(\d+)", payload)]
             if refs and refs[-1] in points:
                 vertices.append(points[refs[-1]])
         elif kind in traversable:
             pending.extend(
-                int(v) for v in re.findall(r"#(\\d+)", payload)
+                int(v) for v in re.findall(r"#(\d+)", payload)
                 if int(v) not in visited
             )
     if not vertices:
