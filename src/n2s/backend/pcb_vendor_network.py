@@ -2364,7 +2364,8 @@ def generate_vendor_tia_series_voltage_injection_deck(
                 raw_line,
                 f"let tia_series_injection_voltage = v({positive}) - v({internal_node})",
                 f"let tia_series_injection_current = i({source_ref})",
-                f'wrdata vendor_tia_series_injection_{loop_id}_ac.dat tia_series_injection_voltage tia_series_injection_current',
+                f"let tia_series_feedback_current = {feedback_current_expression}",
+                f'wrdata vendor_tia_series_injection_{loop_id}_ac.dat tia_series_injection_voltage tia_series_injection_current tia_series_feedback_current',
             ])
             continue
         output.append(raw_line)
@@ -2375,6 +2376,27 @@ def generate_vendor_tia_series_voltage_injection_deck(
         raise ValueError("Source deck must contain one supported AC analysis command.")
     if moved != branch_refs:
         raise ValueError(f"Could not relocate every audited parallel feedback element: {sorted(branch_refs - moved)}.")
+
+    # KCL at the relocated feedback node provides an independent sign check:
+    # source current entering the node must equal the oriented sum of all
+    # parallel feedback-branch currents leaving it.
+    feedback_current_terms: list[str] = []
+    for branch in port["branches"]:
+        reference = branch["reference"]
+        node_a = branch["node_a"]
+        node_b = branch["node_b"]
+        if node_a.casefold() == positive.casefold():
+            feedback_current_terms.append(f"i({reference})")
+        elif node_b.casefold() == positive.casefold():
+            feedback_current_terms.append(f"-i({reference})")
+        else:
+            raise ValueError(
+                f"Feedback branch {reference!r} does not identify the positive port terminal."
+            )
+    feedback_current_expression = " + ".join(feedback_current_terms).replace("+ -", "- ")
+    if not feedback_current_expression:
+        raise ValueError("Audited feedback port has no current terms for KCL validation.")
+
     if source_ref.casefold() in occupied_refs:
         raise ValueError("Generated series-injection source reference collides with an existing device.")
     if source_ref.casefold() in occupied_nodes:
@@ -2403,6 +2425,8 @@ def generate_vendor_tia_series_voltage_injection_deck(
             "ac_voltage_v": float(ac_injection_voltage_v),
             "current_sign_convention": f"positive {source_ref} current flows from {positive} to {internal_node}",
         },
+        "feedback_current_kcl_expression": feedback_current_expression,
+        "feedback_current_kcl_terms": feedback_current_terms,
         "relocated_feedback_elements": [item["reference"] for item in port["branches"]],
         "all_parallel_feedback_elements_preserved": True,
         "dc_feedback_connectivity_preserved_by_zero_volt_series_source": True,
