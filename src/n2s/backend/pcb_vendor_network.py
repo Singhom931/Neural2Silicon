@@ -2307,22 +2307,41 @@ def generate_vendor_tia_series_voltage_injection_deck(
     source_ref = f"V_TIA_SERIES_INJ_{loop_id}"
     internal_node = f"N_TIA_SERIES_INJ_{loop_id}"
 
-    # Build the KCL expression before emitting the AC control commands.
-    # ngspice @device[i] uses current from the device's first node to second.
+    # Insert zero-volt sense sources in every feedback branch. ngspice
+    # exposes i(Vsource) consistently for AC wrdata; arbitrary resistor/capacitor
+    # @device[i] expressions are deliberately avoided. The sense sources have
+    # zero DC drop, so the original feedback network remains DC-equivalent.
     feedback_current_terms: list[str] = []
-    for branch in port["branches"]:
+    sense_sources: list[dict[str, str]] = []
+    for index, branch in enumerate(port["branches"]):
         reference = branch["reference"]
         node_a = branch["node_a"]
         node_b = branch["node_b"]
         if node_a.casefold() == positive.casefold():
-            feedback_current_terms.append(f"@{reference}[i]")
+            oriented_positive, oriented_negative = internal_node, negative
+            current_sign = "+"
         elif node_b.casefold() == positive.casefold():
-            feedback_current_terms.append(f"-@{reference}[i]")
+            oriented_positive, oriented_negative = negative, internal_node
+            current_sign = "-"
         else:
             raise ValueError(
                 f"Feedback branch {reference!r} does not identify the positive port terminal."
             )
-    feedback_current_expression = " + ".join(feedback_current_terms).replace("+ -", "- ")
+        sense_ref = f"V_TIA_FB_SENSE_{loop_id}_{index}"
+        sense_node = f"N_TIA_FB_SENSE_{loop_id}_{index}"
+        sense_sources.append({
+            "reference": sense_ref,
+            "node_a": oriented_positive,
+            "node_b": sense_node,
+            "branch_node": oriented_negative,
+            "sense_node": sense_node,
+            "current_sign": current_sign,
+            "feedback_reference": reference,
+        })
+        feedback_current_terms.append(
+            f"{current_sign}i({sense_ref})" if current_sign == "+" else f"-i({sense_ref})"
+        )
+    feedback_current_expression = " + ".join(feedback_current_terms)
     if not feedback_current_expression:
         raise ValueError("Audited feedback port has no current terms for KCL validation.")
 
@@ -2370,8 +2389,26 @@ def generate_vendor_tia_series_voltage_injection_deck(
                 endpoints = [tokens[1].casefold(), tokens[2].casefold()]
                 if endpoints.count(positive.casefold()) != 1 or endpoints.count(negative.casefold()) != 1:
                     raise ValueError(f"Feedback element {tokens[0]!r} no longer spans the audited port.")
-                tokens[1 if endpoints[0] == positive.casefold() else 2] = internal_node
+                positive_index = 1 if endpoints[0] == positive.casefold() else 2
+                negative_index = 2 if positive_index == 1 else 1
+                branch_index = next(
+                    index for index, item in enumerate(port["branches"])
+                    if item["reference"].casefold() == reference
+                )
+                sense = sense_sources[branch_index]
+                tokens[positive_index] = sense["sense_node"]
                 output.append(" ".join(tokens))
+                # Sense source is oriented from the relocated positive side
+                # toward the original negative side. For reversed original
+                # elements the source's nodes follow the element orientation.
+                if sense["current_sign"] == "+":
+                    output.append(
+                        f"{sense['reference']} {internal_node} {sense['sense_node']} DC 0"
+                    )
+                else:
+                    output.append(
+                        f"{sense['reference']} {negative} {sense['sense_node']} DC 0"
+                    )
                 moved.add(reference)
                 continue
             output.append(raw_line)
@@ -2384,9 +2421,7 @@ def generate_vendor_tia_series_voltage_injection_deck(
                 f"let tia_series_injection_voltage = v({positive}) - v({internal_node})",
                 f"let tia_series_injection_current = i({source_ref})",
                 f"let tia_series_feedback_current = {feedback_current_expression}",
-                f'wrdata vendor_tia_series_injection_{loop_id}_voltage_ac.dat tia_series_injection_voltage',
-                f'wrdata vendor_tia_series_injection_{loop_id}_source_current_ac.dat tia_series_injection_current',
-                f'wrdata vendor_tia_series_injection_{loop_id}_feedback_current_ac.dat tia_series_feedback_current',
+                f'wrdata vendor_tia_series_injection_{loop_id}_ac.dat tia_series_injection_voltage tia_series_injection_current tia_series_feedback_current',
             ])
             continue
         output.append(raw_line)
@@ -2404,6 +2439,11 @@ def generate_vendor_tia_series_voltage_injection_deck(
         raise ValueError("Generated series-injection source reference collides with an existing SPICE node.")
     if internal_node.casefold() in occupied_nodes:
         raise ValueError("Generated series-injection node collides with an existing SPICE node.")
+    for sense in sense_sources:
+        if sense["reference"].casefold() in occupied_refs or sense["reference"].casefold() in occupied_nodes:
+            raise ValueError(f"Generated feedback sense source {sense['reference']} collides with the source deck.")
+        if sense["sense_node"].casefold() in occupied_nodes:
+            raise ValueError(f"Generated feedback sense node {sense['sense_node']} collides with the source deck.")
     control_index = next((i for i, line in enumerate(output) if line.strip().casefold() == ".control"), None)
     if control_index is None:
         raise ValueError("Source deck .control insertion point is missing.")
@@ -2428,6 +2468,7 @@ def generate_vendor_tia_series_voltage_injection_deck(
         },
         "feedback_current_kcl_expression": feedback_current_expression,
         "feedback_current_kcl_terms": feedback_current_terms,
+        "feedback_sense_sources": sense_sources,
         "relocated_feedback_elements": [item["reference"] for item in port["branches"]],
         "all_parallel_feedback_elements_preserved": True,
         "dc_feedback_connectivity_preserved_by_zero_volt_series_source": True,
@@ -2481,17 +2522,22 @@ def validate_vendor_tia_series_voltage_injection_candidate(
         for branch in port["branches"]
     }
     feedback_current_terms: list[str] = []
-    for branch in port["branches"]:
+    expected_sense_sources: list[tuple[str, str, str, str]] = []
+    for index, branch in enumerate(port["branches"]):
         reference = branch["reference"]
+        sense_ref = f"V_TIA_FB_SENSE_{selected['loop_id']}_{index}"
+        sense_node = f"N_TIA_FB_SENSE_{selected['loop_id']}_{index}"
         if branch["node_a"].casefold() == positive.casefold():
-            feedback_current_terms.append(f"@{reference}[i]")
+            expected_sense_sources.append((sense_ref, internal_node, sense_node, reference))
+            feedback_current_terms.append(f"i({sense_ref})")
         elif branch["node_b"].casefold() == positive.casefold():
-            feedback_current_terms.append(f"-@{reference}[i]")
+            expected_sense_sources.append((sense_ref, negative, sense_node, reference))
+            feedback_current_terms.append(f"-i({sense_ref})")
         else:
             raise ValueError(
                 f"Feedback branch {reference!r} does not identify the positive port terminal."
             )
-    feedback_current_expression = " + ".join(feedback_current_terms).replace("+ -", "- ")
+    feedback_current_expression = " + ".join(feedback_current_terms)
     if not feedback_current_expression:
         raise ValueError("Audited feedback port has no current terms for KCL validation.")
 
@@ -2557,6 +2603,16 @@ def validate_vendor_tia_series_voltage_injection_candidate(
 
     original = inventory(original_deck_text, "original deck")
     candidate = inventory(candidate_deck_text, "candidate deck")
+    for sense_ref, source_node, sense_node, feedback_ref in expected_sense_sources:
+        source_tokens = candidate.get(sense_ref.casefold())
+        if (
+            source_tokens is None or len(source_tokens) != 5
+            or source_tokens[1].casefold() != source_node.casefold()
+            or source_tokens[2].casefold() != sense_node.casefold()
+            or source_tokens[3].casefold() != "dc"
+            or float(source_tokens[4]) != 0.0
+        ):
+            raise ValueError(f"Feedback sense source {sense_ref} is missing or malformed.")
     expected_commands = [
         f"let tia_series_injection_voltage = v({positive}) - v({internal_node})".casefold(),
         f"let tia_series_injection_current = i(v_tia_series_inj_{selected['loop_id']})".casefold(),
@@ -2587,8 +2643,9 @@ def validate_vendor_tia_series_voltage_injection_candidate(
     if structure != non_device_structure(original_deck_text, "original deck"):
         raise ValueError("Candidate non-device structure changed or is missing from the original deck.")
 
-    if set(candidate) - set(original) != {source_ref}:
-        raise ValueError("Candidate must add exactly its one series-injection voltage source.")
+    expected_added_refs = {source_ref, *(item[0].casefold() for item in expected_sense_sources)}
+    if set(candidate) - set(original) != expected_added_refs:
+        raise ValueError("Candidate must add exactly the series-injection source and audited zero-volt branch sense sources.")
     for reference, tokens in original.items():
         if reference == source_ref:
             raise ValueError("Original deck already contains the generated series-injection source reference.")
