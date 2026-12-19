@@ -19,7 +19,7 @@ from typing import Any
 def _parse_step_entities(step_text: str) -> dict[int, tuple[str, str]]:
     """Parse STEP DATA entities with balanced parentheses and quoted strings."""
     entities: dict[int, tuple[str, str]] = {}
-    header = re.compile(r"#(\\d+)\\s*=\\s*([A-Z0-9_]+)\\s*\\(")
+    header = re.compile(r"#(\d+)\s*=\s*([A-Z0-9_]+)\s*\(")
     position = 0
     while True:
         match = header.search(step_text, position)
