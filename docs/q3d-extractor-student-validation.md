@@ -103,8 +103,26 @@ The STEP assembly also preserves four named product records. Following the STEP 
 | `crossbar_PCB` | 1 |
 | `crossbar_physical_copper 1` (assembly) | 0 direct solids |
 
-The counts sum to 365, matching the complete `MANIFOLD_SOLID_BREP` inventory. This gives a source-object grouping signal: KiCad separated copper geometry, pad geometry and PCB substrate geometry into distinct STEP products. The 320 pad-product solids are not automatically 320 independent pads; the mapping is a direct BREP count, not a physical-pad count. Similarly, the 44 copper-product solids are not yet proven to be exactly 32 weight traces plus 12 bus conductors. The next check is to correlate those BREP objects to the generated route/pad manifest and their 3D bounding boxes before assigning any electrical meaning.
+The product solid counts sum to 365 and cover all 365 BREP entities in this export. The inspector now records the product name, representation reference, direct BREP IDs, a referenced-Z signature histogram for each product, and any BREP IDs not reachable through a named product representation.
 
+### Correlation against generated route and pad manifests
+
+The same CI artifact contains `resistor_routes.json`, `bus_routes.json` and `kicad_board_report.json`. Their corresponding reference counts are 32 weight routes, 76 bus track segments, 64 endpoint vias and 64 plated-through-hole endpoint footprints. The 32 resistor routes are all assigned to `F.Cu`; the bus segments occupy `B.Cu`, `In1.Cu` and `In2.Cu`.
+
+The 44 direct solids under `crossbar_copper` have these referenced surface-placement Z signatures:
+
+| Referenced Z coordinates (mm) | Solids | Correlation |
+|---|---:|---|
+| 1.530–1.565 | 32 | Matches the 32 F.Cu resistor-route count |
+| -0.035–0.000 | 4 | B.Cu bus-layer geometry band |
+| 0.200–0.235 | 4 | In2.Cu bus-layer geometry band |
+| 1.295–1.330 | 4 | In1.Cu bus-layer geometry band |
+
+This is a strong count-and-elevation correlation between source manifests and STEP copper product solids. It is not yet a one-to-one route-ID association: STEP product records group the solid IDs but do not carry the generated route IDs, and placement origins are not full geometric bounding boxes. The next automated check should compare each solid's 3D bounds/footprint to route centerlines, track widths and bus segment groups before assigning route IDs.
+
+The `crossbar_pad` product contains 320 direct solids arranged in five referenced-Z signature groups of 64 solids each. That count is consistent with 64 endpoint structures represented by multiple layer/barrel solids, but it does not establish that each group is a specific pad annulus or via barrel. A CAD import inspection must still verify the physical pad stack and plating continuity.
+
+The `crossbar_PCB` product contains one substrate solid. The separate assembly product has no direct BREP item, as expected for a container of component representations. These product names and Z bands identify geometric groupings, not material assignments or electrical connectivity. No Ansys Q3D solver run was performed.
 
 The inspection report now additionally records the unique Z coordinates of every parsed Cartesian point in the complete STEP model, separately from the subset reached by the solid/surface reference walk. This makes the full geometric envelope visible without promoting it to an electrical or layer inventory.
 
