@@ -2948,7 +2948,18 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
     expected_current_expression = " + ".join(expected_current_terms).replace("+ -", "- ")
     assert result["feedback_current_kcl_expression"] == expected_current_expression
     assert f"let tia_series_feedback_current = {expected_current_expression}" in generated
-    assert "tia_series_feedback_current" in generated.split("wrdata ", 1)[1]
+    assert (
+        f"wrdata vendor_tia_series_injection_{selected['loop_id']}_voltage_ac.dat "
+        "tia_series_injection_voltage"
+    ) in generated
+    assert (
+        f"wrdata vendor_tia_series_injection_{selected['loop_id']}_source_current_ac.dat "
+        "tia_series_injection_current"
+    ) in generated
+    assert (
+        f"wrdata vendor_tia_series_injection_{selected['loop_id']}_feedback_current_ac.dat "
+        "tia_series_feedback_current"
+    ) in generated
     assert result["all_parallel_feedback_elements_preserved"] is True
     assert result["dc_feedback_connectivity_preserved_by_zero_volt_series_source"] is True
     assert result["simulation_performed"] is False
