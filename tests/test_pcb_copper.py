@@ -891,7 +891,7 @@ def test_coupled_multi_loop_runner_rejects_tampered_analysis_commands_before_sim
     altered = dict(reference)
     altered["decks"] = list(reference["decks"])
     altered["decks"][0] = altered["decks"][0].replace(
-        "ac dec 50 10.0 1000000.0", "ac dec 10 10.0 1000000.0", 1
+        "ac dec 30 10.0 1000000.0", "ac dec 10 10.0 1000000.0", 1
     )
 
     def unexpected_simulation(*args, **kwargs):
