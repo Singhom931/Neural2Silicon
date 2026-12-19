@@ -745,3 +745,57 @@ def test_generate_coupled_multi_loop_reference_rejects_invalid_matrices(
         generate_coupled_multi_loop_reference_decks(
             matrix_gains=gains, pole_frequencies_hz=poles
         )
+
+
+
+def test_coupled_multi_loop_runner_rejects_wrong_basis_excitation_before_simulation(
+    tmp_path, monkeypatch
+):
+    from n2s.backend import pcb_frontend
+
+    reference = pcb_frontend.generate_coupled_multi_loop_reference_decks(
+        matrix_gains=((1.2, 0.2), (-0.1, 0.9)),
+        pole_frequencies_hz=((1e3, 2e3), (3e3, 4e3)),
+    )
+    altered = dict(reference)
+    altered["decks"] = list(reference["decks"])
+    altered["decks"][0] = altered["decks"][0].replace(
+        "VTEST_2 inj_2 0 DC 0 AC 0",
+        "VTEST_2 inj_2 0 DC 0 AC 1",
+        1,
+    )
+
+    def unexpected_simulation(*args, **kwargs):
+        raise AssertionError("ngspice must not run for an invalid basis-excitation deck")
+
+    monkeypatch.setattr(pcb_frontend, "run_ngspice", unexpected_simulation, raising=False)
+    with pytest.raises(ValueError, match="unit-basis source state"):
+        pcb_frontend.run_coupled_multi_loop_reference_analysis(
+            altered, tmp_path / "should-not-run"
+        )
+
+
+def test_coupled_multi_loop_runner_rejects_missing_return_port_before_simulation(
+    tmp_path, monkeypatch
+):
+    from n2s.backend import pcb_frontend
+
+    reference = pcb_frontend.generate_coupled_multi_loop_reference_decks(
+        matrix_gains=((1.2, 0.2), (-0.1, 0.9)),
+        pole_frequencies_hz=((1e3, 2e3), (3e3, 4e3)),
+    )
+    altered = dict(reference)
+    altered["decks"] = list(reference["decks"])
+    altered["decks"][0] = "\n".join(
+        line for line in altered["decks"][0].splitlines()
+        if not line.casefold().startswith("b_return_2 ")
+    )
+
+    def unexpected_simulation(*args, **kwargs):
+        raise AssertionError("ngspice must not run for an incomplete return-port deck")
+
+    monkeypatch.setattr(pcb_frontend, "run_ngspice", unexpected_simulation, raising=False)
+    with pytest.raises(ValueError, match="missing returned port 2"):
+        pcb_frontend.run_coupled_multi_loop_reference_analysis(
+            altered, tmp_path / "should-not-run"
+        )
