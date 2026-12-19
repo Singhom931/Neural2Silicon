@@ -3115,14 +3115,30 @@ def run_coupled_multi_loop_reference_analysis(
                 f"b_return_{row+1} ret_{row+1} 0 v = {{{expression}}}".casefold()
             )
         actual_device_lines: set[str] = set()
+        in_control = False
         for raw_line in deck_text.splitlines():
             line = " ".join(raw_line.strip().split())
-            if not line or line.startswith("*") or line.startswith("."):
+            folded = line.casefold()
+            if not line or line.startswith("*"):
+                continue
+            if folded == ".control":
+                if in_control:
+                    raise ValueError(f"Excitation deck {column+1} has nested .control blocks.")
+                in_control = True
+                continue
+            if folded == ".endc":
+                if not in_control:
+                    raise ValueError(f"Excitation deck {column+1} has unmatched .endc.")
+                in_control = False
+                continue
+            if in_control or line.startswith("."):
                 continue
             tokens = line.split()
             if tokens[0].casefold().startswith("vtest_"):
                 continue
             actual_device_lines.add(line.casefold())
+        if in_control:
+            raise ValueError(f"Excitation deck {column+1} has an unterminated .control block.")
         if expected_device_lines != actual_device_lines:
             missing = sorted(expected_device_lines - actual_device_lines)
             unexpected = sorted(actual_device_lines - expected_device_lines)
