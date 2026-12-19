@@ -622,3 +622,51 @@ def test_geometry_solver_uses_differential_half_lane_capacity():
     assert lane_capacity < full_cell_capacity
     # Solver may select a narrower width to fit a required resistance, but it
     # must never use the full cell width as if both polarities shared a lane.
+
+
+
+def test_vendor_tia_pulse_summary_uses_pre_pulse_baseline_and_reports_recovery():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_pulse_response
+
+    time_s = np.linspace(0.0, 10.0, 101)
+    voltage_v = np.zeros_like(time_s)
+    voltage_v[(time_s >= 2.0) & (time_s <= 4.0)] = 1.0
+    voltage_v[time_s > 4.0] = np.exp(-(time_s[time_s > 4.0] - 4.0) / 0.8)
+    result = summarize_vendor_tia_pulse_response(
+        time_s,
+        voltage_v,
+        pulse_start_s=2.0,
+        pulse_end_s=4.0,
+        settling_tolerance_fraction=0.05,
+    )
+    assert result["schema"] == "n2s.vendor-tia-pulse-summary/v1"
+    assert result["baseline_voltage_v"] == pytest.approx(0.0)
+    assert result["peak_excursion_v"] == pytest.approx(1.0)
+    assert result["peak_time_s"] == pytest.approx(2.0)
+    assert result["recovery_time_s"] is not None
+    assert result["recovery_time_after_pulse_end_s"] == pytest.approx(
+        result["recovery_time_s"] - 4.0
+    )
+    assert result["recovery_time_after_pulse_end_s"] > 0
+    assert "not step overshoot" in result["measurement_scope"]
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"pulse_start_s": -1.0, "pulse_end_s": 4.0}, "within the sampled time range"),
+        ({"pulse_start_s": 4.0, "pulse_end_s": 2.0}, "ordered"),
+        ({"pulse_start_s": 0.0, "pulse_end_s": 4.0}, "pre-pulse baseline samples"),
+    ],
+)
+def test_vendor_tia_pulse_summary_rejects_invalid_windows(kwargs, message):
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_pulse_response
+
+    time_s = np.linspace(0.0, 10.0, 101)
+    voltage_v = np.zeros_like(time_s)
+    voltage_v[(time_s >= 2.0) & (time_s <= 4.0)] = 1.0
+    with pytest.raises(ValueError, match=message):
+        summarize_vendor_tia_pulse_response(
+            time_s, voltage_v, pulse_start_s=kwargs["pulse_start_s"],
+            pulse_end_s=kwargs["pulse_end_s"],
+        )
