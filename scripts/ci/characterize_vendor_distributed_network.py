@@ -27,6 +27,7 @@ from n2s.backend.pcb_vendor_network import (
     audit_vendor_tia_feedback_topology,
     generate_vendor_opamp_distributed_copper_tia_deck,
     generate_vendor_tia_series_voltage_injection_deck,
+    generate_vendor_tia_voltage_injection_cut_deck,
     run_vendor_tia_operating_point_comparison,
 )
 
