@@ -162,7 +162,7 @@ def _product_shape_inventory(
     return sorted(inventory, key=lambda row: (row["product_name"], row["product_entity_id"]))
 
 
-def _solid_bounding_box(
+def _solid_reachable_point_envelope(
     shell_entity_id: int | None,
     entities: dict[int, tuple[str, str]],
     points: dict[int, tuple[float, float, float]],
@@ -198,7 +198,7 @@ def _solid_bounding_box(
         "z_min_mm": min(point[2] for point in coordinate_points),
         "z_max_mm": max(point[2] for point in coordinate_points),
         "reachable_point_count": len(coordinate_points),
-        "bounding_box_scope": (
+        "envelope_scope": (
             "Bounds of reachable STEP Cartesian points, including surface placements; "
             "not a tessellated extrema proof or a board-coordinate transform check."
         ),
@@ -306,7 +306,7 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
             "face_reference_count": len(face_ids),
             "surface_reference_counts": dict(referenced_surface_types),
             "referenced_z_coordinates_mm": sorted(set(round(z, 9) for z in z_values)),
-            "bounding_box_mm": _solid_bounding_box(shell_id, entities, points),
+            "reachable_cartesian_point_envelope_mm": _solid_reachable_point_envelope(shell_id, entities, points),
         })
 
     _attach_product_z_signatures(product_shape_inventory, solid_records)
