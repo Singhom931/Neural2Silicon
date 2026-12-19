@@ -719,3 +719,30 @@ placement, verify every paired experiment preserves the DC operating point and
 remaining-loop terminations, and compare the measured matrix against an
 independent circuit reference before interpreting its NDF.
 
+## Parallel-cut diagnostic results (19 Dec 2026)
+
+The integrated synthetic TESTAMP/distributed-copper characterization now executes
+one independent high-resistance parallel-cut candidate for each of the eight
+audited feedback ports. CI run #1146 (commit `7951aff9dc9ad5bdf64477c32a026eec9fdf1277`)
+completed all eight diagnostic simulations. Under the harness's declared
+operating-point tolerances, **0/8 candidates matched** the original circuit and
+**8/8 exhibited a DC mismatch**. The report classifies mismatched candidates as
+`dc_mismatch_observed_unqualified`; completed ngspice execution is not a
+qualification pass.
+
+This result falsifies the assumption that removing one parallel feedback R/C
+branch and replacing it with a 2 GΩ restoration resistor plus a zero-DC voltage
+source preserves the closed-loop operating point in this fixture. Do not use
+that candidate for return-ratio extraction or infer its bias equality. The
+separate series-injection experiment continues to pass its paired DC node and
+unchanged-resistor-current comparisons, and its AC source current is checked
+against the oriented feedback-branch KCL. That is still an independent
+per-loop test, not sequential neutralization or a measured multi-loop return
+ratio for the distributed TIA.
+
+The next implementation gate is to derive a topology-specific parallel
+injection/termination network whose DC equivalence is demonstrated by paired
+ngspice runs and whose sequential neutralization is verified against actual
+deck topology. Until then, the parallel-cut candidate remains diagnostic only;
+no vendor device, physical amplifier, stability, or fabrication qualification
+is claimed.
