@@ -162,6 +162,27 @@ def _product_shape_inventory(
     return sorted(inventory, key=lambda row: (row["product_name"], row["product_entity_id"]))
 
 
+def _attach_product_z_signatures(
+    product_inventory: list[dict[str, Any]],
+    solid_records: list[dict[str, Any]],
+) -> None:
+    """Attach placement-Z signature histograms to each product inventory row."""
+    solid_by_id = {record["entity_id"]: record for record in solid_records}
+    for product in product_inventory:
+        signatures = Counter(
+            tuple(solid_by_id[solid_id]["referenced_z_coordinates_mm"])
+            for solid_id in product["solid_entity_ids"]
+            if solid_id in solid_by_id
+        )
+        product["referenced_z_signature_counts"] = [
+            {
+                "z_coordinates_mm": list(signature),
+                "solid_count": count,
+            }
+            for signature, count in sorted(signatures.items())
+        ]
+
+
 def inspect_step_solids(path: str | Path) -> dict[str, Any]:
     step_path = Path(path)
     if not step_path.is_file():
@@ -231,25 +252,11 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
             "referenced_z_coordinates_mm": sorted(set(round(z, 9) for z in z_values)),
         })
 
+    _attach_product_z_signatures(product_shape_inventory, solid_records)
+
     if not solid_records:
         raise ValueError("STEP file contains no MANIFOLD_SOLID_BREP entities.")
 
-    # Summarize the Z-placement signatures of the direct solids in each
-    # named STEP product. This is geometric grouping, not an electrical label.
-    solid_by_id = {record["entity_id"]: record for record in solid_records}
-    for product in product_shape_inventory:
-        signatures = Counter(
-            tuple(solid_by_id[solid_id]["referenced_z_coordinates_mm"])
-            for solid_id in product["solid_entity_ids"]
-            if solid_id in solid_by_id
-        )
-        product["referenced_z_signature_counts"] = [
-            {
-                "z_coordinates_mm": list(signature),
-                "solid_count": count,
-            }
-            for signature, count in sorted(signatures.items())
-        ]
 
     # Count physical entities by the surface types actually referenced from
     # each solid. Report their union so consumers can inspect expected features.
