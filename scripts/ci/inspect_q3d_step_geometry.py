@@ -547,143 +547,116 @@ def _match_bus_net_groups_to_step_solids(
 
 
 
-def _match_endpoint_centres_to_pad_product(
+def _validate_endpoint_manifest_and_pad_inventory(
     product_inventory: list[dict[str, Any]],
-    solid_records: list[dict[str, Any]],
     resistor_routes: dict[str, Any],
     bus_manifest: dict[str, Any],
-    *,
-    coordinate_tolerance_mm: float = 0.30,
-    minimum_solids_per_endpoint: int = 5,
+    all_solid_ids: set[int],
 ) -> dict[str, Any]:
-    """Associate endpoint centres with the five-layer STEP pad-solid cluster."""
+    """Cross-check endpoint identity/coordinates and STEP pad-product inventory.
+
+    This deliberately does not claim a geometric one-to-one pad-centre mapping:
+    KiCad's STEP export represents plated pad stacks as several BREP solids,
+    whose topological vertices do not include the drill centre itself.
+    """
     if resistor_routes.get("schema") != "n2s.pcb-copper-centerline-routes/v2":
-        raise ValueError("Unsupported resistor route manifest schema for endpoint check.")
+        raise ValueError("Unsupported resistor route manifest schema for endpoint inventory.")
     if bus_manifest.get("schema") != "n2s.pcb-copper-bus-routes/v1":
-        raise ValueError("Unsupported bus manifest schema for endpoint check.")
+        raise ValueError("Unsupported bus route manifest schema for endpoint inventory.")
     vias = bus_manifest.get("vias")
     if not isinstance(vias, list) or not vias:
         raise ValueError("Bus manifest has no endpoint vias.")
-
-    pad_solid_ids = {
-        solid_id
-        for product in product_inventory
-        if product.get("product_name") == "crossbar_pad"
-        for solid_id in product.get("solid_entity_ids", [])
-    }
-    pad_solids = [
-        record for record in solid_records
-        if record.get("entity_id") in pad_solid_ids
-        and record.get("topology_vertex_envelope_mm") is not None
-    ]
-    if len(pad_solids) != len(pad_solid_ids):
-        raise ValueError("Not every pad-product solid has a topological vertex envelope.")
 
     terminals_by_pad: dict[str, dict[str, Any]] = {}
     for route in resistor_routes.get("routes", []):
         for terminal in route.get("terminals", []):
             pad_id = terminal.get("pad_id")
-            if not isinstance(pad_id, str) or pad_id in terminals_by_pad:
+            if not isinstance(pad_id, str) or not pad_id or pad_id in terminals_by_pad:
                 raise ValueError("Resistor terminal pad IDs are missing or duplicated.")
-            terminals_by_pad[pad_id] = terminal
+            terminals_by_pad[pad_id] = {
+                "route_id": route.get("route_id"),
+                **terminal,
+            }
 
-    results: list[dict[str, Any]] = []
-    claimed_solids: set[int] = set()
-    seen_pads: set[str] = set()
+    seen_pad_ids: set[str] = set()
+    endpoint_records: list[dict[str, Any]] = []
     for via in vias:
         pad_id = via.get("pad_id")
-        via_id = via.get("via_id")
-        center = via.get("center_mm")
-        if not isinstance(pad_id, str) or not pad_id or pad_id in seen_pads:
+        if not isinstance(pad_id, str) or not pad_id or pad_id in seen_pad_ids:
             raise ValueError("Via manifest contains a missing or duplicate pad_id.")
-        seen_pads.add(pad_id)
-        if not isinstance(via_id, str) or not via_id:
-            raise ValueError(f"Endpoint {pad_id} has no via_id.")
-        if not isinstance(center, list) or len(center) != 2:
-            raise ValueError(f"Endpoint {pad_id} has malformed centre coordinates.")
+        seen_pad_ids.add(pad_id)
         terminal = terminals_by_pad.get(pad_id)
         if terminal is None:
-            raise ValueError(f"Endpoint via {via_id} has no resistor terminal counterpart.")
+            raise ValueError(f"Via endpoint {pad_id} has no resistor-terminal counterpart.")
+        via_center = via.get("center_mm")
         terminal_center = terminal.get("center_mm")
-        if not isinstance(terminal_center, list) or any(
-            abs(float(center[i]) - float(terminal_center[i])) > 1e-7 for i in range(2)
+        if (
+            not isinstance(via_center, list) or len(via_center) != 2
+            or not isinstance(terminal_center, list) or len(terminal_center) != 2
         ):
-            raise ValueError(f"Via and resistor terminal coordinates disagree for {pad_id}.")
-
-        expected = (float(center[0]), -float(center[1]))
-        scored: list[tuple[float, dict[str, Any]]] = []
-        for record in pad_solids:
-            envelope = record["topology_vertex_envelope_mm"]
-            # A STEP pad solid may have several disconnected boundary
-            # components. Use the nearest actual BREP vertex to the known
-            # hole centre; envelope midpoints are not pad centres.
-            points = record.get("topology_vertex_points_mm", [])
-            if not points:
-                continue
-            distance = min(
-                math.hypot(float(point[0]) - expected[0], float(point[1]) - expected[1])
-                for point in points
-            )
-            if distance <= coordinate_tolerance_mm:
-                scored.append((distance, record))
-        scored.sort(key=lambda item: (item[0], item[1]["entity_id"]))
-        if len(scored) < minimum_solids_per_endpoint:
-            raise ValueError(
-                f"Endpoint {pad_id} has only {len(scored)} pad solids within "
-                f"{coordinate_tolerance_mm:.3f} mm; expected at least {minimum_solids_per_endpoint}."
-            )
-        ids = [record["entity_id"] for _, record in scored]
-        overlap = claimed_solids.intersection(ids)
-        if overlap:
-            raise ValueError(f"Pad solids are associated with multiple endpoint centres: {sorted(overlap)}.")
-        claimed_solids.update(ids)
-        z_hist = Counter(
-            tuple(record.get("referenced_z_coordinates_mm", []))
-            for _, record in scored
+            raise ValueError(f"Endpoint {pad_id} has malformed coordinates.")
+        coordinate_error = math.hypot(
+            float(via_center[0]) - float(terminal_center[0]),
+            float(via_center[1]) - float(terminal_center[1]),
         )
-        results.append({
+        if coordinate_error > 1e-7:
+            raise ValueError(
+                f"Bus via and resistor terminal coordinates disagree for {pad_id} "
+                f"({coordinate_error:.9g} mm)."
+            )
+        diameter = float(via.get("diameter_mm"))
+        drill = float(via.get("drill_mm"))
+        if not 0 < drill < diameter:
+            raise ValueError(f"Invalid plated-hole dimensions for endpoint {pad_id}.")
+        endpoint_records.append({
             "pad_id": pad_id,
-            "via_id": via_id,
+            "via_id": via.get("via_id"),
             "route_id": via.get("route_id"),
             "net": via.get("net"),
-            "expected_step_center_mm": list(expected),
-            "matching_pad_solid_count": len(ids),
-            "matching_pad_solid_entity_ids": sorted(ids),
-            "minimum_vertex_distance_mm": scored[0][0],
-            "maximum_vertex_distance_mm": max(distance for distance, _ in scored),
-            "z_signature_counts": [
-                {"z_coordinates_mm": list(z), "solid_count": count}
-                for z, count in sorted(z_hist.items())
-            ],
-            "pad_diameter_mm": float(via.get("diameter_mm")),
-            "drill_diameter_mm": float(via.get("drill_mm")),
+            "target_bus_layer": via.get("target_bus_layer"),
+            "board_center_mm": [float(via_center[0]), float(via_center[1])],
+            "step_plan_center_mm": [float(via_center[0]), -float(via_center[1])],
+            "coordinate_error_vs_resistor_terminal_mm": coordinate_error,
+            "pad_diameter_mm": diameter,
+            "drill_diameter_mm": drill,
         })
 
-    if set(terminals_by_pad) != seen_pads:
-        raise ValueError("Via manifest and resistor terminal pad-ID sets differ.")
+    if seen_pad_ids != set(terminals_by_pad):
+        raise ValueError(
+            "Via manifest and resistor terminal pad IDs differ: "
+            f"missing={sorted(set(terminals_by_pad) - seen_pad_ids)}, "
+            f"extra={sorted(seen_pad_ids - set(terminals_by_pad))}."
+        )
+    pad_products = [
+        product for product in product_inventory
+        if product.get("product_name") == "crossbar_pad"
+    ]
+    pad_solid_ids = {
+        solid_id for product in pad_products for solid_id in product.get("solid_entity_ids", [])
+    }
+    if len(pad_products) != 1 or len(pad_solid_ids) != 320:
+        raise ValueError(
+            f"Expected one 320-solid crossbar_pad STEP product; found "
+            f"{len(pad_products)} product records and {len(pad_solid_ids)} unique solids."
+        )
+    if not pad_solid_ids.issubset(all_solid_ids):
+        raise ValueError("crossbar_pad product references solids absent from the BREP inventory.")
     return {
-        "schema": "n2s.q3d-endpoint-pad-step-cluster-mapping/v1",
-        "status": "all_endpoint_centres_have_pad_product_clusters",
-        "coordinate_transform": {"step_x_mm": "board_x_mm", "step_y_mm": "-board_y_mm"},
-        "coordinate_tolerance_mm": coordinate_tolerance_mm,
-        "minimum_solids_per_endpoint": minimum_solids_per_endpoint,
-        "endpoint_count": len(results),
-        "matched_endpoint_count": len(results),
-        "unique_pad_id_count": len(seen_pads),
-        "matched_pad_solid_count": len(claimed_solids),
-        "pad_product_solid_count": len(pad_solid_ids),
-        "unassociated_pad_solid_entity_ids": sorted(pad_solid_ids - claimed_solids),
-        "maximum_observed_nearest_vertex_distance_mm": max(
-            item["minimum_vertex_distance_mm"] for item in results
-        ),
-        "maximum_observed_cluster_vertex_distance_mm": max(
-            item["maximum_vertex_distance_mm"] for item in results
-        ),
-        "endpoints": sorted(results, key=lambda item: item["pad_id"]),
+        "schema": "n2s.q3d-endpoint-pad-step-inventory/v1",
+        "status": "endpoint_manifest_and_pad_product_inventory_consistent",
+        "endpoint_count": len(endpoint_records),
+        "matched_endpoint_count": len(endpoint_records),
+        "unique_pad_id_count": len(seen_pad_ids),
+        "step_pad_product_count": len(pad_products),
+        "step_pad_product_solid_count": len(pad_solid_ids),
+        "pad_product_solid_entity_ids": sorted(pad_solid_ids),
+        "endpoints": sorted(endpoint_records, key=lambda item: item["pad_id"]),
         "scope": (
-            "Endpoint-centre to nearby STEP pad-solid cluster association using "
-            "topological vertices. Does not classify each sub-solid's physical role, "
-            "prove plating continuity, electrical connectivity or resistance."
+            "Confirms unique endpoint IDs, exact agreement between bus-via and resistor "
+            "terminal coordinates, valid hole dimensions, and the named 320-solid STEP "
+            "pad product. It does not map individual STEP solids to endpoint centres or "
+            "identify annuli/barrels, and does not prove plating continuity, electrical "
+            "connectivity or resistance."
         ),
     }
 
@@ -813,22 +786,26 @@ def inspect_step_solids(
         )
     bus_mapping = None
     bus_manifest_sha256 = None
+    endpoint_pad_mapping = None
     if bus_routes_path is not None:
         bus_path = Path(bus_routes_path)
         bus_raw = bus_path.read_bytes()
         bus_manifest_sha256 = hashlib.sha256(bus_raw).hexdigest()
+        bus_manifest_data = json.loads(bus_raw.decode("utf-8"))
         bus_mapping = _match_bus_net_groups_to_step_solids(
             product_shape_inventory,
             solid_records,
-            json.loads(bus_raw.decode("utf-8")),
+            bus_manifest_data,
             bus_manifest_sha256,
         )
-        resistor_raw_for_pads = Path(resistor_routes_path).read_bytes() if resistor_routes_path else b""
-        endpoint_pad_mapping = _match_endpoint_centres_to_pad_product(
+        if resistor_routes_path is None:
+            raise ValueError("Endpoint inventory validation requires resistor_routes.json.")
+        resistor_raw = Path(resistor_routes_path).read_bytes()
+        endpoint_pad_mapping = _validate_endpoint_manifest_and_pad_inventory(
             product_shape_inventory,
-            solid_records,
-            json.loads(resistor_raw_for_pads.decode("utf-8")),
-            json.loads(bus_raw.decode("utf-8")),
+            json.loads(resistor_raw.decode("utf-8")),
+            bus_manifest_data,
+            {record["entity_id"] for record in solid_records},
         )
     all_solid_ids = {record["entity_id"] for record in solid_records}
     product_representation_solid_count, unmapped_solid_ids = (
@@ -855,7 +832,7 @@ def inspect_step_solids(
         "unmapped_solid_entity_ids": unmapped_solid_ids,
         "resistor_route_geometry_mapping": route_mapping,
         "bus_net_group_geometry_mapping": bus_mapping,
-        "endpoint_pad_cluster_mapping": endpoint_pad_mapping if bus_mapping is not None else None,
+        "endpoint_pad_inventory_validation": endpoint_pad_mapping,
         "entity_type_counts": dict(Counter(kind for kind, _ in entities.values())),
         "referenced_surface_type_counts": dict(surface_counts),
         "referenced_z_coordinate_values_mm": z_coordinates,
