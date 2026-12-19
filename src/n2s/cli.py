@@ -292,6 +292,20 @@ def _analog_spice(
         print(json.dumps(simulation, indent=2))
         if not simulation["numerical_validation"]["passed"]:
             return 1
+        frontend_dir = Path(output_dir) / "frontend_simulation"
+        frontend_simulation = run_ngspice(Path(output_dir) / "frontend.spice", frontend_dir)
+        if not frontend_simulation["all_output_voltages_parsed"]:
+            raise RuntimeError("ngspice did not report every finite-gain front-end output.")
+        actual_frontend = np.asarray([frontend_simulation["output_voltages"][n] for n in frontend_simulation["output_nodes"]], dtype=np.float64)
+        reference_frontend = np.asarray(report["frontend_reference"]["ideal_quantized_geometry_reference_output_v"], dtype=np.float64)
+        frontend_simulation["comparison_to_ideal_reference"] = {
+            "reference_output_volts": reference_frontend.tolist(),
+            "simulated_output_volts": actual_frontend.tolist(),
+            "max_absolute_difference_volts": float(np.max(np.abs(actual_frontend-reference_frontend))),
+            "note": "Difference includes finite source resistance, finite op-amp gain and output loading; not an error against a calibrated amplifier.",
+        }
+        (Path(output_dir) / "frontend_simulation_report.json").write_text(json.dumps(frontend_simulation, indent=2) + "\n", encoding="utf-8")
+        print("Finite-gain front-end simulation:", json.dumps(frontend_simulation, indent=2))
     else:
         print("SPICE deck generated. Use --simulate to run ngspice.")
     return 0
@@ -449,6 +463,151 @@ def _inspect_openlane(
     print(f"\nOpenLane inspection report written to: {destination}")
     return 0 if report["run_directory_found"] else 1
 
+
+def _pcb_model_compile(model_path: str, output_dir: str) -> int:
+    """Compile each affine Linear layer into a copper PCB prototype."""
+    from n2s.backend.pcb_model import compile_linear_layers_to_pcb
+    from n2s.export import load_json
+
+    graph = load_json(model_path)
+    report = compile_linear_layers_to_pcb(graph, output_dir)
+    print(json.dumps(report, indent=2))
+    print(f"\nCopper PCB layer artifacts written to: {Path(output_dir).resolve()}")
+    return 0
+
+
+def _pcb_copper_prototype(
+    weights_path: str,
+    input_path: str | None,
+    output_dir: str,
+    copper_thickness_um: float,
+    cell_width_mm: float,
+    cell_height_mm: float,
+    min_resistance_ohm: float,
+    max_resistance_ohm: float,
+    simulate: bool,
+) -> int:
+    from n2s.backend.pcb_copper import write_pcb_copper_prototype
+
+    weights = np.load(weights_path, allow_pickle=False)
+    input_vector = np.load(input_path, allow_pickle=False) if input_path else None
+    report = write_pcb_copper_prototype(
+        weights,
+        input_vector,
+        output_dir,
+        copper_thickness_um=copper_thickness_um,
+        cell_width_mm=cell_width_mm,
+        cell_height_mm=cell_height_mm,
+        min_resistance_ohm=min_resistance_ohm,
+        max_resistance_ohm=max_resistance_ohm,
+    )
+    print(json.dumps({
+        "schema": report["schema"],
+        "matrix_shape": report["matrix_shape"],
+        "physical_trace_count": report["physical_trace_count"],
+        "max_abs_weight_error": report["max_abs_weight_error"],
+        "rmse_weight_error": report["rmse_weight_error"],
+        "artifacts": [
+            str(Path(output_dir).resolve() / "geometry_report.json"),
+            str(Path(output_dir).resolve() / "matrix.spice"),
+            str(Path(output_dir).resolve() / "frontend.spice"),
+            str(Path(output_dir).resolve() / "frontend_report.json"),
+            str(Path(output_dir).resolve() / "geometry_preview.svg"),
+        ],
+    }, indent=2))
+    if simulate:
+        from n2s.backend.spice import run_ngspice
+
+        deck_path = Path(output_dir) / "matrix.spice"
+        simulation = run_ngspice(deck_path, output_dir)
+        reference = report["electrical_reference"]["expected_output_volts_from_quantized_geometry"]
+        nodes = simulation["output_nodes"]
+        if not simulation["all_output_voltages_parsed"]:
+            raise RuntimeError("ngspice did not report every expected output node.")
+        actual = np.asarray(
+            [simulation["output_voltages"][node] for node in nodes],
+            dtype=np.float64,
+        )
+        expected = np.asarray(reference, dtype=np.float64)
+        errors = actual - expected
+        simulation["numerical_validation"] = {
+            "passed": bool(np.allclose(actual, expected, rtol=1e-5, atol=1e-8)),
+            "reference_output_volts": expected.tolist(),
+            "simulated_output_volts": actual.tolist(),
+            "max_absolute_error_volts": float(np.max(np.abs(errors))),
+            "rtol": 1e-5,
+            "atol": 1e-8,
+        }
+        (Path(output_dir) / "ngspice_report.json").write_text(
+            json.dumps(simulation, indent=2) + "\n", encoding="utf-8"
+        )
+        print(json.dumps(simulation, indent=2))
+        if not simulation["numerical_validation"]["passed"]:
+            return 1
+
+        frontend_dir = Path(output_dir) / "frontend_simulation"
+        frontend_simulation = run_ngspice(Path(output_dir) / "frontend.spice", frontend_dir)
+        if not frontend_simulation["all_output_voltages_parsed"]:
+            raise RuntimeError("ngspice did not report every finite-gain front-end output.")
+        actual_frontend = np.asarray(
+            [frontend_simulation["output_voltages"][node] for node in frontend_simulation["output_nodes"]],
+            dtype=np.float64,
+        )
+        reference_frontend = np.asarray(
+            report["frontend_reference"]["ideal_quantized_geometry_reference_output_v"],
+            dtype=np.float64,
+        )
+        if actual_frontend.shape != reference_frontend.shape:
+            raise RuntimeError("Finite-gain front-end output count does not match the ideal reference.")
+        frontend_simulation["comparison_to_ideal_reference"] = {
+            "reference_output_volts": reference_frontend.tolist(),
+            "simulated_output_volts": actual_frontend.tolist(),
+            "max_absolute_difference_volts": float(np.max(np.abs(actual_frontend - reference_frontend))),
+            "note": "Difference includes finite source resistance, finite op-amp gain and output loading; not an error against a calibrated amplifier.",
+        }
+        frontend_report_path = Path(output_dir) / "frontend_simulation_report.json"
+        frontend_report_path.write_text(
+            json.dumps(frontend_simulation, indent=2) + "\n", encoding="utf-8"
+        )
+        print("Finite-gain front-end simulation:", json.dumps(frontend_simulation, indent=2))
+
+        # Execute the geometry-derived distributed bus/via model and the
+        # combined bus + finite-gain TIA model; previously these were CI-only.
+        for case_name, deck_name, report_name in (
+            ("distributed_copper", "matrix_with_bus_parasitics.spice", "bus_aware_simulation_report.json"),
+            ("distributed_copper_with_frontend", "matrix_with_bus_and_frontend.spice", "bus_frontend_report.json"),
+        ):
+            case_dir = Path(output_dir) / f"{case_name}_simulation"
+            case_dir.mkdir(parents=True, exist_ok=True)
+            deck_path = Path(output_dir) / deck_name
+            model_report_path = Path(output_dir) / report_name
+            if not deck_path.is_file() or not model_report_path.is_file():
+                raise RuntimeError(f"PCB prototype is missing the {case_name} deck or model report.")
+            model_report = json.loads(model_report_path.read_text(encoding="utf-8"))
+            case_simulation = run_ngspice(deck_path, case_dir)
+            if not case_simulation.get("all_output_voltages_parsed"):
+                raise RuntimeError(f"ngspice did not report every output for {case_name}.")
+            expected_nodes = model_report.get("output_nodes")
+            if expected_nodes and set(expected_nodes) != set(case_simulation["output_nodes"]):
+                raise RuntimeError(f"{case_name} output nodes do not match the generated model report.")
+            case_simulation["model_report"] = model_report
+            case_simulation["simulation_scope"] = (
+                "Distributed copper/via network with ideal summing clamps."
+                if case_name == "distributed_copper"
+                else "Distributed copper/via network, finite input-driver resistance, and generic finite-gain one-pole TIA models."
+            )
+            case_simulation["qualification_status"] = "Exploratory behavioural simulation; not vendor-model or stability signoff."
+            case_simulation_path = case_dir / "simulation_report.json"
+            case_simulation_path.write_text(json.dumps(case_simulation, indent=2) + chr(10), encoding="utf-8")
+            print(f"{case_name} simulation:", json.dumps({
+                "output_voltages": case_simulation["output_voltages"],
+                "report": str(case_simulation_path.resolve()),
+            }, indent=2))
+    else:
+        print("SPICE decks generated. Use --simulate to run ngspice.")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="n2s", description="Neural network to hardware compiler (early development)."
@@ -547,7 +706,38 @@ def main() -> None:
     analog_parser.add_argument("--output", default="output/analog", help="output directory for SPICE files")
     analog_parser.add_argument("--simulate", action="store_true", help="run the generated deck with ngspice")
     analog_parser.add_argument("--device-calibration", default=None, help="device_calibration.json produced by calibrate-analog-device")
+    pcb_model_parser = subparsers.add_parser(
+        "pcb-model",
+        help="compile each affine Linear layer in an N2S IR model into copper PCB prototypes",
+    )
+    pcb_model_parser.add_argument("model", help="path to N2S model.json")
+    pcb_model_parser.add_argument("--output", default="output/pcb-model")
+    pcb_parser = subparsers.add_parser(
+        "pcb-copper-prototype",
+        help="encode a fixed weight matrix into differential PCB copper trace geometry",
+    )
+    pcb_parser.add_argument("weights", help="2-D NumPy .npy file containing fixed weights")
+    pcb_parser.add_argument("--input", default=None, help="optional input-vector .npy file")
+    pcb_parser.add_argument("--output", default="output/pcb-copper")
+    pcb_parser.add_argument("--copper-thickness-um", type=float, default=35.0,
+                            help="uniform copper thickness for the selected PCB layer")
+    pcb_parser.add_argument("--cell-width-mm", type=float, default=25.0)
+    pcb_parser.add_argument("--cell-height-mm", type=float, default=25.0)
+    pcb_parser.add_argument("--min-resistance-ohm", type=float, default=0.15)
+    pcb_parser.add_argument("--max-resistance-ohm", type=float, default=1.5)
+    pcb_parser.add_argument("--simulate", action="store_true",
+                            help="run the generated matrix deck with ngspice and validate outputs")
     args = parser.parse_args()
+    if args.command == "pcb-model":
+        raise SystemExit(_pcb_model_compile(args.model, args.output))
+    if args.command == "pcb-copper-prototype":
+        raise SystemExit(
+            _pcb_copper_prototype(
+                args.weights, args.input, args.output,
+                args.copper_thickness_um, args.cell_width_mm, args.cell_height_mm,
+                args.min_resistance_ohm, args.max_resistance_ohm, args.simulate,
+            )
+        )
     if args.command == "demo":
         raise SystemExit(_demo(args.output, compact=args.compact))
     if args.command == "import-onnx":

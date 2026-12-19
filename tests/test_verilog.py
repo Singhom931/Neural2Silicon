@@ -9,6 +9,8 @@ from torch import nn
 
 from n2s.backend.verilog import (
     _constant_product_expression,
+    _constant_q31_product_expression,
+    _requantize_q31_assignments,
     _csd_terms,
     export_verilog,
     generate_verilog,
@@ -31,8 +33,9 @@ def test_verilog_embeds_weights_as_constant_arithmetic():
     assert "module demo_mlp (" in source
     assert "input  logic signed [31:0] in_data" in source
     assert "output logic signed [15:0] out_data" in source
-    assert "n2s_requantize_q31" in source
-    assert "logic signed [63:0] product" in source
+    assert "_requant_rounded" in source
+    assert "n2s_requantize_q31" not in source
+    assert "logic signed [63:0] layer_0_neuron_0_q31_product" in source
     assert "[127:0]" not in source
     assert "128'd" not in source
     assert "logic signed [31:0] layer_0_neuron_0_accumulator" in source
@@ -159,3 +162,49 @@ def test_constant_product_expression_handles_zero_and_signed_weights():
     assert "<<<" not in _constant_product_expression("sample", 1)
     assert "-" in _constant_product_expression("sample", -127)
     assert "*" not in _constant_product_expression("sample", 127)
+
+@pytest.mark.parametrize(
+    "multiplier",
+    [1, 0x40000000, 0x7FFFFFFF, 0x53646A53, 0x668226DD, 0x1234567],
+)
+def test_q31_multiplier_expression_is_exact_constant_csd(multiplier):
+    terms = _csd_terms(multiplier)
+    assert sum(digit * (1 << shift) for digit, shift in terms) == multiplier
+    assert all(digit in (-1, 1) for digit, _shift in terms)
+    expression = _constant_q31_product_expression("accumulator", multiplier)
+    assert "*" not in expression
+    assert "accumulator[31]" in expression
+    assert "accumulator" in expression
+
+
+def test_verilog_specializes_q31_multipliers_and_rounding_before_requantization():
+    fixed = make_fixed_model()
+    source = generate_verilog(fixed, "n2s_q31_demo")
+    assert "_q31_product" in source
+    assert "_requant_rounded" in source
+    assert "n2s_requantize_q31_product" not in source
+    assert "shift_amount" not in source
+    assert "* $signed({32'd0, multiplier})" not in source
+
+
+@pytest.mark.parametrize(
+    ("exponent", "expected_shift"),
+    [(63, -32), (32, -1), (31, 0), (30, 1), (1, 30), (-7, 38), (-8, 39), (-32, 63)],
+)
+def test_q31_requantization_uses_compile_time_shift_and_ties_to_even(
+    exponent, expected_shift
+):
+    lines = _requantize_q31_assignments("q31_product", exponent, "result", "test")
+    source = "\\n".join(lines)
+    assert f">> {expected_shift}" in source if expected_shift > 0 else True
+    if expected_shift > 1:
+        assert f"[{expected_shift - 1}]" in source
+        assert f"[{expected_shift - 2}:0]" in source
+        assert "test_quotient[0]" in source
+    elif expected_shift == 1:
+        assert "test_magnitude[0] & test_quotient[0]" in source
+    else:
+        left_shift = -expected_shift
+        assert f"<< {left_shift}" in source
+        assert "test_overflow" in source
+

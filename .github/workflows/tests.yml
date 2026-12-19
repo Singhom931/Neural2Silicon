@@ -1,5 +1,9 @@
 name: tests
 
+concurrency:
+  group: n2s-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -13,21 +17,143 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: pip
+      - name: Install CPU-only PyTorch
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.0"
       - name: Install dependencies
-        run: python -m pip install -e ".[dev,pytorch,onnx]"
+        run: python -m pip install -e ".[dev,pytorch,onnx]" --no-deps && python -m pip install "numpy>=1.24" "onnx>=1.14" "pytest>=7.4" "ruff>=0.4"
       - name: Install HDL tools
         run: sudo apt-get update && sudo apt-get install -y iverilog yosys ngspice
       - name: Run tests
         run: pytest
       - name: Compile Python modules
         run: python -m compileall -q src tests
-      - name: Generate and synthesize demo hardware
+      - name: Generate and simulate fixed-weight copper PCB prototype
+        run: python scripts/ci/generate_pcb_copper_prototype.py
+      - name: Run passive PCB 12-port AC admittance simulation
+        run: python scripts/ci/run_pcb_boundary_admittance.py
+      - name: Prepare Ansys SIwave validation handoff
+        run: python scripts/ci/prepare_siwave_validation.py
+      - name: Run documented PCB copper analog demo
+        run: python examples/pcb_copper_prototype/run_demo.py --output artifacts/pcb-copper/documented-demo
+      - name: Run self-contained synthetic vendor TIA simulation
+        run: python examples/pcb_copper_prototype/run_synthetic_vendor_tia_demo.py --output artifacts/pcb-copper/synthetic-vendor-tia-demo
+      - name: Generate and validate AC frontend characterization artifacts
+        run: python scripts/ci/characterize_pcb_frontend.py
+      - name: Execute integrated vendor-model distributed-copper characterization
+        run: python scripts/ci/characterize_vendor_distributed_network.py
+      - name: Run PCB copper and stackup sensitivity sweep
+        run: python scripts/ci/run_pcb_sensitivity.py
+      - name: Validate PCB sensitivity report
+        run: python scripts/ci/validate_pcb_sensitivity.py
+      - name: Install KiCad CLI
         run: |
-          n2s demo --output artifacts/demo
-          python -c "import numpy as np; np.save('artifacts/calibration.npy', np.random.default_rng(7).normal(size=(512,8)).astype(np.float32))"
-          n2s verilog-ir artifacts/demo/model.json artifacts/calibration.npy --module n2s_demo --output artifacts/verilog
-          n2s synthesize-verilog artifacts/verilog/model.sv --module n2s_demo --output artifacts/synthesis
+          sudo add-apt-repository --yes ppa:kicad/kicad-9.0-releases
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends kicad
+          kicad-cli version
+      - name: Run KiCad board design-rule check
+        run: |
+          kicad-cli pcb drc --format json \
+            --output artifacts/pcb-copper/generated/kicad_drc.json \
+            artifacts/pcb-copper/generated/crossbar.kicad_pcb
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/pcb-copper/generated/kicad_drc.json").read_text())
+          assert not report["unconnected_items"], report["unconnected_items"]
+          assert not report["violations"], report["violations"]
+          print("KiCad version:", report["kicad_version"])
+          print("KiCad DRC passed: 0 violations / 0 unconnected items.")
+          PY
+      - name: Run KiCad DRC on logical-net net-tie board
+        run: |
+          mkdir -p artifacts/pcb-copper/generated/electrical
+          kicad-cli pcb drc --format json \
+            --output artifacts/pcb-copper/generated/electrical/kicad_drc.json \
+            artifacts/pcb-copper/generated/electrical/crossbar_electrical.kicad_pcb
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/pcb-copper/generated/electrical/kicad_drc.json").read_text())
+          assert not report["unconnected_items"], report["unconnected_items"]
+          assert not report["violations"], report["violations"]
+          print("Logical-net KiCad DRC passed: 0 violations / 0 unconnected items.")
+          PY
+      - name: Export KiCad Gerber and drill files
+        run: |
+          mkdir -p artifacts/pcb-copper/generated/gerbers
+          mkdir -p artifacts/pcb-copper/generated/drill
+          kicad-cli pcb export gerbers \
+            --layers F.Cu,In1.Cu,In2.Cu,B.Cu,F.Mask,B.Mask,F.SilkS,B.SilkS,Edge.Cuts \
+            --output artifacts/pcb-copper/generated/gerbers \
+            artifacts/pcb-copper/generated/crossbar.kicad_pcb
+          kicad-cli pcb export drill \
+            --output artifacts/pcb-copper/generated/drill \
+            --format excellon --drill-origin absolute --generate-map \
+            artifacts/pcb-copper/generated/crossbar.kicad_pcb
+          mkdir -p artifacts/pcb-copper/generated/electrical/gerbers
+          mkdir -p artifacts/pcb-copper/generated/electrical/drill
+          kicad-cli pcb export gerbers \
+            --layers F.Cu,In1.Cu,In2.Cu,B.Cu,F.Mask,B.Mask,F.SilkS,B.SilkS,Edge.Cuts \
+            --output artifacts/pcb-copper/generated/electrical/gerbers \
+            artifacts/pcb-copper/generated/electrical/crossbar_electrical.kicad_pcb
+          kicad-cli pcb export drill \
+            --output artifacts/pcb-copper/generated/electrical/drill \
+            --format excellon --drill-origin absolute --generate-map \
+            artifacts/pcb-copper/generated/electrical/crossbar_electrical.kicad_pcb
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("artifacts/pcb-copper/generated")
+          gerbers = sorted(p for p in (root / "gerbers").iterdir() if p.is_file())
+          drills = sorted((root / "drill").glob("*.drl"))
+          assert len(gerbers) >= 9, [p.name for p in gerbers]
+          assert drills, [p.name for p in (root / "drill").iterdir()]
+          drill_hits = sum(
+              1
+              for path in drills
+              for line in path.read_text(errors="replace").splitlines()
+              if line.strip().startswith("X") and "Y" in line.strip()
+          )
+          assert drill_hits == 64, {"files": [p.name for p in drills], "hits": drill_hits}
+          print("Gerber files:", [p.name for p in gerbers])
+          print("Excellon drill files:", [p.name for p in drills], "hits:", drill_hits)
+          electrical = root / "electrical"
+          electrical_gerbers = sorted(p for p in (electrical / "gerbers").iterdir() if p.is_file())
+          electrical_drills = sorted((electrical / "drill").glob("*.drl"))
+          assert len(electrical_gerbers) >= 9, [p.name for p in electrical_gerbers]
+          assert electrical_drills, [p.name for p in (electrical / "drill").iterdir()]
+          electrical_hits = sum(
+              1 for path in electrical_drills
+              for line in path.read_text(errors="replace").splitlines()
+              if line.strip().startswith("X") and "Y" in line.strip()
+          )
+          assert electrical_hits == 64, {"files": [p.name for p in electrical_drills], "hits": electrical_hits}
+          print("Electrical-board Gerber files:", [p.name for p in electrical_gerbers])
+          print("Electrical-board Excellon drill files:", [p.name for p in electrical_drills], "hits:", electrical_hits)
+          PY
+      - name: Export physical copper STEP geometry for Ansys Q3D
+        run: |
+          python scripts/ci/export_q3d_geometry.py \
+            --board artifacts/pcb-copper/generated/crossbar.kicad_pcb \
+            --output artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.step
+          python scripts/ci/inspect_q3d_step_geometry.py \
+            --step artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.step \
+            --resistor-routes artifacts/pcb-copper/generated/resistor_routes.json \
+            --bus-routes artifacts/pcb-copper/generated/bus_routes.json \
+            --output artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.inspection.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.inspection.json").read_text())
+          assert report["endpoint_pad_inventory_validation"]["endpoint_count"] == 64
+          assert report["endpoint_pad_inventory_validation"]["matched_endpoint_count"] == 64
+          assert report["endpoint_pad_inventory_validation"]["unique_pad_id_count"] == 64
+          assert report["endpoint_pad_inventory_validation"]["step_pad_product_solid_count"] == 320
+          print("STEP endpoint manifest and pad product inventory:", report["endpoint_pad_inventory_validation"]["matched_endpoint_count"], "endpoints /", report["endpoint_pad_inventory_validation"]["step_pad_product_solid_count"], "pad solids")
+          PY
+      - name: Generate and synthesize demo hardware
+        run: python scripts/ci/synthesize_demo_hardware.py
       - uses: actions/upload-artifact@v4
         with:
           name: n2s-demo-hardware-${{ github.sha }}

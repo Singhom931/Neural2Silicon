@@ -206,6 +206,69 @@ uses a 2% relative tolerance and 10 µV absolute tolerance against the
 floating-point IR; a mismatch is a failed simulation check, not silently
 accepted as a successful analog mapping.
 
+### Geometry-encoded fixed-weight PCB copper experiment
+
+The `pcb-copper-prototype` command explores encoding a fixed signed
+weight matrix directly into ordinary PCB copper. Each weight is represented
+by a differential pair of copper-trace conductances. The first-order model
+selects trace width and serpentine length for a uniform copper-layer
+thickness, quantizes the length, and reports the reconstructed-weight error.
+It emits a geometry report, a schematic SVG summary and an ngspice matrix
+deck. The report includes first-order input-current, trace-current and copper-
+dissipation estimates. Pass `--simulate` to run ngspice and compare the
+simulated output voltages against the quantized geometry reference.
+
+Example:
+
+    n2s pcb-copper-prototype weights.npy --input input.npy \
+      --copper-thickness-um 35 --output output/pcb-copper --simulate
+
+The current prototype goes beyond the initial geometry estimate: it generates
+serpentine resistor centerlines, endpoint pads, four-layer input/differential
+output bus routes, a distributed bus/via resistance network, two KiCad board
+representations, KiCad DRC reports, Gerber layers and Excellon drill files.
+CI also runs ideal-matrix, distributed-bus and generic finite-gain TIA
+ngspice checks plus stackup/resistance sensitivity sweeps. These are
+repeatable software/CAD validations, not fabrication signoff.
+
+Important modelling boundary: the logical-net KiCad board uses net-tie
+footprints to document intentional logical shorts. Those footprints are not
+finite-resistance devices; the distributed SPICE network is the electrical
+source of truth. The current generic TIA is a behavioural single-pole model,
+not a vendor-qualified amplifier. The current source and virtual-ground
+interfaces are still ideal in the bus-aware model. No vendor op-amp, driver,
+ADC, supply, protection network or complete analog front end has been
+selected. No extracted field-solver parasitics or physical measurements are
+available. The generated Gerber/drill files are experimental outputs and
+must not be sent for fabrication until electrical qualification, stackup
+confirmation, current/thermal review and board-house DFM are complete.
+
+
+### Run the distributed-copper circuit with your own op-amp model
+
+The example runner now executes the full distributed matrix/bus/via network
+with a model file that you supply. Save a finite 2-D weight matrix and matching
+1-D input vector as NumPy `.npy` files, then run:
+
+    python examples/pcb_copper_prototype/run_vendor_tia.py \\
+      --weights weights.npy --input input.npy \\
+      --model /path/to/vendor_model.lib --subcircuit YOUR_OPAMP_SUBCKT \\
+      --pin-order inp,inn,vplus,vminus,out \\
+      --positive-rail 2.5 --negative-rail -2.5 \\
+      --feedback-resistance 100 --feedback-capacitance 1e-12 \\
+      --output output/vendor-tia
+
+The runner checks the declared five-pin subcircuit, writes and executes the
+ngspice deck, verifies every differential operating-point voltage, checks all
+AC/transient CSV data for finite values, and writes
+`simulation_summary.json` plus the deck, log and raw response files. Change the
+pin order and supply/feedback values to match the exact model and datasheet;
+the defaults are examples, not component recommendations. Use a vendor model
+file you obtained and verified yourself. CI exercises this runner with a
+synthetic behavioural amplifier to verify the workflow, not to claim that a
+real vendor amplifier has been selected or qualified. Closed-loop AC/transient
+results do not establish loop gain, phase margin or stability.
+
 ## Roadmap
 
 - [x] Repository and project skeleton
@@ -227,6 +290,15 @@ accepted as a successful analog mapping.
 - [x] Initial SKY130 P+ poly resistor crossbar deck generation (TIA/ReLU remain ideal)
 - [x] External compact-subcircuit conductance measurement and calibrated-device crossbar mapping
 - [x] SKY130 P+ poly resistor crossbar ngspice simulation against the floating-point IR
+- [x] Initial bulk-copper geometry model for fixed differential PCB weight matrices
+- [x] Route resistor traces, endpoint pads and four-layer input/differential-output buses
+- [x] Generate distributed bus/via resistance network and ngspice validation
+- [x] Generate KiCad board variants, run KiCad DRC and export Gerber/drill artifacts in CI
+- [ ] Qualify the analog front end with a selected vendor op-amp and realistic input drivers
+- [ ] Add loop-stability, noise, transient, supply/load and thermal qualification
+- [ ] Complete graph-to-PCB mapping for activations and inter-layer interfaces
+- [ ] Extract layout parasitics, confirm stackup and obtain board-house DFM approval
+- [ ] Fabricate and bench-measure a prototype against SPICE and software references
 - [ ] Transistor-level TIA/ReLU, extracted parasitics, variability and corner characterization
 
 ## Continuous integration

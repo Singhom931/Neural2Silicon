@@ -69,6 +69,74 @@ def _constant_product_expression(input_name: str, coefficient: int) -> str:
             expression += f" {'+' if sign > 0 else '-'} {term}"
     return expression
 
+def _constant_q31_product_expression(input_name: str, multiplier: int) -> str:
+    """Build an exact signed 64-bit product using a constant Q31 CSD multiplier."""
+    if not isinstance(multiplier, int) or not 1 <= multiplier <= 0x7FFFFFFF:
+        raise ValueError("Q31 multiplier must be a positive signed-31-bit integer.")
+    terms = _csd_terms(multiplier)
+    extended = f"$signed({{{{32{{{input_name}[31]}}}}, {input_name}}})"
+    expression = ""
+    for sign, shift in terms:
+        term = extended if shift == 0 else f"({extended} <<< {shift})"
+        if not expression:
+            expression = term if sign > 0 else f"-{term}"
+        else:
+            expression += f" {'+' if sign > 0 else '-'} {term}"
+    return expression
+
+
+
+def _requantize_q31_assignments(
+    product_name: str,
+    exponent: int,
+    output_name: str,
+    prefix: str,
+) -> list[str]:
+    """Emit constant-shift round-to-nearest-even and signed INT8 saturation."""
+    shift_amount = 31 - exponent
+    magnitude = f"{prefix}_magnitude"
+    quotient = f"{prefix}_quotient"
+    rounded = f"{prefix}_rounded"
+    lines = [
+        f"    logic [63:0] {magnitude};",
+        f"    logic [63:0] {quotient};",
+        f"    logic [63:0] {rounded};",
+        f"    assign {magnitude} = {product_name}[63] ? -{product_name} : {product_name};",
+    ]
+    if shift_amount > 0:
+        round_up = f"{prefix}_round_up"
+        lines.append(f"    logic {round_up};")
+        lines.append(f"    assign {quotient} = {magnitude} >> {shift_amount};")
+        if shift_amount == 1:
+            lines.append(f"    assign {round_up} = {magnitude}[0] & {quotient}[0];")
+        else:
+            lines.append(
+                f"    assign {round_up} = {magnitude}[{shift_amount - 1}] & "
+                f"((|{magnitude}[{shift_amount - 2}:0]) | {quotient}[0]);"
+            )
+        lines.append(
+            f"    assign {rounded} = {quotient} + "
+            f"{{{{63{{1'b0}}}}, {round_up}}};"
+        )
+        overflow_condition = f"(|{rounded}[63:7])"
+    else:
+        left_shift = -shift_amount
+        overflow = f"{prefix}_overflow"
+        threshold = 127 >> left_shift
+        lines.append(f"    logic {overflow};")
+        lines.append(f"    assign {overflow} = {magnitude} > 64'd{threshold};")
+        lines.append(f"    assign {quotient} = {magnitude} << {left_shift};")
+        lines.append(f"    assign {rounded} = {quotient};")
+        overflow_condition = f"({overflow} | (|{rounded}[63:7]))"
+    lines.append(
+        f"    assign {output_name} = {overflow_condition} ? "
+        f"({product_name}[63] ? -8'sd127 : 8'sd127) : "
+        f"({product_name}[63] ? -$signed({rounded}[7:0]) : "
+        f"$signed({rounded}[7:0]));"
+    )
+    return lines
+
+
 def _validate_model(model: FixedPointModel) -> tuple[int, int]:
     if (model.weight_bits, model.activation_bits, model.accumulator_bits) != (8, 8, 32):
         raise NotImplementedError("RTL requires INT8 weights/activations and INT32 accumulators.")
@@ -177,45 +245,6 @@ def generate_verilog(model: FixedPointModel, module_name: str = "n2s_model") -> 
         f"    output logic signed [{output_features * 8 - 1}:0] out_data",
         ");",
         "",
-        "    function automatic logic signed [7:0] n2s_requantize_q31 (",
-        "        input logic signed [31:0] accumulator,",
-        "        input logic [31:0] multiplier,",
-        "        input integer exponent",
-        "    );",
-        "        logic signed [63:0] product;",
-        "        logic [63:0] magnitude, quotient, remainder_value, halfway;",
-        "        logic signed [63:0] rounded_value;",
-        "        integer shift_amount;",
-        "        begin",
-        "            product = $signed({{32{accumulator[31]}}, accumulator})",
-        "                    * $signed({32'd0, multiplier});",
-        "            magnitude = product[63] ? -product : product;",
-        "            shift_amount = 31 - exponent;",
-        "            if (shift_amount > 0) begin",
-        "                quotient = magnitude >> shift_amount;",
-        "                remainder_value = magnitude - (quotient << shift_amount);",
-        "                halfway = 64'd1 << (shift_amount - 1);",
-        "                if ((remainder_value > halfway) ||",
-        "                    ((remainder_value == halfway) && quotient[0]))",
-        "                    quotient = quotient + 64'd1;",
-        "            end else if (shift_amount < 0) begin",
-        "                if (magnitude > (64'd127 >> (-shift_amount)))",
-        "                    quotient = 64'd128;",
-        "                else",
-        "                    quotient = magnitude << (-shift_amount);",
-        "            end else begin",
-        "                quotient = magnitude;",
-        "            end",
-        "            rounded_value = product[63] ? -$signed(quotient) : $signed(quotient);",
-        "            if (rounded_value > 64'sd127)",
-        "                n2s_requantize_q31 = 8'sd127;",
-        "            else if (rounded_value < -64'sd127)",
-        "                n2s_requantize_q31 = -8'sd127;",
-        "            else",
-        "                n2s_requantize_q31 = rounded_value[7:0];",
-        "        end",
-        "    endfunction",
-        "",
     ]
 
     previous = []
@@ -261,12 +290,17 @@ def generate_verilog(model: FixedPointModel, module_name: str = "n2s_model") -> 
                     *[f"{{{{16{{{name}[15]}}}}, {name}}}" for name in products],
                 ]
                 lines.append(f"    assign {accumulator_name} = {' + '.join(terms)};")
+                multiplier = layer.requant_multipliers[output]
+                product_name = f"layer_{layer_index}_neuron_{output}_q31_product"
+                lines.append(f"    logic signed [63:0] {product_name};")
                 lines.append(
-                    f"    assign {current[output]} = n2s_requantize_q31("
-                    f"{accumulator_name}, "
-                    f"{_unsigned_literal(32, layer.requant_multipliers[output])}, "
-                    f"{layer.requant_shifts[output]});"
+                    f"    assign {product_name} = "
+                    f"{_constant_q31_product_expression(accumulator_name, multiplier)};"
                 )
+                lines.extend(_requantize_q31_assignments(
+                    product_name, layer.requant_shifts[output], current[output],
+                    f"layer_{layer_index}_neuron_{output}_requant",
+                ))
         else:
             multiplier = layer.requant_multipliers[0]
             exponent = layer.requant_shifts[0]
@@ -280,11 +314,21 @@ def generate_verilog(model: FixedPointModel, module_name: str = "n2s_model") -> 
                     )
                 else:
                     lines.append(f"    assign {pre_name} = {previous[output]};")
+                extended_name = f"{pre_name}_extended"
+                product_name = f"layer_{layer_index}_feature_{output}_q31_product"
+                lines.append(f"    logic signed [31:0] {extended_name};")
                 lines.append(
-                    f"    assign {current[output]} = n2s_requantize_q31("
-                    f"{{{{24{{{pre_name}[7]}}}}, {pre_name}}}, "
-                    f"{_unsigned_literal(32, multiplier)}, {exponent});"
+                    f"    assign {extended_name} = {{{{24{{{pre_name}[7]}}}}, {pre_name}}};"
                 )
+                lines.append(f"    logic signed [63:0] {product_name};")
+                lines.append(
+                    f"    assign {product_name} = "
+                    f"{_constant_q31_product_expression(extended_name, multiplier)};"
+                )
+                lines.extend(_requantize_q31_assignments(
+                    product_name, exponent, current[output],
+                    f"layer_{layer_index}_feature_{output}_requant",
+                ))
         lines.append("")
         previous = current
 

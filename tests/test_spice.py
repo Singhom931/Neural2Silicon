@@ -316,3 +316,196 @@ def test_sky130_crossbar_rejects_layer_voltage_above_device_model_range(tmp_path
             pdk_root=tmp_path,
             v_ref=0.1,
         )
+
+
+def test_vendor_tia_ac_summary_reports_transimpedance_and_minus_3db_bandwidth():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_ac_response
+
+    frequency = np.array([1.0, 10.0, 100.0, 1_000.0, 10_000.0])
+    magnitude = np.array([1.0, 1.0, 1.0, 1 / np.sqrt(2), 0.1])
+    report = summarize_vendor_tia_ac_response(
+        frequency, magnitude, input_current_a=1e-6
+    )
+
+    assert report["schema"] == "n2s.vendor-tia-ac-summary/v1"
+    assert report["low_frequency_transimpedance_ohm"] == pytest.approx(1e6)
+    assert report["minus_3db_bandwidth_hz"] == pytest.approx(1_000.0)
+    assert report["peak_transimpedance_ohm"] == pytest.approx(1e6)
+    assert report["peaking_db"] == pytest.approx(0.0, abs=1e-9)
+    assert "not loop gain" in report["measurement_scope"]
+
+
+def test_vendor_tia_ac_summary_reports_missing_bandwidth_crossing():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_ac_response
+
+    report = summarize_vendor_tia_ac_response(
+        np.array([1.0, 10.0, 100.0]),
+        np.array([1.0, 0.95, 0.9]),
+        input_current_a=1e-6,
+    )
+    assert report["minus_3db_bandwidth_hz"] is None
+
+
+def test_vendor_tia_ac_summary_rejects_invalid_sweeps():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_ac_response
+
+    with pytest.raises(ValueError, match="strictly increasing"):
+        summarize_vendor_tia_ac_response(
+            np.array([1.0, 10.0, 10.0]),
+            np.array([1.0, 0.8, 0.5]),
+            input_current_a=1e-6,
+        )
+    with pytest.raises(ValueError, match="positive"):
+        summarize_vendor_tia_ac_response(
+            np.array([1.0, 10.0, 100.0]),
+            np.array([1.0, 0.8, 0.5]),
+            input_current_a=0,
+        )
+
+
+def test_vendor_tia_transient_summary_reports_overshoot_and_settling():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_transient_response
+
+    time = np.array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9], dtype=np.float64) * 1e-6
+    voltage = np.array([0.0, -0.5, -1.1, -1.04, -1.01, -1.0, -1.0, -1.0, -1.0, -1.0])
+    report = summarize_vendor_tia_transient_response(time, voltage)
+
+    assert report["schema"] == "n2s.vendor-tia-transient-summary/v1"
+    assert report["final_output_voltage_v"] == pytest.approx(-1.0)
+    assert report["peak_absolute_output_voltage_v"] == pytest.approx(1.1)
+    assert report["overshoot_percent"] == pytest.approx(10.0)
+    assert report["settling_time_s"] == pytest.approx(4e-6)
+
+
+def test_vendor_tia_transient_summary_rejects_nonsettling_or_invalid_data():
+    from n2s.backend.pcb_frontend import summarize_vendor_tia_transient_response
+
+    with pytest.raises(ValueError, match="strictly increasing"):
+        summarize_vendor_tia_transient_response(
+            np.array([0.0, 1.0, 1.0]),
+            np.array([0.0, -0.5, -1.0]),
+        )
+    with pytest.raises(ValueError, match="non-zero"):
+        summarize_vendor_tia_transient_response(
+            np.array([0.0, 1.0, 2.0]),
+            np.zeros(3),
+        )
+
+
+
+def test_feedback_resistor_thermal_noise_estimate_and_scaling():
+    from n2s.backend.pcb_frontend import estimate_feedback_resistor_thermal_noise
+
+    result = estimate_feedback_resistor_thermal_noise(10_000.0, 20_000.0)
+    assert result["schema"] == "n2s.feedback-resistor-thermal-noise/v1"
+    assert result["output_voltage_noise_density_v_per_sqrt_hz"] == pytest.approx(
+        (4 * 1.380649e-23 * 300.0 * 10_000.0) ** 0.5
+    )
+    assert result["integrated_output_voltage_noise_rms_v"] == pytest.approx(
+        result["output_voltage_noise_density_v_per_sqrt_hz"] * 20_000.0**0.5
+    )
+    doubled_r = estimate_feedback_resistor_thermal_noise(40_000.0, 20_000.0)
+    assert doubled_r["output_voltage_noise_density_v_per_sqrt_hz"] == pytest.approx(
+        2 * result["output_voltage_noise_density_v_per_sqrt_hz"]
+    )
+    assert doubled_r["equivalent_input_current_noise_density_a_per_sqrt_hz"] == pytest.approx(
+        result["equivalent_input_current_noise_density_a_per_sqrt_hz"] / 2
+    )
+    assert "not total TIA noise" in result["scope"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"resistance_ohm": 0.0, "bandwidth_hz": 1.0},
+        {"resistance_ohm": 1.0, "bandwidth_hz": 0.0},
+        {"resistance_ohm": float("nan"), "bandwidth_hz": 1.0},
+        {"resistance_ohm": 1.0, "bandwidth_hz": 1.0, "temperature_k": -1.0},
+    ],
+)
+def test_feedback_resistor_thermal_noise_rejects_invalid_inputs(kwargs):
+    from n2s.backend.pcb_frontend import estimate_feedback_resistor_thermal_noise
+
+    with pytest.raises(ValueError, match="finite and positive"):
+        estimate_feedback_resistor_thermal_noise(**kwargs)
+
+
+def test_standalone_vendor_tia_report_records_exact_model_provenance(tmp_path):
+    import hashlib
+    from n2s.backend.pcb_frontend import generate_vendor_opamp_tia_characterization_deck
+
+    model = tmp_path / "vendor.lib"
+    model.write_bytes(b".subckt TESTAMP inp inn vplus vminus out\n.ends TESTAMP\n")
+    _deck, report = generate_vendor_opamp_tia_characterization_deck(
+        str(model), "TESTAMP"
+    )
+    assert report["model_sha256"] == hashlib.sha256(model.read_bytes()).hexdigest()
+    assert report["model_size_bytes"] == model.stat().st_size
+    assert report["model_provenance"].startswith("SHA-256")
+
+def test_loop_gain_summary_reports_stable_single_pole_margins():
+    from n2s.backend.pcb_frontend import summarize_loop_gain_response
+
+    frequency = np.logspace(-2, 4, 601)
+    return_ratio = 10.0 / (1.0 + 1j * frequency / 10.0)
+    report = summarize_loop_gain_response(frequency, return_ratio)
+
+    assert report["schema"] == "n2s.loop-gain-margin-summary/v1"
+    assert len(report["gain_crossovers"]) == 1
+    assert report["worst_phase_margin_deg"] == pytest.approx(95.7, abs=1.0)
+    assert report["phase_crossovers"] == []
+    assert report["gain_crossover_in_measured_range"] is True
+    assert "does not perform" in report["limitations"][0]
+
+
+def test_loop_gain_summary_detects_negative_phase_margin():
+    from n2s.backend.pcb_frontend import summarize_loop_gain_response
+
+    frequency = np.logspace(-2, 5, 1401)
+    s1 = 1.0 + 1j * frequency / 1.0
+    s2 = 1.0 + 1j * frequency / 10.0
+    s3 = 1.0 + 1j * frequency / 100.0
+    return_ratio = 1e6 / (s1 * s2 * s3)
+    report = summarize_loop_gain_response(frequency, return_ratio)
+
+    assert report["gain_crossovers"]
+    assert report["worst_phase_margin_deg"] < 0.0
+    assert report["phase_crossovers"]
+    assert report["worst_gain_margin_db"] < 0.0
+
+
+def test_loop_gain_summary_does_not_duplicate_exact_sample_crossovers():
+    from n2s.backend.pcb_frontend import summarize_loop_gain_response
+
+    frequency = np.array([1.0, 10.0, 100.0])
+    # Both 0 dB and -180 degrees occur exactly at the middle sample.
+    return_ratio = np.array([
+        2.0 * np.exp(1j * np.deg2rad(-90.0)),
+        1.0 * np.exp(1j * np.deg2rad(-180.0)),
+        0.5 * np.exp(1j * np.deg2rad(-270.0)),
+    ])
+    report = summarize_loop_gain_response(frequency, return_ratio)
+
+    assert len(report["gain_crossovers"]) == 1
+    assert report["gain_crossovers"][0]["frequency_hz"] == pytest.approx(10.0)
+    assert report["gain_crossovers"][0]["phase_margin_deg"] == pytest.approx(0.0)
+    assert len(report["phase_crossovers"]) == 1
+    assert report["phase_crossovers"][0]["frequency_hz"] == pytest.approx(10.0)
+    assert report["phase_crossovers"][0]["gain_margin_db"] == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(
+    ("frequency", "return_ratio", "message"),
+    [
+        ([1.0, 2.0], [1 + 0j, 0.5 + 0j], "at least three"),
+        ([1.0, 2.0, 3.0], [1 + 0j, complex(float("nan"), 0), 0.2 + 0j], "finite"),
+        ([1.0, 2.0, 2.0], [2 + 0j, 1 + 0j, 0.5 + 0j], "strictly increasing"),
+        ([1.0, 2.0, 3.0], [1 + 0j, 0j, 0.2 + 0j], "non-zero"),
+    ],
+)
+def test_loop_gain_summary_rejects_invalid_samples(frequency, return_ratio, message):
+    from n2s.backend.pcb_frontend import summarize_loop_gain_response
+
+    with pytest.raises(ValueError, match=message):
+        summarize_loop_gain_response(np.asarray(frequency), np.asarray(return_ratio))
+
