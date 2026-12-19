@@ -139,6 +139,7 @@ jobs:
             --output artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.step
           python scripts/ci/inspect_q3d_step_geometry.py \
             --step artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.step \
+            --resistor-routes artifacts/pcb-copper/generated/resistor_routes.json \
             --output artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.inspection.json
       - name: Generate and synthesize demo hardware
         run: python scripts/ci/synthesize_demo_hardware.py
