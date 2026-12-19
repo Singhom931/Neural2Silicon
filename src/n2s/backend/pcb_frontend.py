@@ -3048,6 +3048,44 @@ def run_coupled_multi_loop_reference_analysis(
     }.items():
         if isinstance(value, bool) or not math.isfinite(float(value)) or value < 0:
             raise ValueError(f"{name} must be finite and non-negative.")
+    # Audit each generated deck's basis excitation before invoking the simulator.
+    # The runner must not trust mutable metadata when the actual deck has been
+    # swapped, duplicated, or changed to excite multiple ports.
+    for column, deck_text in enumerate(decks):
+        source_states: dict[str, str] = {}
+        for raw_line in deck_text.splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("*"):
+                continue
+            tokens = line.split()
+            if tokens[0].casefold().startswith("vtest_"):
+                if len(tokens) != 7 or tokens[3].casefold() != "dc" or tokens[5].casefold() != "ac":
+                    raise ValueError(f"Excitation deck {column+1} contains a malformed test source.")
+                reference = tokens[0].casefold()
+                if reference in source_states:
+                    raise ValueError(f"Excitation deck {column+1} contains duplicate test source {tokens[0]}.")
+                try:
+                    dc_value = float(tokens[4])
+                    ac_value = float(tokens[6])
+                except ValueError:
+                    raise ValueError(f"Excitation deck {column+1} contains non-numeric test-source values.") from None
+                if not math.isfinite(dc_value) or not math.isfinite(ac_value) or dc_value != 0.0:
+                    raise ValueError(f"Excitation deck {column+1} must keep test sources at zero DC.")
+                source_states[reference] = tokens[1].casefold() + "|" + tokens[2].casefold() + "|" + format(ac_value, ".16g")
+        expected_states = {
+            f"vtest_{index+1}": f"inj_{index+1}|0|{1.0 if index == column else 0.0:.16g}"
+            for index in range(dimension)
+        }
+        if source_states != expected_states:
+            raise ValueError(
+                f"Excitation deck {column+1} does not contain exactly its declared unit-basis source state."
+            )
+        for row in range(dimension):
+            if not any(
+                line.strip().casefold().startswith(f"b_return_{row+1} ")
+                for line in deck_text.splitlines()
+            ):
+                raise ValueError(f"Excitation deck {column+1} is missing returned port {row+1}.")
     names = tuple(f"loop_{index+1}" for index in range(dimension))
     order = names if elimination_order is None else elimination_order
     if (
