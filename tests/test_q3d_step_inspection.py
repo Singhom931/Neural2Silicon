@@ -258,6 +258,91 @@ def test_front_copper_route_mapping_rejects_ambiguous_or_out_of_tolerance_match(
         )
 
 
+def test_bus_net_groups_map_to_unique_step_copper_solids():
+    inspector = _load()
+    z_by_layer = {
+        "B.Cu": [-0.035, 0.0],
+        "In1.Cu": [1.295, 1.33],
+        "In2.Cu": [0.2, 0.235],
+    }
+    products = [{
+        "product_name": "crossbar_copper",
+        "solid_entity_ids": [101, 102, 103, 104, 105, 106],
+    }]
+    records = []
+    segments = []
+    solid_id = 101
+    for layer_index, (layer, z_signature) in enumerate(z_by_layer.items()):
+        for net_index in range(2):
+            x0 = layer_index * 100.0 + net_index * 20.0
+            y0 = 10.0 + layer_index * 30.0
+            expected = {
+                "x_min_mm": x0 - 0.15,
+                "x_max_mm": x0 + 10.15,
+                "y_min_mm": -(y0 + 0.15),
+                "y_max_mm": -(y0 - 0.15),
+            }
+            records.append({
+                "entity_id": solid_id,
+                "referenced_z_coordinates_mm": z_signature,
+                "topology_vertex_envelope_mm": expected,
+            })
+            segments.append({
+                "segment_id": f"{layer}_NET_{net_index}_SEG",
+                "net": f"{layer}_NET_{net_index}",
+                "layer": layer,
+                "role": "branch",
+                "width_mm": 0.3,
+                "start_mm": [x0, y0],
+                "end_mm": [x0 + 10.0, y0],
+            })
+            solid_id += 1
+    report = inspector._match_bus_net_groups_to_step_solids(
+        products,
+        records,
+        {"schema": "n2s.pcb-copper-bus-routes/v2", "segments": segments},
+        "c" * 64,
+    )
+    assert report["status"] == "unique_net_group_geometric_matches"
+    assert report["net_group_count"] == 6
+    assert report["matched_net_group_count"] == 6
+    assert report["unique_solid_count"] == 6
+    assert len({item["solid_entity_id"] for item in report["matches"]}) == 6
+
+
+def test_bus_net_group_mapping_rejects_ambiguous_solid_candidates():
+    inspector = _load()
+    products = [{"product_name": "crossbar_copper", "solid_entity_ids": [101, 102]}]
+    records = [
+        {
+            "entity_id": solid_id,
+            "referenced_z_coordinates_mm": [-0.035, 0.0],
+            "topology_vertex_envelope_mm": {
+                "x_min_mm": -0.15, "x_max_mm": 10.15,
+                "y_min_mm": -10.15, "y_max_mm": -9.85,
+            },
+        }
+        for solid_id in (101, 102)
+    ]
+    manifest = {
+        "schema": "n2s.pcb-copper-bus-routes/v2",
+        "segments": [{
+            "segment_id": "VIN_0_BRANCH",
+            "net": "VIN_0",
+            "layer": "B.Cu",
+            "role": "branch",
+            "width_mm": 0.3,
+            "start_mm": [0.0, 10.0],
+            "end_mm": [10.0, 10.0],
+        }],
+    }
+    with pytest.raises(ValueError, match="ambiguous"):
+        inspector._match_bus_net_groups_to_step_solids(
+            products, records, manifest, "d" * 64,
+            minimum_runner_up_margin_mm=0.01,
+        )
+
+
 def test_product_inventory_reports_z_signature_counts():
     attach = _load()._attach_product_z_signatures
     products = [{"solid_entity_ids": [101, 102, 103]}]
