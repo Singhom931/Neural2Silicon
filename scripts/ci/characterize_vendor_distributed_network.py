@@ -155,7 +155,7 @@ assert passive_coupling_graph["pairwise_path_count"] == expected_pair_count
 assert len(passive_coupling_graph["pairwise_shortest_paths"]) == expected_pair_count
 assert passive_coupling_graph["all_feedback_summing_nodes_passively_coupled"] is True
 (root / "feedback_topology_audit.json").write_text(
-    json.dumps(feedback_audit, indent=2) + "\\n", encoding="utf-8"
+    json.dumps(feedback_audit, indent=2) + "\n", encoding="utf-8"
 )
 series_injection_results = []
 series_injection_ac_results = []
