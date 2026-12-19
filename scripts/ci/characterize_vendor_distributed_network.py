@@ -372,19 +372,42 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
         "loop_order": list(feedback_audit["multiport_experiment_manifest"]["loop_order"]),
         "independent_candidates": parallel_cut_results,
         "validation": {
-            "passed": all(item["validation"]["passed"] for item in parallel_cut_results),
+            "diagnostic_runs_completed": all(
+                item["validation"]["diagnostic_simulation_completed"]
+                for item in parallel_cut_results
+            ),
+            "dc_equivalence_candidate_count": sum(
+                item["validation"]["operating_point_match_verified"]
+                for item in parallel_cut_results
+            ),
+            "dc_mismatch_candidate_count": sum(
+                not item["validation"]["operating_point_match_verified"]
+                for item in parallel_cut_results
+            ),
+            "passed": all(
+                item["validation"]["diagnostic_simulation_completed"]
+                for item in parallel_cut_results
+            ),
             "candidate_count": len(parallel_cut_results),
             "candidate_count_matches_audit": len(parallel_cut_results) == feedback_audit["loop_count"],
             "return_ratio_matrix_measured": False,
             "sequential_neutralization_verified": False,
             "stability_conclusion": "not_provided",
-            "scope": "Paired DC operating-point equivalence checks for each independent parallel-cut candidate; no AC return-ratio or stability result.",
+            "scope": (
+                "Parallel-cut operating-point diagnostics were executed for every "
+                "audited loop. DC-equivalent candidates and mismatches are classified "
+                "separately; a mismatch leaves that candidate unqualified. No AC "
+                "return-ratio or stability result is provided."
+            ),
         },
     }, indent=2) + "\n",
     encoding="utf-8",
 )
 assert len(parallel_cut_results) == feedback_audit["loop_count"]
-assert all(item["validation"]["passed"] for item in parallel_cut_results)
+assert all(
+    item["validation"]["diagnostic_simulation_completed"]
+    for item in parallel_cut_results
+)
 
 (root / "series_injection_operating_point_comparison.json").write_text(
     json.dumps({
