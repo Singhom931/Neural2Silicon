@@ -147,6 +147,7 @@ assert all(math.isfinite(value) for value in operating_points.values())
 feedback_audit = audit_vendor_tia_feedback_topology(deck, report)
 series_injection_results = []
 series_injection_ac_results = []
+parallel_cut_results = []
 for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
     injected_deck, injection_report = generate_vendor_tia_series_voltage_injection_deck(
         deck, report, selected_loop["loop_id"], ac_injection_voltage_v=0.1
@@ -187,6 +188,47 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
         paired_operating_point["current_comparison"],
     )
     assert injection_report["dc_feedback_connectivity_preserved_by_zero_volt_series_source"] is True
+
+    # Also exercise the distinct parallel-cut candidate. The high-value DC
+    # restoration resistor is not assumed equivalent: compare its operating
+    # point explicitly against the original deck before interpreting its AC
+    # source measurements.
+    cut_deck, cut_report = generate_vendor_tia_voltage_injection_cut_deck(
+        deck, report, selected_loop["loop_id"],
+        dc_restoration_resistance_ohm=2e9, ac_injection_voltage_v=0.1,
+    )
+    cut_nodes = list(dict.fromkeys([
+        *report["output_nodes"],
+        selected_loop["candidate_break_port"]["terminal_positive"],
+        selected_loop["candidate_break_port"]["terminal_negative"],
+    ]))
+    cut_comparison = run_vendor_tia_operating_point_comparison(
+        deck, cut_deck, cut_nodes,
+        root / "parallel-cut-operating-point" / selected_loop["loop_id"],
+        absolute_tolerance_v=1e-6, relative_tolerance=1e-5,
+    )
+    assert cut_comparison["simulation_performed"] is True
+    assert cut_report["simulation_performed"] is False
+    cut_report["operating_point_comparison"] = cut_comparison
+    cut_report["operating_point_match_verified"] = bool(
+        cut_comparison["operating_point_match_verified"]
+    )
+    cut_report["return_ratio_measured"] = False
+    cut_report["stability_conclusion"] = "not_provided"
+    assert cut_report["operating_point_match_verified"], (
+        selected_loop["loop_id"], cut_comparison["comparison"]
+    )
+    parallel_cut_results.append({
+        "loop_id": selected_loop["loop_id"],
+        "candidate_deck": cut_report,
+        "comparison": cut_comparison,
+        "validation": {
+            "passed": True,
+            "operating_point_match_verified": True,
+            "return_ratio_measured": False,
+            "stability_conclusion": "not_provided",
+        },
+    })
 
     # Execute the candidate AC deck independently after the DC-preservation
     # gate. Validate the measured series-source voltage polarity/amplitude and
@@ -311,6 +353,26 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
             ),
         },
     })
+(root / "parallel_cut_operating_point_comparison.json").write_text(
+    json.dumps({
+        "schema": "n2s.distributed-copper-parallel-cut-op-validation/v1",
+        "loop_order": list(feedback_audit["multiport_experiment_manifest"]["loop_order"]),
+        "independent_candidates": parallel_cut_results,
+        "validation": {
+            "passed": all(item["validation"]["passed"] for item in parallel_cut_results),
+            "candidate_count": len(parallel_cut_results),
+            "candidate_count_matches_audit": len(parallel_cut_results) == feedback_audit["loop_count"],
+            "return_ratio_matrix_measured": False,
+            "sequential_neutralization_verified": False,
+            "stability_conclusion": "not_provided",
+            "scope": "Paired DC operating-point equivalence checks for each independent parallel-cut candidate; no AC return-ratio or stability result.",
+        },
+    }, indent=2) + "\n",
+    encoding="utf-8",
+)
+assert len(parallel_cut_results) == feedback_audit["loop_count"]
+assert all(item["validation"]["passed"] for item in parallel_cut_results)
+
 (root / "series_injection_operating_point_comparison.json").write_text(
     json.dumps({
         "schema": "n2s.distributed-copper-series-injection-op-validation/v2",
