@@ -2384,7 +2384,9 @@ def generate_vendor_tia_series_voltage_injection_deck(
                 f"let tia_series_injection_voltage = v({positive}) - v({internal_node})",
                 f"let tia_series_injection_current = i({source_ref})",
                 f"let tia_series_feedback_current = {feedback_current_expression}",
-                f'wrdata vendor_tia_series_injection_{loop_id}_ac.dat tia_series_injection_voltage tia_series_injection_current tia_series_feedback_current',
+                f'wrdata vendor_tia_series_injection_{loop_id}_voltage_ac.dat tia_series_injection_voltage',
+                f'wrdata vendor_tia_series_injection_{loop_id}_source_current_ac.dat tia_series_injection_current',
+                f'wrdata vendor_tia_series_injection_{loop_id}_feedback_current_ac.dat tia_series_feedback_current',
             ])
             continue
         output.append(raw_line)
@@ -2564,8 +2566,15 @@ def validate_vendor_tia_series_voltage_injection_candidate(
             f"{feedback_current_expression}"
         ).casefold(),
         (
-            f"wrdata vendor_tia_series_injection_{selected['loop_id']}_ac.dat "
-            "tia_series_injection_voltage tia_series_injection_current "
+            f"wrdata vendor_tia_series_injection_{selected['loop_id']}_voltage_ac.dat "
+            "tia_series_injection_voltage"
+        ).casefold(),
+        (
+            f"wrdata vendor_tia_series_injection_{selected['loop_id']}_source_current_ac.dat "
+            "tia_series_injection_current"
+        ).casefold(),
+        (
+            f"wrdata vendor_tia_series_injection_{selected['loop_id']}_feedback_current_ac.dat "
             "tia_series_feedback_current"
         ).casefold(),
     ]
