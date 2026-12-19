@@ -167,28 +167,40 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
     ac_log = ac_run.stdout + "\n" + ac_run.stderr
     (ac_dir / "ngspice.log").write_text(ac_log, encoding="utf-8")
     assert ac_run.returncode == 0, (selected_loop["loop_id"], ac_log)
-    ac_data_path = ac_dir / (
-        f"vendor_tia_series_injection_{selected_loop['loop_id']}_ac.dat"
-    )
-    ac_data = parse_ngspice_complex_ac_wrdata(
-        ac_data_path,
-        vector_names=(
-            "tia_series_injection_voltage",
-            "tia_series_injection_current",
-            "tia_series_feedback_current",
+    vector_files = {
+        "tia_series_injection_voltage": ac_dir / (
+            f"vendor_tia_series_injection_{selected_loop['loop_id']}_voltage_ac.dat"
         ),
+        "tia_series_injection_current": ac_dir / (
+            f"vendor_tia_series_injection_{selected_loop['loop_id']}_source_current_ac.dat"
+        ),
+        "tia_series_feedback_current": ac_dir / (
+            f"vendor_tia_series_injection_{selected_loop['loop_id']}_feedback_current_ac.dat"
+        ),
+    }
+    parsed_vectors = {
+        name: parse_ngspice_complex_ac_wrdata(path, vector_names=(name,))
+        for name, path in vector_files.items()
+    }
+    ac_frequency = np.asarray(
+        parsed_vectors["tia_series_injection_voltage"]["frequency_hz"],
+        dtype=np.float64,
     )
-    ac_frequency = np.asarray(ac_data["frequency_hz"], dtype=np.float64)
+    for name, parsed in parsed_vectors.items():
+        if not np.array_equal(
+            np.asarray(parsed["frequency_hz"], dtype=np.float64), ac_frequency
+        ):
+            raise ValueError(f"Series-injection AC vector {name} uses a different frequency grid.")
     injected_voltage = np.asarray(
-        ac_data["phasors"]["tia_series_injection_voltage"],
+        parsed_vectors["tia_series_injection_voltage"]["phasors"]["tia_series_injection_voltage"],
         dtype=np.complex128,
     )
     injected_current = np.asarray(
-        ac_data["phasors"]["tia_series_injection_current"],
+        parsed_vectors["tia_series_injection_current"]["phasors"]["tia_series_injection_current"],
         dtype=np.complex128,
     )
     feedback_current = np.asarray(
-        ac_data["phasors"]["tia_series_feedback_current"],
+        parsed_vectors["tia_series_feedback_current"]["phasors"]["tia_series_feedback_current"],
         dtype=np.complex128,
     )
     expected_injection_voltage = np.full(
