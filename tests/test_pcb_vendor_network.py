@@ -2932,20 +2932,31 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
         result["positive_terminal"], result["injection_node"], "DC", "0"
     ]
     assert devices[source][5:] == ["AC", "0.25"]
+    sense_by_branch = {
+        item["feedback_reference"].casefold(): item
+        for item in result["feedback_sense_sources"]
+    }
     for branch in selected["candidate_break_port"]["branches"]:
         tokens = devices[branch["reference"].casefold()]
-        assert result["injection_node"].casefold() in [tokens[1].casefold(), tokens[2].casefold()]
+        sense = sense_by_branch[branch["reference"].casefold()]
+        assert sense["sense_node"].casefold() in [tokens[1].casefold(), tokens[2].casefold()]
+        assert result["injection_node"].casefold() in [
+            devices[sense["reference"].casefold()][1].casefold(),
+            devices[sense["reference"].casefold()][2].casefold(),
+        ] or result["negative_terminal"].casefold() in [
+            devices[sense["reference"].casefold()][1].casefold(),
+            devices[sense["reference"].casefold()][2].casefold(),
+        ]
     for loop in audited["loops"][1:]:
         for branch in loop["candidate_break_port"]["branches"]:
             assert branch["reference"].casefold() in devices
     expected_current_terms = []
-    for branch in selected["candidate_break_port"]["branches"]:
-        if branch["node_a"].casefold() == result["positive_terminal"].casefold():
-            expected_current_terms.append(f"@{branch['reference']}[i]")
-        else:
-            assert branch["node_b"].casefold() == result["positive_terminal"].casefold()
-            expected_current_terms.append(f"-@{branch['reference']}[i]")
-    expected_current_expression = " + ".join(expected_current_terms).replace("+ -", "- ")
+    for sense in result["feedback_sense_sources"]:
+        expected_current_terms.append(
+            f"i({sense['reference']})" if sense["current_sign"] == "+"
+            else f"-i({sense['reference']})"
+        )
+    expected_current_expression = " + ".join(expected_current_terms)
     assert result["feedback_current_kcl_expression"] == expected_current_expression
     assert f"let tia_series_feedback_current = {expected_current_expression}" in generated
     assert len(result["feedback_sense_sources"]) == len(
