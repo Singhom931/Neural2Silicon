@@ -544,6 +544,139 @@ def _match_bus_net_groups_to_step_solids(
 
 
 
+
+def _match_endpoint_centres_to_pad_product(
+    product_inventory: list[dict[str, Any]],
+    solid_records: list[dict[str, Any]],
+    resistor_routes: dict[str, Any],
+    bus_manifest: dict[str, Any],
+    *,
+    coordinate_tolerance_mm: float = 0.03,
+    minimum_solids_per_endpoint: int = 2,
+) -> dict[str, Any]:
+    """Validate 64 plated endpoint centres against the STEP pad product clusters."""
+    if resistor_routes.get("schema") != "n2s.pcb-copper-centerline-routes/v2":
+        raise ValueError("Unsupported resistor route manifest schema for endpoint check.")
+    if bus_manifest.get("schema") != "n2s.pcb-copper-bus-routes/v1":
+        raise ValueError("Unsupported bus manifest schema for endpoint check.")
+    vias = bus_manifest.get("vias")
+    if not isinstance(vias, list) or not vias:
+        raise ValueError("Bus manifest has no endpoint vias.")
+
+    pad_solid_ids = {
+        solid_id
+        for product in product_inventory
+        if product.get("product_name") == "crossbar_pad"
+        for solid_id in product.get("solid_entity_ids", [])
+    }
+    pad_solids = [
+        record for record in solid_records
+        if record.get("entity_id") in pad_solid_ids
+        and record.get("topology_vertex_envelope_mm") is not None
+    ]
+    if not pad_solids:
+        raise ValueError("No topological vertex envelopes found for STEP pad product.")
+
+    # Expected hole/pad centres are carried by the bus via manifest and are
+    # cross-checked against both resistor route terminals using stable pad IDs.
+    terminals_by_pad: dict[str, dict[str, Any]] = {}
+    for route in resistor_routes.get("routes", []):
+        for terminal in route.get("terminals", []):
+            pad_id = terminal.get("pad_id")
+            if not isinstance(pad_id, str) or pad_id in terminals_by_pad:
+                raise ValueError("Resistor terminal pad IDs are missing or duplicated.")
+            terminals_by_pad[pad_id] = terminal
+
+    endpoint_results: list[dict[str, Any]] = []
+    matched_pad_solids: set[int] = set()
+    seen_pad_ids: set[str] = set()
+    for via in vias:
+        pad_id = via.get("pad_id")
+        via_id = via.get("via_id")
+        center = via.get("center_mm")
+        if not isinstance(pad_id, str) or not pad_id or pad_id in seen_pad_ids:
+            raise ValueError("Via manifest contains a missing or duplicate pad_id.")
+        seen_pad_ids.add(pad_id)
+        if not isinstance(via_id, str) or not via_id:
+            raise ValueError(f"Endpoint {pad_id} has no via_id.")
+        if not isinstance(center, list) or len(center) != 2:
+            raise ValueError(f"Endpoint {pad_id} has malformed centre coordinates.")
+        terminal = terminals_by_pad.get(pad_id)
+        if terminal is None:
+            raise ValueError(f"Endpoint via {via_id} has no resistor terminal counterpart.")
+        terminal_center = terminal.get("center_mm")
+        if not isinstance(terminal_center, list) or len(terminal_center) != 2:
+            raise ValueError(f"Resistor terminal {pad_id} has malformed centre coordinates.")
+        if any(abs(float(center[i]) - float(terminal_center[i])) > 1e-7 for i in range(2)):
+            raise ValueError(f"Via and resistor terminal coordinates disagree for {pad_id}.")
+
+        expected_x, expected_step_y = float(center[0]), -float(center[1])
+        local_matches: list[tuple[float, dict[str, Any]]] = []
+        for record in pad_solids:
+            envelope = record["topology_vertex_envelope_mm"]
+            # Pad solids share XY centre, but individual annular/barrel solids
+            # differ in Z and radial extent. Use their XY envelope centre.
+            x_c = (float(envelope["x_min_mm"]) + float(envelope["x_max_mm"])) / 2.0
+            y_c = (float(envelope["y_min_mm"]) + float(envelope["y_max_mm"])) / 2.0
+            error = math.hypot(x_c - expected_x, y_c - expected_step_y)
+            if error <= coordinate_tolerance_mm:
+                local_matches.append((error, record))
+        local_matches.sort(key=lambda item: (item[0], item[1]["entity_id"]))
+        if len(local_matches) < minimum_solids_per_endpoint:
+            raise ValueError(
+                f"Endpoint {pad_id} has only {len(local_matches)} STEP pad solids "
+                f"within {coordinate_tolerance_mm:.3f} mm; expected at least "
+                f"{minimum_solids_per_endpoint}."
+            )
+        solid_ids = [record["entity_id"] for _, record in local_matches]
+        matched_pad_solids.update(solid_ids)
+        endpoint_results.append({
+            "pad_id": pad_id,
+            "via_id": via_id,
+            "route_id": via.get("route_id"),
+            "net": via.get("net"),
+            "target_bus_layer": via.get("target_bus_layer"),
+            "expected_step_center_mm": [expected_x, expected_step_y],
+            "matching_pad_solid_count": len(solid_ids),
+            "matching_pad_solid_entity_ids": sorted(solid_ids),
+            "maximum_center_error_mm": max(error for error, _ in local_matches),
+            "pad_diameter_mm": float(via.get("diameter_mm")),
+            "drill_diameter_mm": float(via.get("drill_mm")),
+        })
+
+    if set(terminals_by_pad) != seen_pad_ids:
+        missing = sorted(set(terminals_by_pad) - seen_pad_ids)
+        extra = sorted(seen_pad_ids - set(terminals_by_pad))
+        raise ValueError(f"Via/terminal pad-ID coverage differs; missing={missing}, extra={extra}.")
+    return {
+        "schema": "n2s.q3d-endpoint-pad-step-cluster-mapping/v1",
+        "status": "all_endpoint_centres_have_pad_product_clusters",
+        "coordinate_transform": {
+            "step_x_mm": "board_x_mm",
+            "step_y_mm": "-board_y_mm",
+        },
+        "coordinate_tolerance_mm": coordinate_tolerance_mm,
+        "minimum_solids_per_endpoint": minimum_solids_per_endpoint,
+        "endpoint_count": len(endpoint_results),
+        "matched_endpoint_count": len(endpoint_results),
+        "unique_pad_id_count": len(seen_pad_ids),
+        "matched_pad_solid_count_union": len(matched_pad_solids),
+        "pad_product_solid_count": len(pad_solid_ids),
+        "unassociated_pad_solid_entity_ids": sorted(pad_solid_ids - matched_pad_solids),
+        "maximum_observed_center_error_mm": max(
+            item["maximum_center_error_mm"] for item in endpoint_results
+        ),
+        "endpoints": sorted(endpoint_results, key=lambda item: item["pad_id"]),
+        "scope": (
+            "Endpoint XY centre cluster correspondence only. Multiple STEP solids can "
+            "represent the pad annulus, through-hole plating and layer intersections. "
+            "This does not identify each sub-solid's physical role, prove plated barrel "
+            "continuity, terminal assignment, connectivity or resistance."
+        ),
+    }
+
+
+
 def _attach_product_z_signatures(
     product_inventory: list[dict[str, Any]],
     solid_records: list[dict[str, Any]],
@@ -678,6 +811,13 @@ def inspect_step_solids(
             json.loads(bus_raw.decode("utf-8")),
             bus_manifest_sha256,
         )
+        resistor_raw_for_pads = Path(resistor_routes_path).read_bytes() if resistor_routes_path else b""
+        endpoint_pad_mapping = _match_endpoint_centres_to_pad_product(
+            product_shape_inventory,
+            solid_records,
+            json.loads(resistor_raw_for_pads.decode("utf-8")),
+            json.loads(bus_raw.decode("utf-8")),
+        )
     all_solid_ids = {record["entity_id"] for record in solid_records}
     product_representation_solid_count, unmapped_solid_ids = (
         _product_solid_coverage(product_shape_inventory, all_solid_ids)
@@ -703,6 +843,7 @@ def inspect_step_solids(
         "unmapped_solid_entity_ids": unmapped_solid_ids,
         "resistor_route_geometry_mapping": route_mapping,
         "bus_net_group_geometry_mapping": bus_mapping,
+        "endpoint_pad_cluster_mapping": endpoint_pad_mapping if bus_mapping is not None else None,
         "entity_type_counts": dict(Counter(kind for kind, _ in entities.values())),
         "referenced_surface_type_counts": dict(surface_counts),
         "referenced_z_coordinate_values_mm": z_coordinates,
