@@ -368,6 +368,78 @@ def summarize_vendor_tia_transient_response(
     }
 
 
+def summarize_vendor_tia_pulse_response(
+    time_s: np.ndarray,
+    output_voltage_v: np.ndarray,
+    *,
+    pulse_start_s: float,
+    pulse_end_s: float,
+    settling_tolerance_fraction: float = 0.02,
+    baseline_window_fraction: float = 0.1,
+) -> dict[str, Any]:
+    """Summarize a finite-pulse response against its pre-pulse baseline.
+
+    Reports the baseline, peak excursion, peak time, and recovery time after
+    pulse end. Recovery is measured against a band scaled to the peak excursion,
+    avoiding division by a near-zero final baseline. This is not a step-response
+    overshoot or a loop-stability measurement.
+    """
+    time = np.asarray(time_s, dtype=np.float64).reshape(-1)
+    voltage = np.asarray(output_voltage_v, dtype=np.float64).reshape(-1)
+    if time.size < 5 or voltage.size != time.size:
+        raise ValueError("Pulse response requires at least five matching time and voltage samples.")
+    if not np.all(np.isfinite(time)) or not np.all(np.isfinite(voltage)):
+        raise ValueError("Pulse response samples must be finite.")
+    if time[0] < 0 or np.any(np.diff(time) <= 0):
+        raise ValueError("Pulse times must be non-negative and strictly increasing.")
+    if not (math.isfinite(float(pulse_start_s)) and math.isfinite(float(pulse_end_s))
+            and 0 <= pulse_start_s < pulse_end_s <= time[-1]):
+        raise ValueError("Pulse start/end must be finite, ordered, and within the sampled time range.")
+    if not math.isfinite(float(settling_tolerance_fraction)) or not 0 < settling_tolerance_fraction < 1:
+        raise ValueError("settling_tolerance_fraction must be finite and between zero and one.")
+    if not math.isfinite(float(baseline_window_fraction)) or not 0 < baseline_window_fraction <= 0.5:
+        raise ValueError("baseline_window_fraction must be finite and in (0, 0.5].")
+
+    pre = np.flatnonzero(time < pulse_start_s)
+    if pre.size < 3:
+        raise ValueError("Pulse response requires at least three pre-pulse baseline samples.")
+    baseline_count = max(3, int(math.ceil(pre.size * baseline_window_fraction)))
+    baseline = float(np.median(voltage[pre[-baseline_count:]]))
+    excursion = voltage - baseline
+    pulse_region = (time >= pulse_start_s) & (time <= pulse_end_s)
+    pulse_indices = np.flatnonzero(pulse_region)
+    if pulse_indices.size < 2:
+        raise ValueError("Pulse interval must contain at least two samples.")
+    local = pulse_indices[int(np.argmax(np.abs(excursion[pulse_indices])))]
+    peak_excursion = float(excursion[local])
+    peak_absolute_excursion = abs(peak_excursion)
+    if peak_absolute_excursion <= np.finfo(float).eps:
+        raise ValueError("Pulse response has no measurable excursion from its baseline.")
+    band = settling_tolerance_fraction * peak_absolute_excursion
+    post = np.flatnonzero(time >= pulse_end_s)
+    post_inside = np.abs(excursion[post]) <= band
+    recovered = np.logical_and.accumulate(post_inside[::-1])[::-1]
+    recovery_indices = np.flatnonzero(recovered)
+    recovery_time = float(time[post[recovery_indices[0]]]) if recovery_indices.size else None
+    return {
+        "schema": "n2s.vendor-tia-pulse-summary/v1",
+        "baseline_voltage_v": baseline,
+        "peak_excursion_v": peak_excursion,
+        "peak_absolute_excursion_v": peak_absolute_excursion,
+        "peak_time_s": float(time[local]),
+        "pulse_start_s": float(pulse_start_s),
+        "pulse_end_s": float(pulse_end_s),
+        "recovery_time_after_pulse_end_s": (
+            max(0.0, recovery_time - float(pulse_end_s))
+            if recovery_time is not None else None
+        ),
+        "recovery_time_s": recovery_time,
+        "recovery_tolerance_fraction_of_peak": float(settling_tolerance_fraction),
+        "sample_count": int(time.size),
+        "measurement_scope": "finite-pulse response and baseline recovery; not step overshoot, loop gain, or phase margin",
+    }
+
+
 def parse_ngspice_complex_ac_wrdata(
     file_path: str | Path,
     *,
