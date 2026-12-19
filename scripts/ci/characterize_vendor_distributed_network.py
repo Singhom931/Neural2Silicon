@@ -190,10 +190,13 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
     )
     assert injection_report["dc_feedback_connectivity_preserved_by_zero_volt_series_source"] is True
 
-    # Also exercise the distinct parallel-cut candidate. The high-value DC
-    # restoration resistor is not assumed equivalent: compare its operating
-    # point explicitly against the original deck before interpreting its AC
-    # source measurements.
+    # Exercise the distinct parallel-cut candidate as a diagnostic only.
+    # This deck removes the selected feedback branch and substitutes a large
+    # DC-restoration resistor. That topology is not guaranteed to preserve the
+    # closed-loop operating point; record the measured mismatch rather than
+    # asserting equivalence or allowing it to masquerade as a validated loop
+    # break. The DC-preserving series-injection candidate above is the separate
+    # experiment used for the paired operating-point gate.
     cut_deck, cut_report = generate_vendor_tia_voltage_injection_cut_deck(
         deck, report, selected_loop["loop_id"],
         dc_restoration_resistance_ohm=2e9, ac_injection_voltage_v=0.1,
@@ -209,25 +212,34 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
         absolute_tolerance_v=1e-6, relative_tolerance=1e-5,
     )
     assert cut_comparison["simulation_performed"] is True
-    assert cut_report["simulation_performed"] is False
     cut_report["operating_point_comparison"] = cut_comparison
     cut_report["operating_point_match_verified"] = bool(
         cut_comparison["operating_point_match_verified"]
     )
     cut_report["return_ratio_measured"] = False
     cut_report["stability_conclusion"] = "not_provided"
-    assert cut_report["operating_point_match_verified"], (
-        selected_loop["loop_id"], cut_comparison["comparison"]
+    cut_report["qualification_status"] = (
+        "dc_equivalent_under_declared_tolerances"
+        if cut_report["operating_point_match_verified"]
+        else "dc_mismatch_observed_unqualified"
     )
     parallel_cut_results.append({
         "loop_id": selected_loop["loop_id"],
         "candidate_deck": cut_report,
         "comparison": cut_comparison,
         "validation": {
-            "passed": True,
-            "operating_point_match_verified": True,
+            "passed": bool(cut_report["operating_point_match_verified"]),
+            "diagnostic_simulation_completed": True,
+            "operating_point_match_verified": bool(
+                cut_report["operating_point_match_verified"]
+            ),
             "return_ratio_measured": False,
             "stability_conclusion": "not_provided",
+            "interpretation": (
+                "DC equivalence observed for this cut candidate."
+                if cut_report["operating_point_match_verified"]
+                else "DC mismatch observed; candidate is retained as an unqualified diagnostic, not a validated loop break."
+            ),
         },
     })
 
