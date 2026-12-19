@@ -386,6 +386,164 @@ def _match_front_copper_solids_to_routes(
     }
 
 
+
+def _match_bus_net_groups_to_step_solids(
+    product_inventory: list[dict[str, Any]],
+    solid_records: list[dict[str, Any]],
+    bus_manifest: dict[str, Any],
+    bus_manifest_sha256: str,
+    *,
+    maximum_bbox_l1_error_mm: float = 0.20,
+    minimum_runner_up_margin_mm: float = 1.0,
+) -> dict[str, Any]:
+    """Match each layer/net bus geometry group to one copper STEP solid."""
+    if bus_manifest.get("schema") != "n2s.pcb-copper-bus-routes/v2":
+        raise ValueError("Unsupported bus route manifest schema.")
+    segments = bus_manifest.get("segments")
+    if not isinstance(segments, list) or not segments:
+        raise ValueError("Bus route manifest has no segments.")
+
+    layer_signatures = {
+        "B.Cu": [-0.035, 0.0],
+        "In1.Cu": [1.295, 1.33],
+        "In2.Cu": [0.2, 0.235],
+    }
+    copper_solid_ids = {
+        solid_id
+        for product in product_inventory
+        if product.get("product_name") == "crossbar_copper"
+        for solid_id in product.get("solid_entity_ids", [])
+    }
+    candidates_by_layer = {
+        layer: [
+            record for record in solid_records
+            if record.get("entity_id") in copper_solid_ids
+            and record.get("referenced_z_coordinates_mm") == signature
+            and record.get("topology_vertex_envelope_mm") is not None
+        ]
+        for layer, signature in layer_signatures.items()
+    }
+
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for segment in segments:
+        segment_id = segment.get("segment_id")
+        layer = segment.get("layer")
+        net = segment.get("net")
+        if not isinstance(segment_id, str) or not segment_id:
+            raise ValueError("Bus manifest contains a missing segment_id.")
+        if layer not in layer_signatures:
+            raise ValueError(f"Unsupported bus copper layer: {layer!r}.")
+        if not isinstance(net, str) or not net:
+            raise ValueError(f"Bus segment {segment_id} has no net name.")
+        groups.setdefault((layer, net), []).append(segment)
+
+    matches: list[dict[str, Any]] = []
+    assigned_solids: set[int] = set()
+    for (layer, net), group_segments in sorted(groups.items()):
+        candidates = candidates_by_layer[layer]
+        if len(candidates) < 2:
+            raise ValueError(f"Insufficient STEP candidates for {layer}.")
+        all_x: list[float] = []
+        all_step_y: list[float] = []
+        widths: set[float] = set()
+        segment_ids: list[str] = []
+        for segment in group_segments:
+            width = segment.get("width_mm")
+            start = segment.get("start_mm")
+            end = segment.get("end_mm")
+            if not isinstance(width, (int, float)) or not float(width) > 0:
+                raise ValueError(f"Bus segment {segment['segment_id']} has invalid width.")
+            if not isinstance(start, list) or not isinstance(end, list) or len(start) != 2 or len(end) != 2:
+                raise ValueError(f"Bus segment {segment['segment_id']} has invalid endpoints.")
+            try:
+                x0, y0 = float(start[0]), float(start[1])
+                x1, y1 = float(end[0]), float(end[1])
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Bus segment {segment['segment_id']} has non-numeric endpoints.") from exc
+            half_width = float(width) / 2.0
+            all_x.extend((x0 - half_width, x0 + half_width, x1 - half_width, x1 + half_width))
+            all_step_y.extend((-y0 - half_width, -y0 + half_width, -y1 - half_width, -y1 + half_width))
+            widths.add(float(width))
+            segment_ids.append(segment["segment_id"])
+        expected = {
+            "x_min_mm": min(all_x),
+            "x_max_mm": max(all_x),
+            "y_min_mm": min(all_step_y),
+            "y_max_mm": max(all_step_y),
+        }
+        scored: list[tuple[float, dict[str, Any]]] = []
+        for candidate in candidates:
+            envelope = candidate["topology_vertex_envelope_mm"]
+            score = sum(
+                abs(float(envelope[key]) - expected[key])
+                for key in ("x_min_mm", "x_max_mm", "y_min_mm", "y_max_mm")
+            )
+            scored.append((score, candidate))
+        scored.sort(key=lambda item: (item[0], item[1]["entity_id"]))
+        best_score, best = scored[0]
+        runner_up_margin = scored[1][0] - best_score
+        if best_score > maximum_bbox_l1_error_mm:
+            raise ValueError(
+                f"Bus group {layer}/{net} has no STEP solid within tolerance "
+                f"({best_score:.6f} mm > {maximum_bbox_l1_error_mm:.6f} mm)."
+            )
+        if runner_up_margin < minimum_runner_up_margin_mm:
+            raise ValueError(
+                f"Bus group {layer}/{net} match is ambiguous: "
+                f"runner-up margin {runner_up_margin:.6f} mm."
+            )
+        solid_id = best["entity_id"]
+        if solid_id in assigned_solids:
+            raise ValueError(f"Multiple bus groups matched STEP solid #{solid_id}.")
+        assigned_solids.add(solid_id)
+        envelope = best["topology_vertex_envelope_mm"]
+        matches.append({
+            "layer": layer,
+            "net": net,
+            "solid_entity_id": solid_id,
+            "segment_count": len(group_segments),
+            "segment_ids": sorted(segment_ids),
+            "trace_widths_mm": sorted(widths),
+            "bbox_l1_error_mm": best_score,
+            "runner_up_margin_mm": runner_up_margin,
+            "expected_step_bbox_mm": expected,
+            "actual_step_bbox_mm": {
+                key: envelope[key]
+                for key in ("x_min_mm", "x_max_mm", "y_min_mm", "y_max_mm")
+            },
+        })
+
+    if len(assigned_solids) != len(groups):
+        raise ValueError("Bus net groups did not map one-to-one to STEP solids.")
+    return {
+        "schema": "n2s.q3d-bus-net-step-solid-mapping/v1",
+        "status": "unique_net_group_geometric_matches",
+        "bus_manifest_sha256": bus_manifest_sha256,
+        "coordinate_transform": {
+            "step_x_mm": "board_x_mm",
+            "step_y_mm": "-board_y_mm",
+        },
+        "matching_method": (
+            "Aggregate per-layer/net segment endpoints expanded by half width, "
+            "compared with BREP VERTEX_POINT envelopes using four-bound L1 error."
+        ),
+        "maximum_bbox_l1_error_mm": maximum_bbox_l1_error_mm,
+        "minimum_runner_up_margin_mm": minimum_runner_up_margin_mm,
+        "net_group_count": len(groups),
+        "matched_net_group_count": len(matches),
+        "unique_solid_count": len(assigned_solids),
+        "maximum_observed_bbox_l1_error_mm": max(item["bbox_l1_error_mm"] for item in matches),
+        "minimum_observed_runner_up_margin_mm": min(item["runner_up_margin_mm"] for item in matches),
+        "matches": sorted(matches, key=lambda item: (item["layer"], item["net"])),
+        "scope": (
+            "Layer/net aggregate geometric correspondence only. Does not prove "
+            "individual segment topology, copper continuity, pad/via connectivity, "
+            "electrical resistance, or Q3D solver validity."
+        ),
+    }
+
+
+
 def _attach_product_z_signatures(
     product_inventory: list[dict[str, Any]],
     solid_records: list[dict[str, Any]],
@@ -423,6 +581,7 @@ def _product_solid_coverage(
 def inspect_step_solids(
     path: str | Path,
     resistor_routes_path: str | Path | None = None,
+    bus_routes_path: str | Path | None = None,
 ) -> dict[str, Any]:
     step_path = Path(path)
     if not step_path.is_file():
@@ -507,6 +666,18 @@ def inspect_step_solids(
             json.loads(route_raw.decode("utf-8")),
             route_manifest_sha256,
         )
+    bus_mapping = None
+    bus_manifest_sha256 = None
+    if bus_routes_path is not None:
+        bus_path = Path(bus_routes_path)
+        bus_raw = bus_path.read_bytes()
+        bus_manifest_sha256 = hashlib.sha256(bus_raw).hexdigest()
+        bus_mapping = _match_bus_net_groups_to_step_solids(
+            product_shape_inventory,
+            solid_records,
+            json.loads(bus_raw.decode("utf-8")),
+            bus_manifest_sha256,
+        )
     all_solid_ids = {record["entity_id"] for record in solid_records}
     product_representation_solid_count, unmapped_solid_ids = (
         _product_solid_coverage(product_shape_inventory, all_solid_ids)
@@ -531,6 +702,7 @@ def inspect_step_solids(
         "product_representation_solid_count": product_representation_solid_count,
         "unmapped_solid_entity_ids": unmapped_solid_ids,
         "resistor_route_geometry_mapping": route_mapping,
+        "bus_net_group_geometry_mapping": bus_mapping,
         "entity_type_counts": dict(Counter(kind for kind, _ in entities.values())),
         "referenced_surface_type_counts": dict(surface_counts),
         "referenced_z_coordinate_values_mm": z_coordinates,
@@ -554,8 +726,12 @@ def main() -> int:
         "--resistor-routes",
         help="Optional resistor_routes.json manifest for unique geometric mapping.",
     )
+    parser.add_argument(
+        "--bus-routes",
+        help="Optional bus_routes.json manifest for layer/net group mapping.",
+    )
     args = parser.parse_args()
-    report = inspect_step_solids(args.step, args.resistor_routes)
+    report = inspect_step_solids(args.step, args.resistor_routes, args.bus_routes)
     rendered = json.dumps(report, indent=2, sort_keys=True)
     if args.output:
         Path(args.output).write_text(rendered + "\n", encoding="utf-8")
