@@ -52,16 +52,16 @@ def test_inspect_step_solids_reports_solid_and_referenced_surface_types(tmp_path
 def test_inspect_step_solids_follows_nested_axis_placement_to_origin(tmp_path):
     path = tmp_path / "nested-placement.step"
     path.write_text(
-        "ISO-10303-21;\\nHEADER;\\nDATA;\\n"
-        "#1=MANIFOLD_SOLID_BREP('',#2);\\n"
-        "#2=CLOSED_SHELL('',(#3));\\n"
-        "#3=ADVANCED_FACE('',(),#4,.T.);\\n"
-        "#4=CYLINDRICAL_SURFACE('',#5,0.2);\\n"
-        "#5=AXIS2_PLACEMENT_3D('',#6,#7,#8);\\n"
-        "#6=CARTESIAN_POINT('',(1.0,2.0,0.035));\\n"
-        "#7=DIRECTION('',(0.0,0.0,1.0));\\n"
-        "#8=DIRECTION('',(1.0,0.0,0.0));\\n"
-        "ENDSEC;\\nEND-ISO-10303-21;\\n",
+        "ISO-10303-21;\nHEADER;\nDATA;\n"
+        "#1=MANIFOLD_SOLID_BREP('',#2);\n"
+        "#2=CLOSED_SHELL('',(#3));\n"
+        "#3=ADVANCED_FACE('',(),#4,.T.);\n"
+        "#4=CYLINDRICAL_SURFACE('',#5,0.2);\n"
+        "#5=AXIS2_PLACEMENT_3D('',#6,#7,#8);\n"
+        "#6=CARTESIAN_POINT('',(1.0,2.0,0.035));\n"
+        "#7=DIRECTION('',(0.0,0.0,1.0));\n"
+        "#8=DIRECTION('',(1.0,0.0,0.0));\n"
+        "ENDSEC;\nEND-ISO-10303-21;\n",
         encoding="utf-8",
     )
     report = inspect_step_solids(path)
@@ -71,9 +71,9 @@ def test_inspect_step_solids_follows_nested_axis_placement_to_origin(tmp_path):
 def test_step_entity_parser_handles_nested_arguments_and_escaped_quotes():
     parser = _load()._parse_step_entities
     parsed = parser(
-        "DATA;\\n"
-        "#10=DESCRIPTIVE_REPRESENTATION_ITEM('a string with (parentheses) and ''quotes''',#11);\\n"
-        "#11=CARTESIAN_POINT('',(1.0,2.0,0.035));\\n"
+        "DATA;\n"
+        "#10=DESCRIPTIVE_REPRESENTATION_ITEM('a string with (parentheses) and ''quotes''',#11);\n"
+        "#11=CARTESIAN_POINT('',(1.0,2.0,0.035));\n"
         "ENDSEC;"
     )
     assert parsed[10][0] == "DESCRIPTIVE_REPRESENTATION_ITEM"
@@ -84,7 +84,7 @@ def test_step_entity_parser_handles_nested_arguments_and_escaped_quotes():
 def test_step_entity_parser_rejects_unterminated_entity():
     parser = _load()._parse_step_entities
     with pytest.raises(ValueError, match="Unterminated STEP entity"):
-        parser("DATA;\\n#1=CARTESIAN_POINT('',(1.0,2.0,0.035);")
+        parser("DATA;\n#1=CARTESIAN_POINT('',(1.0,2.0,0.035);")
 
 
 def test_inspect_step_solids_rejects_step_without_solids(tmp_path):
