@@ -191,7 +191,7 @@ component qualification or stability signoff.
 
 A deterministic end-to-end example, including input generation, all four ngspice simulation cases, output checks and a consolidated summary, is available in [`examples/pcb_copper_prototype/`](../examples/pcb_copper_prototype/README.md). Follow its README to run the prototype locally with Python and ngspice. The example is an exploratory simulation smoke test; it does not replace the electrical requirements, vendor-device qualification, stability analysis, board-house DFM or physical measurements described above.
 
-## Ansys SIwave handoff preparation
+## Ansys Q3D Extractor Student physical validation\n\nA separate [Q3D Extractor Student validation plan](q3d-extractor-student-validation.md) documents the 3D-conductor workflow for the Student Electronics Desktop package. Q3D is not SIwave: use it as a quasi-static field-solver cross-check of copper resistance and parasitics, and keep its exports separate from the existing SIwave-specific comparison adapters. The plan requires a STEP model that actually contains finite-thickness copper traces, pads and via barrels; a board-outline-only or logical-net-only import is insufficient. No Q3D solve has been run by CI or claimed yet.\n\n## Ansys SIwave handoff preparation
 
 The CI workflow now runs `scripts/ci/prepare_siwave_validation.py` after
 generating the reference PCB. It writes
