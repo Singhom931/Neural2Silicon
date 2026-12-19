@@ -2539,6 +2539,7 @@ def validate_vendor_tia_series_voltage_injection_candidate(
                 f"Feedback branch {reference!r} does not identify the positive port terminal."
             )
     feedback_current_expression = " + ".join(feedback_current_terms)
+    feedback_current_expression = feedback_current_expression.replace("+ +", "+ ")
     if not feedback_current_expression:
         raise ValueError("Audited feedback port has no current terms for KCL validation.")
 
