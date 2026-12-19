@@ -110,7 +110,7 @@ def _product_shape_inventory(
         if kind == "PRODUCT_DEFINITION":
             refs = [int(v) for v in re.findall(r"#(\d+)", payload)]
             if refs:
-                definitions[entity_id] = refs[-1]
+                definitions[entity_id] = refs[0]
 
     definition_to_product = {
         definition_id: formations[formation_id]
@@ -172,6 +172,7 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
         raise ValueError("Not a complete ISO-10303-21 STEP exchange file.")
 
     entities = _parse_step_entities(text)
+    product_shape_inventory = _product_shape_inventory(entities)
 
     points: dict[int, tuple[float, float, float]] = {}
     for entity_id, (kind, payload) in entities.items():
@@ -232,6 +233,23 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
 
     if not solid_records:
         raise ValueError("STEP file contains no MANIFOLD_SOLID_BREP entities.")
+
+    # Summarize the Z-placement signatures of the direct solids in each
+    # named STEP product. This is geometric grouping, not an electrical label.
+    solid_by_id = {record["entity_id"]: record for record in solid_records}
+    for product in product_shape_inventory:
+        signatures = Counter(
+            tuple(solid_by_id[solid_id]["referenced_z_coordinates_mm"])
+            for solid_id in product["solid_entity_ids"]
+            if solid_id in solid_by_id
+        )
+        product["referenced_z_signature_counts"] = [
+            {
+                "z_coordinates_mm": list(signature),
+                "solid_count": count,
+            }
+            for signature, count in sorted(signatures.items())
+        ]
 
     # Count physical entities by the surface types actually referenced from
     # each solid. Report their union so consumers can inspect expected features.
