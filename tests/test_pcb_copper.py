@@ -890,8 +890,11 @@ def test_coupled_multi_loop_runner_rejects_tampered_analysis_commands_before_sim
     )
     altered = dict(reference)
     altered["decks"] = list(reference["decks"])
+    original_analysis = "ac dec 50 10.0 1000000.0"
+    altered_analysis = "ac dec 10 10.0 1000000.0"
+    assert original_analysis in altered["decks"][0]
     altered["decks"][0] = altered["decks"][0].replace(
-        "ac dec 50 10.0 1000000.0", "ac dec 10 10 1000000", 1
+        original_analysis, altered_analysis, 1
     )
     assert altered["decks"][0] != reference["decks"][0]
 
