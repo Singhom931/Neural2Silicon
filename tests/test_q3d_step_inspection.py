@@ -90,6 +90,27 @@ def test_step_entity_parser_rejects_unterminated_entity():
 def test_inspect_step_solids_reports_all_model_z_coordinates(tmp_path):
     path = tmp_path / "z-envelope.step"
     path.write_text(
+        "ISO-10303-21;\nDATA;\n"
+        "#1=MANIFOLD_SOLID_BREP('',#2);\n"
+        "#2=CLOSED_SHELL('',(#3));\n"
+        "#3=ADVANCED_FACE('',(),#4,.T.);\n"
+        "#4=PLANE('',#5);\n"
+        "#5=AXIS2_PLACEMENT_3D('',#6,#7,#8);\n"
+        "#6=CARTESIAN_POINT('',(0.0,0.0,0.035));\n"
+        "#7=DIRECTION('',(0.0,0.0,1.0));\n"
+        "#8=DIRECTION('',(1.0,0.0,0.0));\n"
+        "#9=CARTESIAN_POINT('',(1.0,1.0,1.565));\n"
+        "ENDSEC;\nEND-ISO-10303-21;\n",
+        encoding="utf-8",
+    )
+    report = inspect_step_solids(path)
+    assert report["solid_z_coordinate_values_mm"] == [0.035, 1.565]
+    assert report["referenced_z_coordinate_values_mm"] == [0.035]
+
+
+def test_inspect_step_solids_reports_all_model_z_coordinates(tmp_path):
+    path = tmp_path / "z-envelope.step"
+    path.write_text(
         "ISO-10303-21;\\nDATA;\\n"
         "#1=MANIFOLD_SOLID_BREP('',#2);\\n"
         "#2=CLOSED_SHELL('',(#3));\\n"
