@@ -94,6 +94,17 @@ Workflow run [50418341243](https://github.com/Singhom931/Neural2Silicon/actions/
 The downloaded artifact's STEP model is 16,201,135 bytes with SHA-256 `e3ddb3591ec19a470d3b99b8cedd710854e081c271b8ffbf4af42ca9e8da4a59`. The independent STEP inspection report recorded 365 `MANIFOLD_SOLID_BREP` solids, 365 closed shells, 10,595 advanced faces, 3,804 cylindrical surfaces and 6,791 planes. It also found 59,924 Cartesian points and the following referenced placement Z coordinates (mm): -0.046, -0.040, -0.035, 0.000, 0.200, 0.235, 1.295, 1.330, 1.530, 1.565 and 1.570.
 
 These Z coordinates are model-placement evidence, not proof of the four copper layers: the STEP currently combines board/substrate and copper-related geometry, and the report has no authoritative per-solid layer/object labels. The extrema and dense clusters must not be used to infer copper-layer count until solid roles and Z-level ownership have been mapped from the KiCad export or validated in CAD. Likewise, solid/surface counts do not prove conductor continuity, terminal-pad mapping or finite copper thickness. No Ansys Q3D solver run was performed.
+The STEP assembly also preserves four named product records. Following the STEP product-definition and shape-representation references in the downloaded CI artifact gives this direct-solid inventory:
+
+| STEP product name | Direct BREP solids |
+|---|---:|
+| `crossbar_copper` | 44 |
+| `crossbar_pad` | 320 |
+| `crossbar_PCB` | 1 |
+| `crossbar_physical_copper 1` (assembly) | 0 direct solids |
+
+The counts sum to 365, matching the complete `MANIFOLD_SOLID_BREP` inventory. This gives a source-object grouping signal: KiCad separated copper geometry, pad geometry and PCB substrate geometry into distinct STEP products. The 320 pad-product solids are not automatically 320 independent pads; the mapping is a direct BREP count, not a physical-pad count. Similarly, the 44 copper-product solids are not yet proven to be exactly 32 weight traces plus 12 bus conductors. The next check is to correlate those BREP objects to the generated route/pad manifest and their 3D bounding boxes before assigning any electrical meaning.
+
 
 The inspection report now additionally records the unique Z coordinates of every parsed Cartesian point in the complete STEP model, separately from the subset reached by the solid/surface reference walk. This makes the full geometric envelope visible without promoting it to an electrical or layer inventory.
 
