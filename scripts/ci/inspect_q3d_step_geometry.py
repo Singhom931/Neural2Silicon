@@ -245,6 +245,7 @@ def _solid_topology_vertex_envelope(
         "z_min_mm": min(point[2] for point in vertices),
         "z_max_mm": max(point[2] for point in vertices),
         "vertex_point_count": len(vertices),
+        "vertex_points_mm": [list(point) for point in vertices],
         "envelope_scope": (
             "Bounds of reachable BREP VERTEX_POINT coordinates only; "
             "curved-edge extrema are not analytically expanded."
@@ -551,10 +552,10 @@ def _match_endpoint_centres_to_pad_product(
     resistor_routes: dict[str, Any],
     bus_manifest: dict[str, Any],
     *,
-    coordinate_tolerance_mm: float = 0.03,
-    minimum_solids_per_endpoint: int = 2,
+    coordinate_tolerance_mm: float = 0.30,
+    minimum_solids_per_endpoint: int = 5,
 ) -> dict[str, Any]:
-    """Validate 64 plated endpoint centres against the STEP pad product clusters."""
+    """Associate endpoint centres with the five-layer STEP pad-solid cluster."""
     if resistor_routes.get("schema") != "n2s.pcb-copper-centerline-routes/v2":
         raise ValueError("Unsupported resistor route manifest schema for endpoint check.")
     if bus_manifest.get("schema") != "n2s.pcb-copper-bus-routes/v1":
@@ -574,11 +575,9 @@ def _match_endpoint_centres_to_pad_product(
         if record.get("entity_id") in pad_solid_ids
         and record.get("topology_vertex_envelope_mm") is not None
     ]
-    if not pad_solids:
-        raise ValueError("No topological vertex envelopes found for STEP pad product.")
+    if len(pad_solids) != len(pad_solid_ids):
+        raise ValueError("Not every pad-product solid has a topological vertex envelope.")
 
-    # Expected hole/pad centres are carried by the bus via manifest and are
-    # cross-checked against both resistor route terminals using stable pad IDs.
     terminals_by_pad: dict[str, dict[str, Any]] = {}
     for route in resistor_routes.get("routes", []):
         for terminal in route.get("terminals", []):
@@ -587,16 +586,16 @@ def _match_endpoint_centres_to_pad_product(
                 raise ValueError("Resistor terminal pad IDs are missing or duplicated.")
             terminals_by_pad[pad_id] = terminal
 
-    endpoint_results: list[dict[str, Any]] = []
-    matched_pad_solids: set[int] = set()
-    seen_pad_ids: set[str] = set()
+    results: list[dict[str, Any]] = []
+    claimed_solids: set[int] = set()
+    seen_pads: set[str] = set()
     for via in vias:
         pad_id = via.get("pad_id")
         via_id = via.get("via_id")
         center = via.get("center_mm")
-        if not isinstance(pad_id, str) or not pad_id or pad_id in seen_pad_ids:
+        if not isinstance(pad_id, str) or not pad_id or pad_id in seen_pads:
             raise ValueError("Via manifest contains a missing or duplicate pad_id.")
-        seen_pad_ids.add(pad_id)
+        seen_pads.add(pad_id)
         if not isinstance(via_id, str) or not via_id:
             raise ValueError(f"Endpoint {pad_id} has no via_id.")
         if not isinstance(center, list) or len(center) != 2:
@@ -605,73 +604,85 @@ def _match_endpoint_centres_to_pad_product(
         if terminal is None:
             raise ValueError(f"Endpoint via {via_id} has no resistor terminal counterpart.")
         terminal_center = terminal.get("center_mm")
-        if not isinstance(terminal_center, list) or len(terminal_center) != 2:
-            raise ValueError(f"Resistor terminal {pad_id} has malformed centre coordinates.")
-        if any(abs(float(center[i]) - float(terminal_center[i])) > 1e-7 for i in range(2)):
+        if not isinstance(terminal_center, list) or any(
+            abs(float(center[i]) - float(terminal_center[i])) > 1e-7 for i in range(2)
+        ):
             raise ValueError(f"Via and resistor terminal coordinates disagree for {pad_id}.")
 
-        expected_x, expected_step_y = float(center[0]), -float(center[1])
-        local_matches: list[tuple[float, dict[str, Any]]] = []
+        expected = (float(center[0]), -float(center[1]))
+        scored: list[tuple[float, dict[str, Any]]] = []
         for record in pad_solids:
             envelope = record["topology_vertex_envelope_mm"]
-            # Pad solids share XY centre, but individual annular/barrel solids
-            # differ in Z and radial extent. Use their XY envelope centre.
-            x_c = (float(envelope["x_min_mm"]) + float(envelope["x_max_mm"])) / 2.0
-            y_c = (float(envelope["y_min_mm"]) + float(envelope["y_max_mm"])) / 2.0
-            error = math.hypot(x_c - expected_x, y_c - expected_step_y)
-            if error <= coordinate_tolerance_mm:
-                local_matches.append((error, record))
-        local_matches.sort(key=lambda item: (item[0], item[1]["entity_id"]))
-        if len(local_matches) < minimum_solids_per_endpoint:
-            raise ValueError(
-                f"Endpoint {pad_id} has only {len(local_matches)} STEP pad solids "
-                f"within {coordinate_tolerance_mm:.3f} mm; expected at least "
-                f"{minimum_solids_per_endpoint}."
+            # A STEP pad solid may have several disconnected boundary
+            # components. Use the nearest actual BREP vertex to the known
+            # hole centre; envelope midpoints are not pad centres.
+            points = record.get("topology_vertex_points_mm", [])
+            if not points:
+                continue
+            distance = min(
+                math.hypot(float(point[0]) - expected[0], float(point[1]) - expected[1])
+                for point in points
             )
-        solid_ids = [record["entity_id"] for _, record in local_matches]
-        matched_pad_solids.update(solid_ids)
-        endpoint_results.append({
+            if distance <= coordinate_tolerance_mm:
+                scored.append((distance, record))
+        scored.sort(key=lambda item: (item[0], item[1]["entity_id"]))
+        if len(scored) < minimum_solids_per_endpoint:
+            raise ValueError(
+                f"Endpoint {pad_id} has only {len(scored)} pad solids within "
+                f"{coordinate_tolerance_mm:.3f} mm; expected at least {minimum_solids_per_endpoint}."
+            )
+        ids = [record["entity_id"] for _, record in scored]
+        overlap = claimed_solids.intersection(ids)
+        if overlap:
+            raise ValueError(f"Pad solids are associated with multiple endpoint centres: {sorted(overlap)}.")
+        claimed_solids.update(ids)
+        z_hist = Counter(
+            tuple(record.get("referenced_z_coordinates_mm", []))
+            for _, record in scored
+        )
+        results.append({
             "pad_id": pad_id,
             "via_id": via_id,
             "route_id": via.get("route_id"),
             "net": via.get("net"),
-            "target_bus_layer": via.get("target_bus_layer"),
-            "expected_step_center_mm": [expected_x, expected_step_y],
-            "matching_pad_solid_count": len(solid_ids),
-            "matching_pad_solid_entity_ids": sorted(solid_ids),
-            "maximum_center_error_mm": max(error for error, _ in local_matches),
+            "expected_step_center_mm": list(expected),
+            "matching_pad_solid_count": len(ids),
+            "matching_pad_solid_entity_ids": sorted(ids),
+            "minimum_vertex_distance_mm": scored[0][0],
+            "maximum_vertex_distance_mm": max(distance for distance, _ in scored),
+            "z_signature_counts": [
+                {"z_coordinates_mm": list(z), "solid_count": count}
+                for z, count in sorted(z_hist.items())
+            ],
             "pad_diameter_mm": float(via.get("diameter_mm")),
             "drill_diameter_mm": float(via.get("drill_mm")),
         })
 
-    if set(terminals_by_pad) != seen_pad_ids:
-        missing = sorted(set(terminals_by_pad) - seen_pad_ids)
-        extra = sorted(seen_pad_ids - set(terminals_by_pad))
-        raise ValueError(f"Via/terminal pad-ID coverage differs; missing={missing}, extra={extra}.")
+    if set(terminals_by_pad) != seen_pads:
+        raise ValueError("Via manifest and resistor terminal pad-ID sets differ.")
     return {
         "schema": "n2s.q3d-endpoint-pad-step-cluster-mapping/v1",
         "status": "all_endpoint_centres_have_pad_product_clusters",
-        "coordinate_transform": {
-            "step_x_mm": "board_x_mm",
-            "step_y_mm": "-board_y_mm",
-        },
+        "coordinate_transform": {"step_x_mm": "board_x_mm", "step_y_mm": "-board_y_mm"},
         "coordinate_tolerance_mm": coordinate_tolerance_mm,
         "minimum_solids_per_endpoint": minimum_solids_per_endpoint,
-        "endpoint_count": len(endpoint_results),
-        "matched_endpoint_count": len(endpoint_results),
-        "unique_pad_id_count": len(seen_pad_ids),
-        "matched_pad_solid_count_union": len(matched_pad_solids),
+        "endpoint_count": len(results),
+        "matched_endpoint_count": len(results),
+        "unique_pad_id_count": len(seen_pads),
+        "matched_pad_solid_count": len(claimed_solids),
         "pad_product_solid_count": len(pad_solid_ids),
-        "unassociated_pad_solid_entity_ids": sorted(pad_solid_ids - matched_pad_solids),
-        "maximum_observed_center_error_mm": max(
-            item["maximum_center_error_mm"] for item in endpoint_results
+        "unassociated_pad_solid_entity_ids": sorted(pad_solid_ids - claimed_solids),
+        "maximum_observed_nearest_vertex_distance_mm": max(
+            item["minimum_vertex_distance_mm"] for item in results
         ),
-        "endpoints": sorted(endpoint_results, key=lambda item: item["pad_id"]),
+        "maximum_observed_cluster_vertex_distance_mm": max(
+            item["maximum_vertex_distance_mm"] for item in results
+        ),
+        "endpoints": sorted(results, key=lambda item: item["pad_id"]),
         "scope": (
-            "Endpoint XY centre cluster correspondence only. Multiple STEP solids can "
-            "represent the pad annulus, through-hole plating and layer intersections. "
-            "This does not identify each sub-solid's physical role, prove plated barrel "
-            "continuity, terminal assignment, connectivity or resistance."
+            "Endpoint-centre to nearby STEP pad-solid cluster association using "
+            "topological vertices. Does not classify each sub-solid's physical role, "
+            "prove plating continuity, electrical connectivity or resistance."
         ),
     }
 
