@@ -2307,6 +2307,25 @@ def generate_vendor_tia_series_voltage_injection_deck(
     source_ref = f"V_TIA_SERIES_INJ_{loop_id}"
     internal_node = f"N_TIA_SERIES_INJ_{loop_id}"
 
+    # Build the KCL expression before emitting the AC control commands.
+    # ngspice @device[i] uses current from the device's first node to second.
+    feedback_current_terms: list[str] = []
+    for branch in port["branches"]:
+        reference = branch["reference"]
+        node_a = branch["node_a"]
+        node_b = branch["node_b"]
+        if node_a.casefold() == positive.casefold():
+            feedback_current_terms.append(f"@{reference}[i]")
+        elif node_b.casefold() == positive.casefold():
+            feedback_current_terms.append(f"-@{reference}[i]")
+        else:
+            raise ValueError(
+                f"Feedback branch {reference!r} does not identify the positive port terminal."
+            )
+    feedback_current_expression = " + ".join(feedback_current_terms).replace("+ -", "- ")
+    if not feedback_current_expression:
+        raise ValueError("Audited feedback port has no current terms for KCL validation.")
+
     occupied_refs: set[str] = set()
     occupied_nodes: set[str] = set()
     control_count = endc_count = ac_count = 0
@@ -2374,26 +2393,6 @@ def generate_vendor_tia_series_voltage_injection_deck(
         raise ValueError("Source deck must contain exactly one balanced .control/.endc block.")
     if ac_count != 1:
         raise ValueError("Source deck must contain one supported AC analysis command.")
-    # KCL at the relocated feedback node provides an independent sign check:
-    # source current entering the node must equal the oriented sum of all
-    # parallel feedback-branch currents leaving it.
-    feedback_current_terms: list[str] = []
-    for branch in port["branches"]:
-        reference = branch["reference"]
-        node_a = branch["node_a"]
-        node_b = branch["node_b"]
-        if node_a.casefold() == positive.casefold():
-            feedback_current_terms.append(f"@{reference}[i]")
-        elif node_b.casefold() == positive.casefold():
-            feedback_current_terms.append(f"-@{reference}[i]")
-        else:
-            raise ValueError(
-                f"Feedback branch {reference!r} does not identify the positive port terminal."
-            )
-    feedback_current_expression = " + ".join(feedback_current_terms).replace("+ -", "- ")
-    if not feedback_current_expression:
-        raise ValueError("Audited feedback port has no current terms for KCL validation.")
-
     if moved != branch_refs:
         raise ValueError(f"Could not relocate every audited parallel feedback element: {sorted(branch_refs - moved)}.")
 
