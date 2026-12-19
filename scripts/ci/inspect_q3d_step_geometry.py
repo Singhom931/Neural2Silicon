@@ -106,7 +106,7 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
                     # Analytic STEP surfaces reference an AXIS2_PLACEMENT_3D;
                     # its first reference is the origin CARTESIAN_POINT. Follow
                     # this bounded chain rather than treating the placement as a point.
-                    surface_refs = [int(v) for v in re.findall(r"#(\\d+)", target[1])]
+                    surface_refs = [int(v) for v in re.findall(r"#(\d+)", target[1])]
                     for surface_ref in surface_refs:
                         if surface_ref in points:
                             z_values.append(points[surface_ref][2])
@@ -115,7 +115,7 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
                         if not placement or placement[0] != "AXIS2_PLACEMENT_3D":
                             continue
                         placement_refs = [
-                            int(v) for v in re.findall(r"#(\\d+)", placement[1])
+                            int(v) for v in re.findall(r"#(\d+)", placement[1])
                         ]
                         for placement_ref in placement_refs:
                             if placement_ref in points:
