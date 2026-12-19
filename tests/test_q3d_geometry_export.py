@@ -117,7 +117,7 @@ def test_export_q3d_step_runs_kicad_with_all_copper_geometry_flags(tmp_path, mon
 def test_export_q3d_step_surfaces_kicad_cli_errors(tmp_path, monkeypatch):
     from subprocess import CompletedProcess
 
-    from scripts.ci import export_q3d_geometry as exporter
+    exporter = _exporter
 
     board = tmp_path / "crossbar.kicad_pcb"
     board.write_text("(kicad_pcb)\n", encoding="utf-8")
