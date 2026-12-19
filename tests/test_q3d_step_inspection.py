@@ -343,28 +343,57 @@ def test_bus_net_group_mapping_rejects_ambiguous_solid_candidates():
         )
 
 
-def test_endpoint_pad_centres_match_vertex_clusters():
+def test_endpoint_manifest_and_step_pad_inventory_are_consistent():
     inspector = _load()
-    products = [{"product_name": "crossbar_pad", "solid_entity_ids": [201, 202, 203, 204, 205]}]
-    signatures = [[-0.046, -0.04, 1.57], [-0.046, 1.53, 1.57], [-0.046, -0.04, 0.0], [-0.046, 1.295, 1.33], [-0.046, 0.2, 0.235]]
-    records = [{"entity_id": solid_id, "referenced_z_coordinates_mm": signature, "topology_vertex_envelope_mm": {}, "topology_vertex_points_mm": [[10.0 + i * 0.001, -20.0 + i * 0.001, 0.0], [10.5, -20.5, 0.0]]} for i, (solid_id, signature) in enumerate(zip(range(201, 206), signatures))]
-    routes = {"schema": "n2s.pcb-copper-centerline-routes/v2", "routes": [{"route_id": "R0", "terminals": [{"pad_id": "PAD_0", "center_mm": [10.0, 20.0]}]}]}
-    vias = {"schema": "n2s.pcb-copper-bus-routes/v1", "vias": [{"pad_id": "PAD_0", "via_id": "VIA_PAD_0", "route_id": "R0", "net": "VIN_0", "center_mm": [10.0, 20.0], "diameter_mm": 1.0, "drill_mm": 0.3}]}
-    report = inspector._match_endpoint_centres_to_pad_product(products, records, routes, vias)
-    assert report["status"] == "all_endpoint_centres_have_pad_product_clusters"
-    assert report["endpoint_count"] == 1
-    assert report["matched_pad_solid_count"] == 5
-    assert report["unassociated_pad_solid_entity_ids"] == []
+    pad_ids = [f"PAD_{i}" for i in range(5)]
+    products = [{"product_name": "crossbar_pad", "solid_entity_ids": list(range(201, 521))}]
+    routes = {
+        "schema": "n2s.pcb-copper-centerline-routes/v2",
+        "routes": [
+            {"route_id": f"R{i}", "terminals": [{"pad_id": pad_id, "center_mm": [10.0 + i, 20.0]}]}
+            for i, pad_id in enumerate(pad_ids)
+        ],
+    }
+    vias = {
+        "schema": "n2s.pcb-copper-bus-routes/v1",
+        "vias": [
+            {
+                "pad_id": pad_id, "via_id": f"VIA_{pad_id}", "route_id": f"R{i}",
+                "net": "VIN_0", "center_mm": [10.0 + i, 20.0],
+                "diameter_mm": 1.0, "drill_mm": 0.3,
+            }
+            for i, pad_id in enumerate(pad_ids)
+        ],
+    }
+    report = inspector._validate_endpoint_manifest_and_pad_inventory(
+        products, routes, vias, set(range(201, 521))
+    )
+    assert report["status"] == "endpoint_manifest_and_pad_product_inventory_consistent"
+    assert report["endpoint_count"] == 5
+    assert report["unique_pad_id_count"] == 5
+    assert report["step_pad_product_solid_count"] == 320
 
 
-def test_endpoint_pad_cluster_rejects_missing_pad_solids():
+def test_endpoint_manifest_validation_rejects_via_terminal_coordinate_mismatch():
     inspector = _load()
-    products = [{"product_name": "crossbar_pad", "solid_entity_ids": [201]}]
-    routes = {"schema": "n2s.pcb-copper-centerline-routes/v2", "routes": [{"route_id": "R0", "terminals": [{"pad_id": "PAD_0", "center_mm": [10.0, 20.0]}]}]}
-    vias = {"schema": "n2s.pcb-copper-bus-routes/v1", "vias": [{"pad_id": "PAD_0", "via_id": "VIA_PAD_0", "route_id": "R0", "net": "VIN_0", "center_mm": [10.0, 20.0], "diameter_mm": 1.0, "drill_mm": 0.3}]}
-    records = [{"entity_id": 201, "referenced_z_coordinates_mm": [-0.046, 0.0], "topology_vertex_envelope_mm": {}, "topology_vertex_points_mm": [[50.0, -50.0, 0.0]]}]
-    with pytest.raises(ValueError, match="only 0 pad solids"):
-        inspector._match_endpoint_centres_to_pad_product(products, records, routes, vias)
+    products = [{"product_name": "crossbar_pad", "solid_entity_ids": list(range(201, 521))}]
+    routes = {
+        "schema": "n2s.pcb-copper-centerline-routes/v2",
+        "routes": [{"route_id": "R0", "terminals": [{"pad_id": "PAD_0", "center_mm": [10.0, 20.0]}]}],
+    }
+    vias = {
+        "schema": "n2s.pcb-copper-bus-routes/v1",
+        "vias": [{
+            "pad_id": "PAD_0", "via_id": "VIA_PAD_0", "route_id": "R0",
+            "net": "VIN_0", "center_mm": [10.01, 20.0], "diameter_mm": 1.0, "drill_mm": 0.3,
+        }],
+    }
+    with pytest.raises(ValueError, match="coordinates disagree"):
+        inspector._validate_endpoint_manifest_and_pad_inventory(
+            products, routes, vias, set(range(201, 521))
+        )
+
+
 def test_product_inventory_reports_z_signature_counts():
     attach = _load()._attach_product_z_signatures
     products = [{"solid_entity_ids": [101, 102, 103]}]
