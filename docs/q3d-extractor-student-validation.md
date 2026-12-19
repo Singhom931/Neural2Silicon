@@ -118,7 +118,7 @@ The 44 direct solids under `crossbar_copper` have these referenced surface-place
 | 0.200–0.235 | 4 | In2.Cu bus-layer geometry band |
 | 1.295–1.330 | 4 | In1.Cu bus-layer geometry band |
 
-This is a strong count-and-elevation correlation between source manifests and STEP copper product solids. It is not yet a one-to-one route-ID association: STEP product records group the solid IDs but do not carry the generated route IDs, and placement origins are not full geometric bounding boxes. The next automated check should compare each solid's 3D bounds/footprint to route centerlines, track widths and bus segment groups before assigning route IDs.
+This is a strong count-and-elevation correlation between source manifests and STEP copper product solids. It is not yet a one-to-one route-ID association: STEP product records group the solid IDs but do not carry the generated route IDs. The inspector also records a reachable Cartesian-point envelope for each solid, but an initial matching experiment showed those coordinates are product-local and cannot be compared directly to the board-coordinate route manifest. The envelope includes surface-placement origins and is not a tessellated solid bounding box. STEP assembly transformations and KiCad's board-axis convention must be normalized before route-ID matching; no per-route correspondence is claimed.
 
 The `crossbar_pad` product contains 320 direct solids arranged in five referenced-Z signature groups of 64 solids each. That count is consistent with 64 endpoint structures represented by multiple layer/barrel solids, but it does not establish that each group is a specific pad annulus or via barrel. A CAD import inspection must still verify the physical pad stack and plating continuity.
 
