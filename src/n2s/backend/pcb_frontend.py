@@ -3086,6 +3086,47 @@ def run_coupled_multi_loop_reference_analysis(
                 for line in deck_text.splitlines()
             ):
                 raise ValueError(f"Excitation deck {column+1} is missing returned port {row+1}.")
+        # Validate the control/measurement contract separately from the
+        # electrical-device inventory.
+        control_lines = []
+        in_control = False
+        control_seen = False
+        for raw_line in deck_text.splitlines():
+            line = " ".join(raw_line.strip().split())
+            folded = line.casefold()
+            if folded == ".control":
+                if control_seen:
+                    raise ValueError(f"Excitation deck {column+1} has duplicate .control blocks.")
+                control_seen = True
+                in_control = True
+                continue
+            if folded == ".endc":
+                if not in_control:
+                    raise ValueError(f"Excitation deck {column+1} has unmatched .endc.")
+                in_control = False
+                continue
+            if in_control and line:
+                control_lines.append(folded)
+        if in_control or not control_seen:
+            raise ValueError(f"Excitation deck {column+1} has an unbalanced control block.")
+        expected_control = [
+            "set noaskquit",
+            "set wr_singlescale",
+            "op",
+            "ac dec {} {} {}".format(
+                reference_decks["points_per_decade"],
+                float(reference_decks["frequency_range_hz"][0]),
+                float(reference_decks["frequency_range_hz"][1]),
+            ).casefold(),
+            "wrdata coupled_return_matrix_ac.dat " + " ".join(
+                f"v(ret_{row+1})" for row in range(dimension)
+            ),
+            "quit",
+        ]
+        if control_lines != expected_control:
+            raise ValueError(
+                f"Excitation deck {column+1} differs from its declared analysis command contract."
+            )
         # Validate every controlled-source gain, passive pole branch and
         # returned-port equation against the declared matrix metadata.
         expected_device_lines: set[str] = set()
