@@ -2643,17 +2643,26 @@ def validate_vendor_tia_series_voltage_injection_candidate(
     expected_added_refs = {source_ref, *(item[0].casefold() for item in expected_sense_sources)}
     if set(candidate) - set(original) != expected_added_refs:
         raise ValueError("Candidate must add exactly the series-injection source and audited zero-volt branch sense sources.")
+    sense_by_feedback = {
+        feedback_ref.casefold(): (sense_ref, source_node, sense_node)
+        for sense_ref, source_node, sense_node, feedback_ref in expected_sense_sources
+    }
+    relocated: list[str] = []
     for reference, tokens in original.items():
         if reference == source_ref:
             raise ValueError("Original deck already contains the generated series-injection source reference.")
         if reference in selected_refs:
-            expected = list(tokens)
-            endpoints = [expected[1].casefold(), expected[2].casefold()]
+            endpoints = [tokens[1].casefold(), tokens[2].casefold()]
             if endpoints.count(positive.casefold()) != 1 or endpoints.count(negative.casefold()) != 1:
                 raise ValueError(f"Original feedback element {tokens[0]} no longer spans its audited port.")
-            expected[1 if endpoints[0] == positive.casefold() else 2] = internal_node
-            if candidate.get(reference) != expected:
-                raise ValueError(f"Selected feedback element {tokens[0]} was not relocated exactly as audited.")
+            sense_ref, _source_node, sense_node = sense_by_feedback[reference]
+            expected = list(tokens)
+            positive_index = 1 if endpoints[0] == positive.casefold() else 2
+            expected[positive_index] = sense_node
+            actual = candidate.get(reference)
+            if actual != expected:
+                raise ValueError(f"Selected feedback element {tokens[0]} was not relocated to its audited sense node.")
+            relocated.append(reference)
         elif candidate.get(reference) != tokens:
             raise ValueError(f"Non-selected device {tokens[0]} changed or is missing from candidate deck.")
 
