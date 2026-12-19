@@ -2386,9 +2386,9 @@ def generate_vendor_tia_series_voltage_injection_deck(
         node_a = branch["node_a"]
         node_b = branch["node_b"]
         if node_a.casefold() == positive.casefold():
-            feedback_current_terms.append(f"i({reference})")
+            feedback_current_terms.append(f"@{reference}[i]")
         elif node_b.casefold() == positive.casefold():
-            feedback_current_terms.append(f"-i({reference})")
+            feedback_current_terms.append(f"-@{reference}[i]")
         else:
             raise ValueError(
                 f"Feedback branch {reference!r} does not identify the positive port terminal."
