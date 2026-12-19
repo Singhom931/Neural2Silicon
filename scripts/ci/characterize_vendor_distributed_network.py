@@ -384,9 +384,19 @@ for loop_index, selected_loop in enumerate(feedback_audit["loops"]):
                 not item["validation"]["operating_point_match_verified"]
                 for item in parallel_cut_results
             ),
-            "passed": all(
+            "diagnostics_completed": all(
                 item["validation"]["diagnostic_simulation_completed"]
                 for item in parallel_cut_results
+            ),
+            "dc_equivalence_passed": all(
+                item["validation"]["operating_point_match_verified"]
+                for item in parallel_cut_results
+            ),
+            "qualification_status": (
+                "dc_equivalent"
+                if all(item["validation"]["operating_point_match_verified"]
+                       for item in parallel_cut_results)
+                else "unqualified_dc_mismatch"
             ),
             "candidate_count": len(parallel_cut_results),
             "candidate_count_matches_audit": len(parallel_cut_results) == feedback_audit["loop_count"],
