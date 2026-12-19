@@ -877,3 +877,28 @@ def test_coupled_multi_loop_runner_rejects_tampered_return_equation_before_simul
         pcb_frontend.run_coupled_multi_loop_reference_analysis(
             altered, tmp_path / "should-not-run"
         )
+
+
+def test_coupled_multi_loop_runner_rejects_tampered_analysis_commands_before_simulation(
+    tmp_path, monkeypatch
+):
+    from n2s.backend import pcb_frontend
+
+    reference = pcb_frontend.generate_coupled_multi_loop_reference_decks(
+        matrix_gains=((1.2, 0.2), (-0.1, 0.9)),
+        pole_frequencies_hz=((1e3, 2e3), (3e3, 4e3)),
+    )
+    altered = dict(reference)
+    altered["decks"] = list(reference["decks"])
+    altered["decks"][0] = altered["decks"][0].replace(
+        "ac dec 50 10.0 1000000.0", "ac dec 10 10.0 1000000.0", 1
+    )
+
+    def unexpected_simulation(*args, **kwargs):
+        raise AssertionError("ngspice must not run for a changed analysis setup")
+
+    monkeypatch.setattr(pcb_frontend, "run_ngspice", unexpected_simulation, raising=False)
+    with pytest.raises(ValueError, match="analysis command contract"):
+        pcb_frontend.run_coupled_multi_loop_reference_analysis(
+            altered, tmp_path / "should-not-run"
+        )
