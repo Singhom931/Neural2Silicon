@@ -78,3 +78,11 @@ The existing SIwave comparison scripts validate SIwave-specific export contracts
 6. **Correlation:** preserve solver project, raw exports and provenance alongside the generated reference package.
 
 A successful Q3D solve would provide a physical-field-solver cross-check of the modeled copper geometry. It would not by itself qualify the TIA, establish loop stability, prove thermal/current-density safety, approve the stackup, or make the PCB fabrication-ready. Those still require a real amplifier and its model, circuit-specific stability/noise analysis, fabricator DFM and eventually physical measurements.
+
+## Automated STEP geometry export
+
+The CI pipeline now exports a STEP model from the geometry-only KiCad board using KiCad 9's `pcb export step` command with tracks/vias, pads, zones and inner-copper geometry included. The file is placed at `artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.step`, with a neighbouring `.report.json` containing the source-board SHA-256, STEP SHA-256, file size, export options and basic STEP solid-entity counts.
+
+This is an export-preparation milestone, not solver validation. A valid STEP exchange structure and solid-entity count do not prove that every conductor, via barrel, copper layer, terminal group or physical interconnect was correctly exported. Inspect the STEP in a CAD viewer and Q3D before assigning materials or solving. The exporter excludes component models and does not claim correct material assignments.
+
+The export is generated from the single-net geometry carrier, not the logical-net/net-tie board. The logical net code is metadata and must not be interpreted as a zero-ohm physical short after import. Keep the accompanying terminal-coordinate and electrical-topology files with the STEP model.
