@@ -68,6 +68,25 @@ def test_inspect_step_solids_follows_nested_axis_placement_to_origin(tmp_path):
     assert report["referenced_z_coordinate_values_mm"] == [0.035]
 
 
+def test_step_entity_parser_handles_nested_arguments_and_escaped_quotes():
+    parser = _load()._parse_step_entities
+    parsed = parser(
+        "DATA;\\n"
+        "#10=DESCRIPTIVE_REPRESENTATION_ITEM('a string with (parentheses) and ''quotes''',#11);\\n"
+        "#11=CARTESIAN_POINT('',(1.0,2.0,0.035));\\n"
+        "ENDSEC;"
+    )
+    assert parsed[10][0] == "DESCRIPTIVE_REPRESENTATION_ITEM"
+    assert "parentheses" in parsed[10][1]
+    assert parsed[11] == ("CARTESIAN_POINT", "'',(1.0,2.0,0.035)")
+
+
+def test_step_entity_parser_rejects_unterminated_entity():
+    parser = _load()._parse_step_entities
+    with pytest.raises(ValueError, match="Unterminated STEP entity"):
+        parser("DATA;\\n#1=CARTESIAN_POINT('',(1.0,2.0,0.035);")
+
+
 def test_inspect_step_solids_rejects_step_without_solids(tmp_path):
     path = _write_step(tmp_path / "empty.step", include_solid=False)
     with pytest.raises(ValueError, match="no MANIFOLD_SOLID_BREP"):
