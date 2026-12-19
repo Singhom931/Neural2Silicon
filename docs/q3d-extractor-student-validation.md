@@ -87,6 +87,16 @@ This is an export-preparation milestone, not solver validation. A valid STEP exc
 
 The export is generated from the single-net geometry carrier, not the logical-net/net-tie board. The logical net code is metadata and must not be interpreted as a zero-ohm physical short after import. Keep the accompanying terminal-coordinate and electrical-topology files with the STEP model.
 
+## Latest verified STEP artifact inspection
+
+Workflow run [50418341243](https://github.com/Singhom931/Neural2Silicon/actions/runs/50418341243) passed every workflow stage on commit `5793543e23f22231e9213aae4bac11d5f015959e`, including all 758 Python tests, both KiCad DRC checks, Gerber/drill export, the KiCad STEP export, hardware generation and artifact upload.
+
+The downloaded artifact's STEP model is 16,201,135 bytes with SHA-256 `e3ddb3591ec19a470d3b99b8cedd710854e081c271b8ffbf4af42ca9e8da4a59`. The independent STEP inspection report recorded 365 `MANIFOLD_SOLID_BREP` solids, 365 closed shells, 10,595 advanced faces, 3,804 cylindrical surfaces and 6,791 planes. It also found 59,924 Cartesian points and the following referenced placement Z coordinates (mm): -0.046, -0.040, -0.035, 0.000, 0.200, 0.235, 1.295, 1.330, 1.530, 1.565 and 1.570.
+
+These Z coordinates are model-placement evidence, not proof of the four copper layers: the STEP currently combines board/substrate and copper-related geometry, and the report has no authoritative per-solid layer/object labels. Likewise, solid/surface counts do not prove conductor continuity, terminal-pad mapping or finite copper thickness. No Ansys Q3D solver run was performed.
+
+The inspection report now additionally records the unique Z coordinates of every parsed Cartesian point in the complete STEP model, separately from the subset reached by the solid/surface reference walk. This makes the full geometric envelope visible without promoting it to an electrical or layer inventory.
+
 ## CI STEP inventory inspection
 
 Successful workflow run `50416193945` exported a 16,201,135-byte STEP model containing 365 `MANIFOLD_SOLID_BREP` entities, 365 closed shells, 10,595 advanced faces and 3,804 cylindrical surfaces. Its SHA-256 is `96203eca0926384c2e4393669427dba5aee2392d11a80d30f4c729ebe429d0ea`. The exporter report explicitly says the solver has not been run.
