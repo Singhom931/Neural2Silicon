@@ -101,14 +101,14 @@ def _product_shape_inventory(
     formations: dict[int, int] = {}
     for entity_id, (kind, payload) in entities.items():
         if kind == "PRODUCT_DEFINITION_FORMATION":
-            refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+            refs = [int(v) for v in re.findall(r"#(\d+)", payload)]
             if refs:
                 formations[entity_id] = refs[-1]
 
     definitions: dict[int, int] = {}
     for entity_id, (kind, payload) in entities.items():
         if kind == "PRODUCT_DEFINITION":
-            refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+            refs = [int(v) for v in re.findall(r"#(\d+)", payload)]
             if refs:
                 definitions[entity_id] = refs[-1]
 
@@ -120,7 +120,7 @@ def _product_shape_inventory(
     pds_to_product: dict[int, int] = {}
     for entity_id, (kind, payload) in entities.items():
         if kind == "PRODUCT_DEFINITION_SHAPE":
-            refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+            refs = [int(v) for v in re.findall(r"#(\d+)", payload)]
             if refs and refs[-1] in definition_to_product:
                 pds_to_product[entity_id] = definition_to_product[refs[-1]]
 
@@ -128,7 +128,7 @@ def _product_shape_inventory(
     for _entity_id, (kind, payload) in entities.items():
         if kind != "SHAPE_DEFINITION_REPRESENTATION":
             continue
-        refs = [int(v) for v in re.findall(r"#(\\d+)", payload)]
+        refs = [int(v) for v in re.findall(r"#(\d+)", payload)]
         if len(refs) < 2 or refs[0] not in pds_to_product:
             continue
         product_id = pds_to_product[refs[0]]
@@ -142,7 +142,7 @@ def _product_shape_inventory(
             "ADVANCED_BREP_SHAPE_REPRESENTATION",
         }:
             continue
-        item_refs = [int(v) for v in re.findall(r"#(\\d+)", representation_payload)]
+        item_refs = [int(v) for v in re.findall(r"#(\d+)", representation_payload)]
         solid_ids = sorted({
             ref_id for ref_id in item_refs
             if entities.get(ref_id, (None, ""))[0] == "MANIFOLD_SOLID_BREP"
