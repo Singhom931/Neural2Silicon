@@ -532,7 +532,11 @@ def validate_vendor_tia_feedback_manifest_against_audit(
     return {
         "schema": "n2s.vendor-tia-feedback-manifest-audit-validation/v1",
         "valid": True,
-        "status": "topology_inventory_matches",
+        "structural_validation_passed": True,
+        "status": "structural_feedback_manifest_validated",
+        "electrical_qualification_status": "not_performed",
+        "qualification_scope": "structural_topology_inventory_only",
+        "operating_point_equivalence_status": "not_measured",
         "dimension": actual["dimension"],
         "loop_order": list(actual["loop_order"]),
         "physical_port_count": len(actual["ports"]),
