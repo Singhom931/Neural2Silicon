@@ -108,6 +108,36 @@ def test_inspect_step_solids_reports_all_model_z_coordinates(tmp_path):
     assert report["referenced_z_coordinate_values_mm"] == [0.035]
 
 
+def test_product_inventory_maps_step_products_to_direct_solids():
+    inventory = _load()._product_shape_inventory
+    entities = {
+        10: ("PRODUCT", "'crossbar_copper','crossbar_copper','',(#11)"),
+        20: ("PRODUCT_DEFINITION_FORMATION", "'','',#10"),
+        21: ("PRODUCT_DEFINITION", "'design','',#20,#22"),
+        23: ("PRODUCT_DEFINITION_SHAPE", "'','',#21"),
+        24: ("SHAPE_DEFINITION_REPRESENTATION", "#23,#25"),
+        25: ("SHAPE_REPRESENTATION", "'',(#26,#27,#28),#29"),
+        26: ("AXIS2_PLACEMENT_3D", "'',#30,#31,#32"),
+        27: ("MANIFOLD_SOLID_BREP", "'',#40"),
+        28: ("MANIFOLD_SOLID_BREP", "'',#41"),
+    }
+    report = inventory(entities)
+    assert len(report) == 1
+    assert report[0]["product_name"] == "crossbar_copper"
+    assert report[0]["representation_type"] == "SHAPE_REPRESENTATION"
+    assert report[0]["solid_count"] == 2
+    assert report[0]["solid_entity_ids"] == [27, 28]
+
+
+def test_step_string_argument_parser_handles_escaped_quotes():
+    parser = _load()._step_string_arguments
+    assert parser("'crossbar_copper','designer''s copper','',(#1)") == [
+        "crossbar_copper",
+        "designer's copper",
+        "",
+    ]
+
+
 def test_inspect_step_solids_rejects_step_without_solids(tmp_path):
     path = _write_step(tmp_path / "empty.step", include_solid=False)
     with pytest.raises(ValueError, match="no MANIFOLD_SOLID_BREP"):
