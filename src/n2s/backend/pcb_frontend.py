@@ -3086,6 +3086,45 @@ def run_coupled_multi_loop_reference_analysis(
                 for line in deck_text.splitlines()
             ):
                 raise ValueError(f"Excitation deck {column+1} is missing returned port {row+1}.")
+        # Validate each matrix branch against the declared gain and pole data.
+        expected_device_lines: set[str] = set()
+        capacitances = 1.0 / (2.0 * np.pi * float(reference_decks["branch_resistance_ohm"]) * poles)
+        for row in range(dimension):
+            for source_column in range(dimension):
+                expected_device_lines.add(
+                    f"egain_{row+1}_{source_column+1} pre_{row+1}_{source_column+1} 0 "
+                    f"inj_{source_column+1} 0 {float(gains[row, source_column]):.16g}".casefold()
+                )
+                expected_device_lines.add(
+                    f"rpole_{row+1}_{source_column+1} pre_{row+1}_{source_column+1} "
+                    f"branch_{row+1}_{source_column+1} "
+                    f"{float(reference_decks['branch_resistance_ohm']):.16g}".casefold()
+                )
+                expected_device_lines.add(
+                    f"cpole_{row+1}_{source_column+1} branch_{row+1}_{source_column+1} 0 "
+                    f"{float(capacitances[row, source_column]):.16g}".casefold()
+                )
+            returned_expression = "+".join(
+                f"v(branch_{row+1}_{source_column+1})"
+                for source_column in range(dimension)
+            )
+            expected_device_lines.add(
+                f"b_return_{row+1} ret_{row+1} 0 v = {{{returned_expression}}}".casefold()
+            )
+        actual_device_lines = {
+            " ".join(line.strip().split()).casefold()
+            for line in deck_text.splitlines()
+            if line.strip() and not line.lstrip().startswith(("*", "."))
+            and not line.strip().casefold().startswith("vtest_")
+        }
+        expected_matrix_devices = {
+            " ".join(line.split()).casefold()
+            for line in expected_device_lines
+        }
+        if expected_matrix_devices != actual_device_lines:
+            raise ValueError(
+                f"Excitation deck {column+1} matrix branch/output topology differs from its declared matrix."
+            )
     names = tuple(f"loop_{index+1}" for index in range(dimension))
     order = names if elimination_order is None else elimination_order
     if (
