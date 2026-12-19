@@ -2622,15 +2622,8 @@ def validate_vendor_tia_series_voltage_injection_candidate(
             f"{feedback_current_expression}"
         ).casefold(),
         (
-            f"wrdata vendor_tia_series_injection_{selected['loop_id']}_voltage_ac.dat "
-            "tia_series_injection_voltage"
-        ).casefold(),
-        (
-            f"wrdata vendor_tia_series_injection_{selected['loop_id']}_source_current_ac.dat "
-            "tia_series_injection_current"
-        ).casefold(),
-        (
-            f"wrdata vendor_tia_series_injection_{selected['loop_id']}_feedback_current_ac.dat "
+            f"wrdata vendor_tia_series_injection_{selected['loop_id']}_ac.dat "
+            "tia_series_injection_voltage tia_series_injection_current "
             "tia_series_feedback_current"
         ).casefold(),
     ]
