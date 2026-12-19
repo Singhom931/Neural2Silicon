@@ -18,6 +18,8 @@ from n2s.backend.pcb_frontend import (
     run_series_injection_port_reference_analysis,
     parse_ngspice_complex_ac_wrdata,
     summarize_vendor_tia_pulse_response,
+    generate_coupled_multi_loop_reference_decks,
+    run_coupled_multi_loop_reference_analysis,
   )
 from n2s.backend.pcb_network import build_bus_resistance_network
 from n2s.backend.pcb_route import build_resistor_routes
@@ -30,6 +32,42 @@ from n2s.backend.pcb_vendor_network import (
 
 root = Path("artifacts/pcb-copper/generated/vendor-network-characterization")
 root.mkdir(parents=True, exist_ok=True)
+
+# Exercise generic N-port basis excitation and Schur/determinant recovery on
+# a fully coupled three-port ngspice reference. This remains an abstract
+# controlled transfer matrix, not the distributed TIA's measured loop matrix.
+multi_loop_gains = (
+    (1.8, 0.25, -0.12),
+    (-0.18, 1.35, 0.22),
+    (0.14, -0.16, 1.1),
+)
+multi_loop_poles = (
+    (1e3, 3e3, 7e3),
+    (5e3, 1.5e4, 9e3),
+    (2e4, 8e3, 4e4),
+)
+multi_loop_reference = generate_coupled_multi_loop_reference_decks(
+    matrix_gains=multi_loop_gains,
+    pole_frequencies_hz=multi_loop_poles,
+    start_frequency_hz=10.0,
+    stop_frequency_hz=1e6,
+    points_per_decade=30,
+)
+multi_loop_reference_result = run_coupled_multi_loop_reference_analysis(
+    multi_loop_reference,
+    root / "coupled-three-port-reference",
+    elimination_order=("loop_3", "loop_1", "loop_2"),
+)
+assert multi_loop_reference_result["reference_match"] is True
+assert multi_loop_reference_result["matrix_shape"][1:] == [3, 3]
+assert multi_loop_reference_result["schur_decomposition"][
+    "maximum_determinant_identity_error"
+] < 1e-9
+(root / "coupled_multi_loop_reference_report.json").write_text(
+    json.dumps(multi_loop_reference_result, indent=2) + "\\n",
+    encoding="utf-8",
+)
+
 
 
 # Calibrate the AC source-voltage/current orientation independently of the
