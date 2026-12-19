@@ -86,3 +86,9 @@ The CI pipeline now exports a STEP model from the geometry-only KiCad board usin
 This is an export-preparation milestone, not solver validation. A valid STEP exchange structure and solid-entity count do not prove that every conductor, via barrel, copper layer, terminal group or physical interconnect was correctly exported. Inspect the STEP in a CAD viewer and Q3D before assigning materials or solving. The exporter excludes component models and does not claim correct material assignments.
 
 The export is generated from the single-net geometry carrier, not the logical-net/net-tie board. The logical net code is metadata and must not be interpreted as a zero-ohm physical short after import. Keep the accompanying terminal-coordinate and electrical-topology files with the STEP model.
+
+## CI STEP inventory inspection
+
+Successful workflow run `50416193945` exported a 16,201,135-byte STEP model containing 365 `MANIFOLD_SOLID_BREP` entities, 365 closed shells, 10,595 advanced faces and 3,804 cylindrical surfaces. Its SHA-256 is `96203eca0926384c2e4393669427dba5aee2392d11a80d30f4c729ebe429d0ea`. The exporter report explicitly says the solver has not been run.
+
+The workflow now performs a second, separate STEP entity-reference inspection. It inventories solid entities and the surface types referenced from their shells, and writes `crossbar_physical_copper.inspection.json` into the Q3D artifact directory. This is a structural check only; it is not a verified per-layer copper inventory, connectivity test or Q3D solution. The next CAD-side check remains importing the STEP model and confirming the physical copper solids and via connections are correct.
