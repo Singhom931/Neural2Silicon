@@ -17,7 +17,7 @@ from n2s.backend.pcb_frontend import (
     generate_series_injection_port_reference_decks,
     run_series_injection_port_reference_analysis,
     parse_ngspice_complex_ac_wrdata,
-    summarize_vendor_tia_transient_response,
+    summarize_vendor_tia_pulse_response,
   )
 from n2s.backend.pcb_network import build_bus_resistance_network
 from n2s.backend.pcb_route import build_resistor_routes
@@ -379,7 +379,7 @@ for row in range(4):
 
     time_s = transient[:, 0]
     voltage_v = transient[:, -1]
-    transient_summary = summarize_vendor_tia_transient_response(time_s, voltage_v)
+    transient_summary = summarize_vendor_tia_pulse_response(\n        time_s, voltage_v,\n        pulse_start_s=float(report['parameters']['transient_delay_s']),\n        pulse_end_s=(\n            float(report['parameters']['transient_delay_s'])\n            + float(report['parameters']['transient_rise_time_s'])\n            + float(report['parameters']['transient_width_s'])\n            + float(report['parameters']['transient_fall_time_s'])\n        ),\n    )
     transient_summary["output"] = f"OUT_DIFF_{row}"
     transient_summaries.append(transient_summary)
 
