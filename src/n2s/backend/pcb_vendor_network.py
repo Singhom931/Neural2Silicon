@@ -2628,6 +2628,9 @@ def validate_vendor_tia_series_voltage_injection_candidate(
             "tia_series_injection_voltage tia_series_injection_current tia_series_feedback_current"
         ).casefold(),
     ]
+    # Remove the required measurement commands from the candidate control
+    # structure before comparing the untouched deck scaffold. Validate counts
+    # first, then compare the remaining lines in original order.
     structure = non_device_structure(candidate_deck_text, "candidate deck")
     for command in expected_commands:
         normalized = " ".join(command.split())
