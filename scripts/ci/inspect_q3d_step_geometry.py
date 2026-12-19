@@ -397,7 +397,7 @@ def _match_bus_net_groups_to_step_solids(
     minimum_runner_up_margin_mm: float = 1.0,
 ) -> dict[str, Any]:
     """Match each layer/net bus geometry group to one copper STEP solid."""
-    if bus_manifest.get("schema") != "n2s.pcb-copper-bus-routes/v2":
+    if bus_manifest.get("schema") != "n2s.pcb-copper-bus-routes/v1":
         raise ValueError("Unsupported bus route manifest schema.")
     segments = bus_manifest.get("segments")
     if not isinstance(segments, list) or not segments:
