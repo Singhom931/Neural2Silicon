@@ -2625,8 +2625,7 @@ def validate_vendor_tia_series_voltage_injection_candidate(
         ).casefold(),
         (
             f"wrdata vendor_tia_series_injection_{selected['loop_id']}_ac.dat "
-            "tia_series_injection_voltage tia_series_injection_current "
-            "tia_series_feedback_current"
+            "tia_series_injection_voltage tia_series_injection_current tia_series_feedback_current"
         ).casefold(),
     ]
     structure = non_device_structure(candidate_deck_text, "candidate deck")
