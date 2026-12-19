@@ -64,7 +64,7 @@ assert multi_loop_reference_result["schur_decomposition"][
     "maximum_determinant_identity_error"
 ] < 1e-9
 (root / "coupled_multi_loop_reference_report.json").write_text(
-    json.dumps(multi_loop_reference_result, indent=2) + "\\n",
+    json.dumps(multi_loop_reference_result, indent=2) + "\n",
     encoding="utf-8",
 )
 
