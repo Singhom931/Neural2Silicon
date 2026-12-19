@@ -63,10 +63,23 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
                     "SPHERICAL_SURFACE", "TOROIDAL_SURFACE"
                 }:
                     referenced_surface_types[target[0]] += 1
-                    surface_refs = [int(v) for v in re.findall(r"#(\d+)", target[1])]
+                    # Analytic STEP surfaces reference an AXIS2_PLACEMENT_3D;
+                    # its first reference is the origin CARTESIAN_POINT. Follow
+                    # this bounded chain rather than treating the placement as a point.
+                    surface_refs = [int(v) for v in re.findall(r"#(\\d+)", target[1])]
                     for surface_ref in surface_refs:
                         if surface_ref in points:
                             z_values.append(points[surface_ref][2])
+                            continue
+                        placement = entities.get(surface_ref)
+                        if not placement or placement[0] != "AXIS2_PLACEMENT_3D":
+                            continue
+                        placement_refs = [
+                            int(v) for v in re.findall(r"#(\\d+)", placement[1])
+                        ]
+                        for placement_ref in placement_refs:
+                            if placement_ref in points:
+                                z_values.append(points[placement_ref][2])
         surface_counts.update(referenced_surface_types)
         solid_records.append({
             "entity_id": entity_id,
