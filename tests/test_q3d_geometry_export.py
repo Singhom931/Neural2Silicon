@@ -1,10 +1,23 @@
 """Tests for the KiCad-to-Q3D STEP export validation helpers."""
 import hashlib
+import importlib.util
 from pathlib import Path
 
 import pytest
 
-from scripts.ci.export_q3d_geometry import inspect_step_file
+
+def _load_ci_script(module_name, filename):
+    script_path = Path(__file__).resolve().parents[1] / "scripts" / "ci" / filename
+    spec = importlib.util.spec_from_file_location(module_name, script_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load CI helper script: {script_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_exporter = _load_ci_script("export_q3d_geometry", "export_q3d_geometry.py")
+inspect_step_file = _exporter.inspect_step_file
 
 
 def _write_step(path: Path, body: str = "") -> Path:
@@ -67,7 +80,7 @@ def test_export_q3d_step_runs_kicad_with_all_copper_geometry_flags(tmp_path, mon
     import json
     from subprocess import CompletedProcess
 
-    from scripts.ci import export_q3d_geometry as exporter
+    exporter = _exporter
 
     board = tmp_path / "crossbar.kicad_pcb"
     board.write_text("(kicad_pcb (version 20250101))\n", encoding="utf-8")
