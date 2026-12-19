@@ -670,3 +670,78 @@ def test_vendor_tia_pulse_summary_rejects_invalid_windows(kwargs, message):
             time_s, voltage_v, pulse_start_s=kwargs["pulse_start_s"],
             pulse_end_s=kwargs["pulse_end_s"],
         )
+
+
+
+@pytest.mark.skipif(shutil.which("ngspice") is None, reason="ngspice is not installed")
+def test_ngspice_coupled_multi_loop_reference_recovers_three_port_matrix(tmp_path):
+    from n2s.backend.pcb_frontend import (
+        generate_coupled_multi_loop_reference_decks,
+        run_coupled_multi_loop_reference_analysis,
+    )
+
+    gains = (
+        (1.8, 0.25, -0.12),
+        (-0.18, 1.35, 0.22),
+        (0.14, -0.16, 1.1),
+    )
+    poles = (
+        (1e3, 3e3, 7e3),
+        (5e3, 1.5e4, 9e3),
+        (2e4, 8e3, 4e4),
+    )
+    reference = generate_coupled_multi_loop_reference_decks(
+        matrix_gains=gains,
+        pole_frequencies_hz=poles,
+        start_frequency_hz=10.0,
+        stop_frequency_hz=1e6,
+        points_per_decade=30,
+    )
+    assert reference["dimension"] == 3
+    assert len(reference["decks"]) == 3
+    assert len(reference["excitation_columns"]) == 3
+    assert all(
+        len([line for line in deck.splitlines() if line.startswith("VTEST_")]) == 3
+        for deck in reference["decks"]
+    )
+    result = run_coupled_multi_loop_reference_analysis(
+        reference,
+        tmp_path / "coupled-three-port",
+        elimination_order=("loop_3", "loop_1", "loop_2"),
+    )
+    assert result["measurement_kind"] == "controlled_transfer_matrix"
+    assert result["reference_match"] is True
+    assert result["simulation_performed"] is True
+    assert result["tia_loop_gain_extracted"] is False
+    assert result["matrix_shape"][1:] == [3, 3]
+    assert len(result["excitation_runs"]) == 3
+    assert result["schur_decomposition"]["loop_elimination_order"] == [
+        "loop_3", "loop_1", "loop_2"
+    ]
+    assert result["schur_decomposition"]["maximum_determinant_identity_error"] < 1e-9
+    assert result["maximum_absolute_matrix_error"] < 2e-7
+    persisted = json.loads(
+        (tmp_path / "coupled-three-port" / "coupled_multi_loop_reference_report.json").read_text()
+    )
+    assert persisted["schema"] == "n2s.coupled-multi-loop-reference-analysis/v1"
+    assert persisted["dimension"] == 3
+    assert persisted["all_loops_nulled_base_stability"] == "not_verified"
+
+
+@pytest.mark.parametrize(
+    "gains,poles,message",
+    [
+        (((1.0, 0.1), (0.2, 1.0)), ((1e3,),), "positive finite matrix matching"),
+        (((1.0, 0.1),), ((1e3, 2e3),), "finite square matrix"),
+        (((1.0, 0.1), (0.2, 1.0)), ((1e3, 2e3), (3e3, float("nan"))), "positive finite matrix"),
+    ],
+)
+def test_generate_coupled_multi_loop_reference_rejects_invalid_matrices(
+    gains, poles, message
+):
+    from n2s.backend.pcb_frontend import generate_coupled_multi_loop_reference_decks
+
+    with pytest.raises(ValueError, match=message):
+        generate_coupled_multi_loop_reference_decks(
+            matrix_gains=gains, pole_frequencies_hz=poles
+        )
