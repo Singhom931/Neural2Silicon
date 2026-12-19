@@ -16,6 +16,51 @@ from pathlib import Path
 from typing import Any
 
 
+def _parse_step_entities(step_text: str) -> dict[int, tuple[str, str]]:
+    """Parse STEP DATA entities with balanced parentheses and quoted strings."""
+    entities: dict[int, tuple[str, str]] = {}
+    header = re.compile(r"#(\\d+)\\s*=\\s*([A-Z0-9_]+)\\s*\\(")
+    position = 0
+    while True:
+        match = header.search(step_text, position)
+        if match is None:
+            break
+        entity_id = int(match.group(1))
+        kind = match.group(2)
+        payload_start = match.end()
+        depth = 1
+        in_string = False
+        cursor = payload_start
+        while cursor < len(step_text):
+            char = step_text[cursor]
+            if char == "'":
+                if in_string and cursor + 1 < len(step_text) and step_text[cursor + 1] == "'":
+                    cursor += 2
+                    continue
+                in_string = not in_string
+            elif not in_string:
+                if char == "(":
+                    depth += 1
+                elif char == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+            cursor += 1
+        if depth != 0:
+            raise ValueError(f"Unterminated STEP entity #{entity_id} ({kind}).")
+        payload = step_text[payload_start:cursor]
+        terminator = cursor + 1
+        while terminator < len(step_text) and step_text[terminator].isspace():
+            terminator += 1
+        if terminator >= len(step_text) or step_text[terminator] != ";":
+            raise ValueError(f"Missing semicolon after STEP entity #{entity_id}.")
+        if entity_id in entities:
+            raise ValueError(f"Duplicate STEP entity identifier #{entity_id}.")
+        entities[entity_id] = (kind, payload)
+        position = terminator + 1
+    return entities
+
+
 def inspect_step_solids(path: str | Path) -> dict[str, Any]:
     step_path = Path(path)
     if not step_path.is_file():
@@ -25,12 +70,7 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
     if "ISO-10303-21;" not in text or "END-ISO-10303-21;" not in text:
         raise ValueError("Not a complete ISO-10303-21 STEP exchange file.")
 
-    # STEP entities can span physical lines. Retain entity references and
-    # their types; this lets the report distinguish solids from face/surface
-    # counts without relying on raw token counts.
-    entities: dict[int, tuple[str, str]] = {}
-    for match in re.finditer(r"#(\d+)\s*=\s*([A-Z0-9_]+)\s*\((.*?)\)\s*;", text, re.S):
-        entities[int(match.group(1))] = (match.group(2), match.group(3))
+    entities = _parse_step_entities(text)
 
     points: dict[int, tuple[float, float, float]] = {}
     for entity_id, (kind, payload) in entities.items():
