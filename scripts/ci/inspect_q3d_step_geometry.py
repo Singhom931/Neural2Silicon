@@ -183,6 +183,19 @@ def _attach_product_z_signatures(
         ]
 
 
+def _product_solid_coverage(
+    product_inventory: list[dict[str, Any]],
+    all_solid_ids: set[int],
+) -> tuple[int, list[int]]:
+    """Return unique product-mapped solid count and unmapped BREP entity IDs."""
+    mapped_solid_ids = {
+        solid_id
+        for product in product_inventory
+        for solid_id in product["solid_entity_ids"]
+    }
+    return len(mapped_solid_ids), sorted(all_solid_ids - mapped_solid_ids)
+
+
 def inspect_step_solids(path: str | Path) -> dict[str, Any]:
     step_path = Path(path)
     if not step_path.is_file():
@@ -253,13 +266,10 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
         })
 
     _attach_product_z_signatures(product_shape_inventory, solid_records)
-    mapped_solid_ids = {
-        solid_id
-        for product in product_shape_inventory
-        for solid_id in product["solid_entity_ids"]
-    }
     all_solid_ids = {record["entity_id"] for record in solid_records}
-    unmapped_solid_ids = sorted(all_solid_ids - mapped_solid_ids)
+    product_representation_solid_count, unmapped_solid_ids = (
+        _product_solid_coverage(product_shape_inventory, all_solid_ids)
+    )
 
     if not solid_records:
         raise ValueError("STEP file contains no MANIFOLD_SOLID_BREP entities.")
@@ -277,7 +287,7 @@ def inspect_step_solids(path: str | Path) -> dict[str, Any]:
         "sha256": hashlib.sha256(raw).hexdigest(),
         "solid_count": len(solid_records),
         "product_shape_inventory": product_shape_inventory,
-        "product_representation_solid_count": len(mapped_solid_ids),
+        "product_representation_solid_count": product_representation_solid_count,
         "unmapped_solid_entity_ids": unmapped_solid_ids,
         "entity_type_counts": dict(Counter(kind for kind, _ in entities.values())),
         "referenced_surface_type_counts": dict(surface_counts),
