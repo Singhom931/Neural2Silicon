@@ -105,20 +105,14 @@ def _product_shape_inventory(
             if refs:
                 formations[entity_id] = refs[-1]
 
-    definitions: dict[int, int] = {}
+    definition_to_product: dict[int, int] = {}
     for entity_id, (kind, payload) in entities.items():
-        if kind == "PRODUCT_DEFINITION":
-            refs = [int(v) for v in re.findall(r"#(\d+)", payload)]
-            if refs:
-                # PRODUCT_DEFINITION is (id, description, formation, frame).
-                definitions[refs[0]] = entity_id
-
-    definition_to_product = {
-        definition_id: formations[product_formation_id]
-        for product_formation_id, definition_ids in definitions.items()
-        if product_formation_id in formations
-        for definition_id in definition_ids
-    }
+        if kind != "PRODUCT_DEFINITION":
+            continue
+        refs = [int(v) for v in re.findall(r"#(\d+)", payload)]
+        # PRODUCT_DEFINITION is (id, description, formation, frame).
+        if len(refs) >= 2 and refs[1] in formations:
+            definition_to_product[entity_id] = formations[refs[1]]
     pds_to_product: dict[int, int] = {}
     for entity_id, (kind, payload) in entities.items():
         if kind == "PRODUCT_DEFINITION_SHAPE":
