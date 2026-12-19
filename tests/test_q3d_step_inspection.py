@@ -129,6 +129,34 @@ def test_product_inventory_maps_step_products_to_direct_solids():
     assert report[0]["solid_entity_ids"] == [27, 28]
 
 
+def test_solid_bounding_box_follows_reachable_vertex_graph():
+    bounding_box = _load()._solid_bounding_box
+    entities = {
+        1: ("CLOSED_SHELL", "'',(#2)"),
+        2: ("ADVANCED_FACE", "'',(#3),#4,.T."),
+        3: ("FACE_BOUND", "'',#5,.T."),
+        4: ("PLANE", "'',#6"),
+        5: ("EDGE_LOOP", "'',(#7)"),
+        6: ("AXIS2_PLACEMENT_3D", "'',#8,#9,#10"),
+        7: ("ORIENTED_EDGE", "'',*,*,#11,.T."),
+        8: ("CARTESIAN_POINT", "'',(1.0,2.0,0.0)"),
+        9: ("DIRECTION", "'',(0.0,0.0,1.0)"),
+        10: ("DIRECTION", "'',(1.0,0.0,0.0)"),
+        11: ("EDGE_CURVE", "'',#12,#13,#4,.T."),
+        12: ("VERTEX_POINT", "'',#14"),
+        13: ("VERTEX_POINT", "'',#15"),
+    }
+    points = {14: (1.0, 2.0, 0.0), 15: (3.0, 4.0, 0.035), 8: (2.0, 3.0, 0.0175)}
+    box = bounding_box(1, entities, points)
+    assert box["x_min_mm"] == 1.0
+    assert box["x_max_mm"] == 3.0
+    assert box["y_min_mm"] == 2.0
+    assert box["y_max_mm"] == 4.0
+    assert box["z_min_mm"] == 0.0
+    assert box["z_max_mm"] == 0.035
+    assert box["reachable_point_count"] == 3
+
+
 def test_product_inventory_reports_z_signature_counts():
     attach = _load()._attach_product_z_signatures
     products = [{"solid_entity_ids": [101, 102, 103]}]
