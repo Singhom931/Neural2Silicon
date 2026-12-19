@@ -142,6 +142,15 @@ jobs:
             --resistor-routes artifacts/pcb-copper/generated/resistor_routes.json \
             --bus-routes artifacts/pcb-copper/generated/bus_routes.json \
             --output artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.inspection.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("artifacts/pcb-copper/generated/q3d/crossbar_physical_copper.inspection.json").read_text())
+          assert report["endpoint_pad_cluster_mapping"]["endpoint_count"] == 64
+          assert report["endpoint_pad_cluster_mapping"]["matched_endpoint_count"] == 64
+          assert report["endpoint_pad_cluster_mapping"]["unassociated_pad_solid_entity_ids"] == []
+          print("STEP endpoint pad clusters:", report["endpoint_pad_cluster_mapping"]["matched_endpoint_count"], "matched")
+          PY
       - name: Generate and synthesize demo hardware
         run: python scripts/ci/synthesize_demo_hardware.py
       - uses: actions/upload-artifact@v4
