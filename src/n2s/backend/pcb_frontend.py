@@ -1154,6 +1154,12 @@ def _audit_sequential_tian_deck_pair(
         raise ValueError(f"Loop {loop_name} paired decks differ outside injection source declarations.")
     if set(voltage_sources) != set(current_sources):
         raise ValueError(f"Loop {loop_name} voltage/current decks have different injection source inventories.")
+    # Paired Tian runs must retain identical injection terminals and polarity.
+    for source_ref in sorted(voltage_sources):
+        if voltage_sources[source_ref][1:3] != current_sources[source_ref][1:3]:
+            raise ValueError(
+                f"Loop {loop_name} injection source {source_ref} has different terminal nodes or polarity in the voltage/current decks."
+            )
 
     vref = voltage_source_ref.upper()
     iref = current_source_ref.upper()
