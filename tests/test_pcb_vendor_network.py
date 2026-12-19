@@ -2950,12 +2950,11 @@ def test_vendor_tia_series_voltage_injection_preserves_all_feedback_elements_and
     for loop in audited["loops"][1:]:
         for branch in loop["candidate_break_port"]["branches"]:
             assert branch["reference"].casefold() in devices
-    expected_current_terms = []
-    for sense in result["feedback_sense_sources"]:
-        expected_current_terms.append(
-            f"i({sense['reference']})" if sense["current_sign"] == "+"
-            else f"-i({sense['reference']})"
-        )
+    expected_current_terms = [
+        f"i({sense['reference']})" if sense["current_sign"] == "+"
+        else f"-i({sense['reference']})"
+        for sense in result["feedback_sense_sources"]
+    ]
     expected_current_expression = " + ".join(expected_current_terms)
     assert result["feedback_current_kcl_expression"] == expected_current_expression
     assert f"let tia_series_feedback_current = {expected_current_expression}" in generated
